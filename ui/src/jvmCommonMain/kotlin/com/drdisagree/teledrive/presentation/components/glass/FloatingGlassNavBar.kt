@@ -427,11 +427,11 @@ fun SlidingGlassSegmentBar(
                         Text(
                             text = label,
                             color = textColor,
-                            style = MaterialTheme.typography.labelLarge,
+                            style = if (labels.size >= 5) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
                             softWrap = false,
-                            overflow = TextOverflow.Clip
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
