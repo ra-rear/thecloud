@@ -162,7 +162,8 @@ private val SECTION_GROUPS = listOf(
     ),
     listOf(
         SettingsSectionType.PERMISSIONS,
-        SettingsSectionType.ADVANCED
+        SettingsSectionType.ADVANCED,
+        SettingsSectionType.ABOUT
     )
 )
 

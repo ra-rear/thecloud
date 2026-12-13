@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.drdisagree.teledrive.presentation.settings.CloudAboutDialog
 import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.reiux.lumen.data.model.BackupSettings
 import com.reiux.lumen.ui.components.DynamicLumenIcon
@@ -123,6 +124,11 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
+    var showAboutDialog by rememberSaveable { mutableStateOf(false) }
+
+    if (showAboutDialog) {
+        CloudAboutDialog(onDismiss = { showAboutDialog = false })
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val foldPosture = LocalFoldPosture.current
@@ -208,6 +214,10 @@ fun SettingsScreen(
                                 onUpdateAutoSyncAlbums = onUpdateAutoSyncAlbums
                             )
                         }
+
+                        item {
+                            AboutAndUpdatesCard(onClick = { showAboutDialog = true })
+                        }
                     }
                 }
             )
@@ -286,6 +296,8 @@ fun SettingsScreen(
                         onUpdateAutoSyncAlbums = onUpdateAutoSyncAlbums
                     )
 
+                    AboutAndUpdatesCard(onClick = { showAboutDialog = true })
+
                     Spacer(modifier = Modifier.height(16.dp))
                 }
             }
@@ -349,6 +361,10 @@ fun SettingsScreen(
                         onUpdateNotifications = onUpdateNotifications,
                         onUpdateAutoSyncAlbums = onUpdateAutoSyncAlbums
                     )
+                }
+
+                item {
+                    AboutAndUpdatesCard(onClick = { showAboutDialog = true })
                 }
 
                 item {
@@ -781,6 +797,60 @@ private fun NetworkAndSpeedCard(
                     steps = 18
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun AboutAndUpdatesCard(onClick: () -> Unit) {
+    val clickWithHaptic = rememberHapticClick(HapticFeedbackType.TextHandleMove, onClick)
+    Surface(
+        onClick = clickWithHaptic,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = ColorOsStyle.cardContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = ColorOsStyle.glassBorder()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "About & Updates",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Version, GitHub repo, updater check & credits",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

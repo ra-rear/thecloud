@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onGloballyPositioned
+import com.drdisagree.teledrive.presentation.components.glass.GlassModalCard
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -149,15 +150,10 @@ fun GoogleSignInWebViewDialog(
             constrainToTabletop = false
         ) {
             val dialogSurface: @Composable (Modifier) -> Unit = { surfaceSizeModifier ->
-                Surface(
-                    modifier = surfaceSizeModifier
-                        .clip(RoundedCornerShape(28.dp))
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            shape = RoundedCornerShape(28.dp)
-                        ),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                GlassModalCard(
+                    modifier = surfaceSizeModifier,
+                    cornerRadius = 28.dp,
+                    showSheen = true
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         Row(

@@ -39,7 +39,7 @@ val LocalPureBlack = compositionLocalOf { false }
 val LocalFlowCustomization = compositionLocalOf { FlowCustomization() }
 
 /**
- * Uniform Liquid Glass & Living Flow surface helpers across TeleDrive and G-photos.
+ * Uniform Liquid Glass & MeeTube-inspired frosted card/sheet tokens across TeleDrive and G-photos.
  * Every surface reads the same [liquidGlass], [glassIntensityPercent], and [glassBlurPercent] sliders.
  */
 object ColorOsStyle {
@@ -64,7 +64,7 @@ object ColorOsStyle {
 
     @Composable
     @ReadOnlyComposable
-    fun glassBlurDp(): Dp = (28f * glassBlurFraction()).dp
+    fun glassBlurDp(): Dp = (24f * glassBlurFraction()).dp
 
     @Composable
     @ReadOnlyComposable
@@ -75,19 +75,12 @@ object ColorOsStyle {
             return if (pureBlack && dark) Color(0xFF0A0B0F) else defaultColor
         }
         val t = glassIntensity()
-        val accent = MaterialTheme.colorScheme.primary
-        val base = when {
-            pureBlack && dark -> Color(0xFF0A0B10)
-            dark -> defaultColor
-            else -> Color.White
+        return when {
+            pureBlack && dark -> Color(0xFF0A0A0D).copy(alpha = (0.94f - 0.52f * t).coerceIn(0.38f, 0.96f))
+            dark -> blendColor(Color(0xFF141519), defaultColor, 0.25f)
+                .copy(alpha = (0.90f - 0.48f * t).coerceIn(0.38f, 0.94f))
+            else -> Color(0xFFF6F7FA).copy(alpha = (0.94f - 0.36f * t).coerceIn(0.56f, 0.96f))
         }
-        val tinted = blendColor(base, accent, if (dark) 0.08f else 0.04f)
-        val alpha = when {
-            pureBlack && dark -> 0.94f - (0.68f * t)
-            dark -> 0.92f - (0.68f * t)
-            else -> 0.94f - (0.66f * t)
-        }
-        return tinted.copy(alpha = alpha.coerceIn(0.18f, 0.96f))
     }
 
     @Composable
@@ -99,9 +92,9 @@ object ColorOsStyle {
             return if (pureBlack && dark) Color(0xFF06070A) else defaultColor
         }
         val t = glassIntensity()
-        val base = if (pureBlack && dark) Color(0xFF07080D) else defaultColor
-        val alpha = if (dark) (0.92f - 0.66f * t) else (0.94f - 0.64f * t)
-        return base.copy(alpha = alpha.coerceIn(0.20f, 0.95f))
+        val base = if (pureBlack && dark) Color(0xFF07080B) else if (dark) Color(0xFF101115) else Color(0xFFF2F2F4)
+        val alpha = if (dark) (0.88f - 0.44f * t) else (0.92f - 0.36f * t)
+        return base.copy(alpha = alpha.coerceIn(0.36f, 0.95f))
     }
 
     @Composable
@@ -114,9 +107,9 @@ object ColorOsStyle {
         }
         val t = glassIntensity()
         return when {
-            pureBlack && dark -> Color(0xFF090A10).copy(alpha = (0.97f - 0.40f * t).coerceIn(0.54f, 0.97f))
-            dark -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = (0.96f - 0.42f * t).coerceIn(0.52f, 0.96f))
-            else -> Color(0xFFF8FAFF).copy(alpha = (0.97f - 0.40f * t).coerceIn(0.55f, 0.97f))
+            pureBlack && dark -> Color(0xFF000000).copy(alpha = (0.90f - 0.25f * t).coerceIn(0.62f, 0.92f))
+            dark -> Color(0xFF000000).copy(alpha = (0.86f - 0.28f * t).coerceIn(0.54f, 0.88f))
+            else -> Color(0xFFFFFFFF).copy(alpha = (0.95f - 0.20f * t).coerceIn(0.72f, 0.96f))
         }
     }
 
@@ -127,26 +120,22 @@ object ColorOsStyle {
         val enabled = LocalColorOsMode.current
         if (!enabled && !(LocalPureBlack.current && dark)) return null
         val t = glassIntensity().coerceAtLeast(if (enabled) 0.25f else 0.12f)
-        val accent = MaterialTheme.colorScheme.primary
+        // MeeTube crisp white rim (#3DFFFFFF dark / #1F000000 subtle light, brighter top sheen)
         val topAlpha = when {
-            enabled && dark -> (0.14f + 0.22f * t) * (if (emphasized) 1.25f else 1f)
-            enabled -> (0.55f + 0.35f * t) * (if (emphasized) 1.08f else 1f)
+            enabled && dark -> (0.20f + 0.18f * t) * (if (emphasized) 1.25f else 1f)
+            enabled -> (0.60f + 0.28f * t) * (if (emphasized) 1.08f else 1f)
             else -> 0.10f
-        }.coerceAtMost(0.96f)
+        }.coerceAtMost(0.95f)
         val bottomAlpha = when {
-            enabled && dark -> (0.06f + 0.14f * t) * (if (emphasized) 1.2f else 1f)
-            enabled -> (0.14f + 0.16f * t) * (if (emphasized) 1.2f else 1f)
+            enabled && dark -> (0.08f + 0.12f * t) * (if (emphasized) 1.2f else 1f)
+            enabled -> (0.16f + 0.14f * t) * (if (emphasized) 1.2f else 1f)
             else -> 0.04f
-        }.coerceAtMost(0.55f)
+        }.coerceAtMost(0.45f)
 
-        val topColor = Color.White.copy(alpha = topAlpha)
-        val bottomColor = if (enabled) {
-            accent.copy(alpha = bottomAlpha)
-        } else {
-            Color.White.copy(alpha = bottomAlpha)
-        }
+        val topColor = if (dark || !enabled) Color.White.copy(alpha = topAlpha) else Color.White.copy(alpha = topAlpha)
+        val bottomColor = if (dark) Color.White.copy(alpha = bottomAlpha) else Color.Black.copy(alpha = bottomAlpha * 0.45f)
         return BorderStroke(
-            width = if (emphasized) 0.9.dp else 0.65.dp,
+            width = if (emphasized) 1.dp else 0.75.dp,
             brush = Brush.verticalGradient(listOf(topColor, bottomColor))
         )
     }

@@ -13,5 +13,9 @@ internal data class GlassEffectSpec(
     val tintAlpha: Float,
     val blurSigma: Float,
     val saturation: Float,
-    val refractIntensity: Float = GlassTuning.REFRACT_INTENSITY
+    val refractIntensity: Float = GlassTuning.REFRACT_INTENSITY,
+    val refractionHeight: Float = thickness,
+    val refractionAmount: Float = thickness,
+    val depthEffect: Float = 1f,
+    val chromaticAberration: Float = 1f
 )

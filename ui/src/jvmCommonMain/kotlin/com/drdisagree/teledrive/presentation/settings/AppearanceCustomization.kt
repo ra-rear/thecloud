@@ -20,7 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.AlertDialog
+import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -392,11 +392,8 @@ private fun CustomAppNameDialog(
     onDismiss: () -> Unit
 ) {
     var draft by remember(currentName) { mutableStateOf(currentName) }
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = ColorOsStyle.sheetContainerColor(),
-        titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurface,
         title = {
             Text(
                 text = stringResource(Res.string.settings_custom_app_name),

@@ -1,0 +1,598 @@
+package com.drdisagree.teledrive.presentation.settings
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.drdisagree.teledrive.presentation.common.Formatters
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
+import com.drdisagree.teledrive.presentation.components.glass.GlassModalCard
+import com.drdisagree.teledrive.presentation.platform.LocalAppVersion
+import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
+import com.drdisagree.teledrive.presentation.theme.LocalFlowCustomization
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+object CloudRepoLinks {
+    const val PACKAGE_ID = "com.thecloud"
+    const val REPO_URL = "https://github.com/ra-rear/thecloud"
+    const val ISSUES_URL = "https://github.com/ra-rear/thecloud/issues"
+    const val RELEASES_PAGE_URL = "https://github.com/ra-rear/thecloud/releases"
+    const val RELEASES_API_URL = "https://api.github.com/repos/ra-rear/thecloud/releases?per_page=8"
+    const val TELEDRIVE_URL = "https://github.com/Mahmud0808/TeleDrive"
+    const val LUMEN_URL = "https://github.com/Reiux/lumen-android"
+    const val TDLIB_URL = "https://core.telegram.org/tdlib"
+}
+
+@Serializable
+private data class GitHubReleaseAssetDto(
+    val name: String = "",
+    val size: Long = 0L,
+    @SerialName("browser_download_url") val downloadUrl: String = ""
+)
+
+@Serializable
+private data class GitHubReleaseDto(
+    @SerialName("tag_name") val tagName: String = "",
+    val name: String = "",
+    val body: String = "",
+    val draft: Boolean = false,
+    val prerelease: Boolean = false,
+    @SerialName("html_url") val htmlUrl: String = "",
+    val assets: List<GitHubReleaseAssetDto> = emptyList()
+)
+
+sealed interface CloudUpdateState {
+    data object Idle : CloudUpdateState
+    data object Checking : CloudUpdateState
+    data class UpToDate(
+        val latestTag: String,
+        val releaseUrl: String,
+        val isPrerelease: Boolean
+    ) : CloudUpdateState
+
+    data class UpdateAvailable(
+        val latestTag: String,
+        val releaseName: String,
+        val releaseNotes: String,
+        val releaseUrl: String,
+        val apkDownloadUrl: String?,
+        val apkSizeBytes: Long?,
+        val isPrerelease: Boolean
+    ) : CloudUpdateState
+
+    data class Failed(val message: String) : CloudUpdateState
+}
+
+object CloudUpdater {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    suspend fun checkLatestRelease(currentVersion: String): CloudUpdateState = withContext(Dispatchers.IO) {
+        try {
+            val conn = (URL(CloudRepoLinks.RELEASES_API_URL).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "TheCloud-Android-Updater")
+            }
+            val code = conn.responseCode
+            val payload = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()
+                ?.use { it.readText() }
+                .orEmpty()
+            conn.disconnect()
+
+            if (code !in 200..299) {
+                return@withContext CloudUpdateState.Failed("GitHub returned HTTP $code")
+            }
+
+            val releases = json.decodeFromString<List<GitHubReleaseDto>>(payload)
+                .filter { !it.draft && it.tagName.isNotBlank() }
+            if (releases.isEmpty()) {
+                return@withContext CloudUpdateState.UpToDate(
+                    latestTag = currentVersion,
+                    releaseUrl = CloudRepoLinks.RELEASES_PAGE_URL,
+                    isPrerelease = false
+                )
+            }
+
+            val latest = releases.maxWithOrNull { a, b ->
+                compareSemver(a.tagName, b.tagName)
+            } ?: releases.first()
+
+            val releaseUrl = latest.htmlUrl.ifBlank { CloudRepoLinks.RELEASES_PAGE_URL }
+            val apkAsset = latest.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
+
+            if (compareSemver(latest.tagName, currentVersion) > 0) {
+                CloudUpdateState.UpdateAvailable(
+                    latestTag = latest.tagName,
+                    releaseName = latest.name.ifBlank { latest.tagName },
+                    releaseNotes = latest.body.trim(),
+                    releaseUrl = releaseUrl,
+                    apkDownloadUrl = apkAsset?.downloadUrl?.takeIf { it.isNotBlank() },
+                    apkSizeBytes = apkAsset?.size?.takeIf { it > 0L },
+                    isPrerelease = latest.prerelease
+                )
+            } else {
+                CloudUpdateState.UpToDate(
+                    latestTag = latest.tagName,
+                    releaseUrl = releaseUrl,
+                    isPrerelease = latest.prerelease
+                )
+            }
+        } catch (t: Throwable) {
+            CloudUpdateState.Failed(t.message ?: "Unable to reach GitHub")
+        }
+    }
+
+    internal fun compareSemver(a: String, b: String): Int {
+        val partsA = normalizeParts(a)
+        val partsB = normalizeParts(b)
+        val len = maxOf(partsA.size, partsB.size)
+        for (i in 0 until len) {
+            val va = partsA.getOrElse(i) { 0 }
+            val vb = partsB.getOrElse(i) { 0 }
+            if (va != vb) return va.compareTo(vb)
+        }
+        return 0
+    }
+
+    private fun normalizeParts(version: String): List<Int> =
+        version.trim()
+            .removePrefix("v")
+            .removePrefix("V")
+            .substringBefore('-')
+            .substringBefore('+')
+            .split('.')
+            .map { seg -> seg.filter(Char::isDigit).toIntOrNull() ?: 0 }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CloudAboutSection(modifier: Modifier = Modifier) {
+    val appVersion = LocalAppVersion.current
+    val appName = LocalFlowCustomization.current.resolvedAppName("The Cloud")
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    var updateState by remember { mutableStateOf<CloudUpdateState>(CloudUpdateState.Idle) }
+
+    val triggerCheck: () -> Unit = {
+        if (updateState !is CloudUpdateState.Checking) {
+            updateState = CloudUpdateState.Checking
+            scope.launch {
+                updateState = CloudUpdater.checkLatestRelease(appVersion)
+            }
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        // Modern Hero App Identity Card
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = ColorOsStyle.cardContainerColor(MaterialTheme.colorScheme.surfaceContainer),
+            border = ColorOsStyle.glassBorder(emphasized = true)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Cloud,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = appName,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Unified encrypted cloud & photos hub",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AboutBadge(text = "v$appVersion", emphasized = true)
+                    AboutBadge(text = CloudRepoLinks.PACKAGE_ID)
+                    AboutBadge(text = "Android 10–17")
+                    AboutBadge(text = "Apache-2.0")
+                }
+            }
+        }
+
+        // GitHub Updater Check Group
+        SettingsGroup("Updates") {
+            add {
+                val (subtitleText, trailingIcon) = when (val s = updateState) {
+                    CloudUpdateState.Idle ->
+                        "Current: v$appVersion · Tap to check ra-rear/thecloud" to null
+                    CloudUpdateState.Checking ->
+                        "Checking GitHub releases..." to null
+                    is CloudUpdateState.UpToDate ->
+                        "Up to date (${s.latestTag}${if (s.isPrerelease) " pre-release" else ""})" to Icons.Rounded.CheckCircle
+                    is CloudUpdateState.UpdateAvailable ->
+                        "New version ${s.latestTag} available" to Icons.Rounded.Download
+                    is CloudUpdateState.Failed ->
+                        s.message to Icons.Rounded.Info
+                }
+
+                SettingsClickRow(
+                    title = "Check for updates",
+                    subtitle = subtitleText,
+                    icon = Icons.Rounded.SystemUpdate,
+                    onClick = triggerCheck,
+                    trailing = {
+                        when {
+                            updateState is CloudUpdateState.Checking -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            }
+                            trailingIcon != null -> {
+                                Icon(
+                                    imageVector = trailingIcon,
+                                    contentDescription = null,
+                                    tint = if (updateState is CloudUpdateState.Failed) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = updateState is CloudUpdateState.UpdateAvailable) {
+            val available = updateState as? CloudUpdateState.UpdateAvailable
+            if (available != null) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    border = ColorOsStyle.glassBorder(emphasized = true)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "${available.releaseName}${if (available.isPrerelease) " · Pre-release" else ""}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (available.releaseNotes.isNotBlank()) {
+                            Text(
+                                text = available.releaseNotes.take(420),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 8,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            available.apkDownloadUrl?.let { apkUrl ->
+                                Button(
+                                    onClick = { uriHandler.openUri(apkUrl) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    val sizeLabel = available.apkSizeBytes?.let { " (${Formatters.bytes(it)})" }.orEmpty()
+                                    Text("Download APK$sizeLabel", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            FilledTonalButton(
+                                onClick = { uriHandler.openUri(available.releaseUrl) }
+                            ) {
+                                Text("Release")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Repository & Project Links
+        SettingsGroup("Project & Links") {
+            add {
+                SettingsClickRow(
+                    title = "GitHub Repository",
+                    subtitle = CloudRepoLinks.REPO_URL,
+                    icon = Icons.Rounded.Code,
+                    onClick = { uriHandler.openUri(CloudRepoLinks.REPO_URL) },
+                    trailing = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                )
+            }
+            add {
+                SettingsClickRow(
+                    title = "Releases & Downloads",
+                    subtitle = CloudRepoLinks.RELEASES_PAGE_URL,
+                    icon = Icons.Rounded.Download,
+                    onClick = { uriHandler.openUri(CloudRepoLinks.RELEASES_PAGE_URL) },
+                    trailing = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                )
+            }
+            add {
+                SettingsClickRow(
+                    title = "Report an Issue",
+                    subtitle = "Open bug reports & feature requests on GitHub",
+                    icon = Icons.Rounded.BugReport,
+                    onClick = { uriHandler.openUri(CloudRepoLinks.ISSUES_URL) },
+                    trailing = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                )
+            }
+            add {
+                SettingsClickRow(
+                    title = "Open Source License",
+                    subtitle = "Apache License 2.0",
+                    icon = Icons.Rounded.Gavel,
+                    onClick = { uriHandler.openUri(CloudRepoLinks.REPO_URL) }
+                )
+            }
+        }
+
+        // Credits: TeleDrive & Lumen ONLY
+        SettingsGroup("Credits & Acknowledgments") {
+            add {
+                SettingsClickRow(
+                    title = "TeleDrive",
+                    subtitle = "Mahmud0808/TeleDrive · Unlimited cloud drive, gallery & TDLib encryption core",
+                    icon = Icons.Rounded.Favorite,
+                    onClick = { uriHandler.openUri(CloudRepoLinks.TELEDRIVE_URL) },
+                    trailing = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                )
+            }
+            add {
+                SettingsClickRow(
+                    title = "Lumen",
+                    subtitle = "Reiux/lumen-android · G-photos backup engine, album sync & upload worker",
+                    icon = Icons.Rounded.Favorite,
+                    onClick = { uriHandler.openUri(CloudRepoLinks.LUMEN_URL) },
+                    trailing = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                )
+            }
+            add {
+                SettingsClickRow(
+                    title = "TDLib",
+                    subtitle = "Telegram Database Library · Cross-platform encrypted transport",
+                    icon = Icons.Rounded.Info,
+                    onClick = { uriHandler.openUri(CloudRepoLinks.TDLIB_URL) },
+                    trailing = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutBadge(text: String, emphasized: Boolean = false) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (emphasized) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            ColorOsStyle.subtleCardColor(MaterialTheme.colorScheme.surfaceContainerHigh)
+        },
+        border = ColorOsStyle.glassBorder(emphasized = emphasized)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Medium,
+            color = if (emphasized) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+        )
+    }
+}
+
+/**
+ * Standalone blurred Liquid Glass About dialog for G-photos / modal contexts.
+ */
+@Composable
+fun CloudAboutDialog(onDismiss: () -> Unit) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(horizontal = 16.dp, vertical = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            GlassModalCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .fillMaxHeight(0.90f),
+                cornerRadius = 28.dp,
+                showSheen = true
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "About & Updates",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.colorOsSpringPress(0.92f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close"
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(bottom = 16.dp)
+                    ) {
+                        CloudAboutSection()
+                    }
+                }
+            }
+        }
+    }
+}

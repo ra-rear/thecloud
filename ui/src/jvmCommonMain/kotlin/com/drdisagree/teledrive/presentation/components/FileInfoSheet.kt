@@ -12,7 +12,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -57,10 +57,8 @@ fun FileInfoSheet(
     folderPath: String? = null,
     onOpenFolder: (() -> Unit)? = null
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = ColorOsStyle.sheetContainerColor(BottomSheetDefaults.ContainerColor),
-        contentColor = MaterialTheme.colorScheme.onSurface
+    GlassModalBottomSheet(
+        onDismissRequest = onDismiss
     ) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
             FocusRingHost {

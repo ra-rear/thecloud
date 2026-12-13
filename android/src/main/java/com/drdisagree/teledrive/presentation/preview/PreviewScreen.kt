@@ -170,8 +170,12 @@ import com.drdisagree.teledrive.presentation.components.ErrorState
 import com.drdisagree.teledrive.presentation.components.FileInfoSheet
 import com.drdisagree.teledrive.presentation.components.FocusRingHost
 import com.drdisagree.teledrive.presentation.components.LoadingState
+import com.drdisagree.teledrive.presentation.components.ProvideColorOsStretchOverscroll
 import com.drdisagree.teledrive.presentation.components.RenameDialog
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
+import com.drdisagree.teledrive.presentation.components.glass.LocalGlassMenuBackdrop
 import com.drdisagree.teledrive.presentation.components.iconFor
+import com.drdisagree.teledrive.presentation.theme.LocalOverscrollStretch
 import com.drdisagree.teledrive.presentation.platform.rememberIsTv
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.common_actions
@@ -343,10 +347,12 @@ fun PreviewScreen(
     }
 
     val previewBackdrop = if (LocalLiquidGlass.current) rememberGlassBackdrop() else null
-    Scaffold(
-        contentWindowInsets = WindowInsets(0),
-        snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { _ ->
+    ProvideColorOsStretchOverscroll(enabled = LocalOverscrollStretch.current) {
+        CompositionLocalProvider(LocalGlassMenuBackdrop provides previewBackdrop) {
+            Scaffold(
+                contentWindowInsets = WindowInsets(0),
+                snackbarHost = { SnackbarHost(snackbarHostState) }
+            ) { _ ->
         Box(modifier = Modifier.fillMaxSize()) {
             HorizontalPager(
                 state = pagerState,
@@ -483,7 +489,9 @@ fun PreviewScreen(
                             GlassToolbarItem {
                                 IconButton(
                                     onClick = onBack,
-                                    modifier = Modifier.focusRequester(backFocus)
+                                    modifier = Modifier
+                                        .colorOsSpringPress(0.90f)
+                                        .focusRequester(backFocus)
                                 ) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.ArrowBack,
@@ -496,7 +504,10 @@ fun PreviewScreen(
                             GlassToolbarItem {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box {
-                                        IconButton(onClick = { showOverflow = true }) {
+                                        IconButton(
+                                            onClick = { showOverflow = true },
+                                            modifier = Modifier.colorOsSpringPress(0.90f)
+                                        ) {
                                             Icon(
                                                 Icons.Filled.MoreVert,
                                                 contentDescription = stringResource(Res.string.common_actions)
@@ -691,6 +702,8 @@ fun PreviewScreen(
                         onInfo = { viewModel.showInfo(currentFile) }
                     )
                 }
+            }
+        }
             }
         }
     }
@@ -977,6 +990,7 @@ private fun PreviewBottomDock(
                         modifier = Modifier
                             .padding(horizontal = if (selected) 8.dp else 0.dp)
                             .size(width = if (selected) 46.dp else 38.dp, height = if (selected) 46.dp else 44.dp)
+                            .colorOsSpringPress(0.90f, pullStrength = 0.85f)
                             .clip(RoundedCornerShape(6.dp))
                             .then(
                                 if (selected) {
@@ -1051,10 +1065,13 @@ private fun PreviewBottomDock(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleFavorite()
-                    }) {
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleFavorite()
+                        },
+                        modifier = Modifier.colorOsSpringPress(0.88f)
+                    ) {
                         Icon(
                             imageVector = if (currentFile.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             contentDescription = if (currentFile.isFavorite) {
@@ -1066,10 +1083,13 @@ private fun PreviewBottomDock(
                             modifier = Modifier.size(23.dp)
                         )
                     }
-                    IconButton(onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onEdit()
-                    }) {
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onEdit()
+                        },
+                        modifier = Modifier.colorOsSpringPress(0.88f)
+                    ) {
                         Icon(
                             imageVector = Icons.Outlined.Edit,
                             contentDescription = if (MimeTypes.isText(currentFile.mimeType)) {
@@ -1080,10 +1100,13 @@ private fun PreviewBottomDock(
                             modifier = Modifier.size(22.dp)
                         )
                     }
-                    IconButton(onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onDelete()
-                    }) {
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onDelete()
+                        },
+                        modifier = Modifier.colorOsSpringPress(0.88f)
+                    ) {
                         Icon(
                             imageVector = Icons.Outlined.Delete,
                             contentDescription = stringResource(Res.string.common_move_trash),
@@ -1130,6 +1153,7 @@ private fun PreviewGlassCircleButton(
         border = ColorOsStyle.glassBorder(emphasized = liquidGlass),
         modifier = Modifier
             .size(52.dp)
+            .colorOsSpringPress(0.90f, pullStrength = 1.15f)
             .clip(CircleShape)
             .let { m ->
                 if (backdrop != null && liquidGlass) {

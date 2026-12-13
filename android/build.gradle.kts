@@ -102,8 +102,14 @@ android {
                 "META-INF/LICENSE*",
                 "META-INF/NOTICE*",
                 "META-INF/*.txt",
+                "META-INF/*.version",
+                "META-INF/androidx/**",
+                "META-INF/org/**",
                 "META-INF/DEPENDENCIES",
-                "META-INF/INDEX.LIST"
+                "META-INF/INDEX.LIST",
+                "google/protobuf/*.proto",
+                "kotlin/**/*.kotlin_builtins",
+                "okhttp3/internal/publicsuffix/NOTICE"
             )
         }
     }

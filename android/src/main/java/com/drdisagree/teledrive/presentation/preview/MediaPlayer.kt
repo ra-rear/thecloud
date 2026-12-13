@@ -94,6 +94,7 @@ import android.content.Context
 import android.view.LayoutInflater
 import androidx.compose.runtime.key
 import com.drdisagree.teledrive.R
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
 import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
@@ -446,7 +447,9 @@ fun MediaPlayer(
                             player.prepare()
                             player.play()
                         },
-                        modifier = Modifier.padding(top = 20.dp),
+                        modifier = Modifier
+                            .padding(top = 20.dp)
+                            .colorOsSpringPress(0.95f),
                         shapes = ButtonDefaults.shapes()
                     ) {
                         Text(stringResource(Res.string.common_retry))
@@ -511,6 +514,7 @@ fun MediaPlayer(
                         lockHintVisible = false
                         notifyControls(true)
                     },
+                    modifier = Modifier.colorOsSpringPress(0.88f, pullStrength = 1.1f),
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = ComposeColor.Black.copy(alpha = LOCK_ALPHA),
                         contentColor = ComposeColor.White

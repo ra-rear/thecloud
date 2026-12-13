@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import com.drdisagree.teledrive.presentation.components.glass.GlassModalCard
 import com.reiux.lumen.data.model.BackupSettings
 import com.reiux.lumen.data.model.GoogleAccount
 import com.reiux.lumen.util.DeviceConditions
@@ -144,7 +145,7 @@ fun LogViewerDialog(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                Surface(
+                GlassModalCard(
                     modifier = if (foldPosture.isTabletop) {
                         Modifier
                             .fillMaxWidth()
@@ -156,9 +157,8 @@ fun LogViewerDialog(
                             .fillMaxWidth(0.96f)
                             .fillMaxHeight(if (isCompactHeight) 0.96f else 0.92f)
                     },
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 6.dp
+                    cornerRadius = 28.dp,
+                    showSheen = true
                 ) {
                     Column(
                         modifier = Modifier

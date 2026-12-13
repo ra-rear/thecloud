@@ -39,7 +39,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
+import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -471,7 +471,7 @@ private fun DeleteChannelDialog(
     var typed by remember { mutableStateOf("") }
     val matches = typed.trim().equals(channel.displayName, ignoreCase = true)
 
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.channels_delete_title, channel.displayName)) },
         text = {
@@ -541,7 +541,7 @@ private fun ChannelNameDialog(
 ) {
     var label by remember { mutableStateOf(initialValue) }
 
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

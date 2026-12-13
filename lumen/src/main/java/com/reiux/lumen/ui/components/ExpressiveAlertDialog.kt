@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 
 enum class ExpressiveDialogTone {
     PRIMARY,
@@ -199,14 +200,15 @@ fun ExpressiveDialogCallout(
 ) {
     val containerColor = when (tone) {
         ExpressiveDialogTone.PRIMARY -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        ExpressiveDialogTone.SECONDARY -> MaterialTheme.colorScheme.surfaceContainerHighest
+        ExpressiveDialogTone.SECONDARY -> ColorOsStyle.subtleCardColor(MaterialTheme.colorScheme.surfaceContainerHighest)
         ExpressiveDialogTone.TERTIARY -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
         ExpressiveDialogTone.ERROR -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
     }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = containerColor
+        color = containerColor,
+        border = ColorOsStyle.glassBorder()
     ) {
         Column(
             modifier = Modifier

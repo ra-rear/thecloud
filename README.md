@@ -6,8 +6,8 @@
 
 Dual-workspace Android cloud backup & media suite combining **TeleDrive** (encrypted private Telegram channel storage) and **G-photos** (Lumen Google Photos uploader) with Liquid Glass UI, smooth spring physics, and Live Alert progress.
 
-[![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#requirements)
-[![Version](https://img.shields.io/badge/Release-thecloud%20v2.3.0-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
+[![Android](https://img.shields.io/badge/Android-10%E2%80%9317%20(API%2026%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#requirements)
+[![Version](https://img.shields.io/badge/Release-thecloud%20v2.4.0-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Compose%20Multiplatform-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://www.jetbrains.com/compose-multiplatform/)
 [![License](https://img.shields.io/badge/license-Apache%202.0-6750A4?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
@@ -27,6 +27,14 @@ Dual-workspace Android cloud backup & media suite combining **TeleDrive** (encry
 ## About
 
 **The Cloud** (`com.thecloud`) unifies **TeleDrive** (Telegram private-channel storage) and **G-photos** (Lumen Google Photos backup) inside one lightweight, smooth Android application. Both workspaces operate completely independently in parallelâ€”so active uploads in TeleDrive and G-photos run concurrently without interfering with one another.
+
+## What's New in thecloud v2.4.0
+
+- **Refractive Liquid Glass Overhaul:** Rounded-rect SDF perimeter lens (`circleMap` refraction + depth bulge + 7-band chromatic dispersion), 45-degree additive specular rim highlight, `1.5x` color saturation, `#66000000` / `#D9F2F2F4` frosted tints, and subtle 4% luminance grain.
+- **Universal Blurred Modals, Popups & Cards (TeleDrive + G-photos):** `SheetGlass`-backed `PixelCopy` backdrop + `FLAG_BLUR_BEHIND` applied across G-photos and TeleDrive dialogs, bottom sheets (`Add Account`, `Add Folder`, `Rename`, `Album Picker`, `Diagnostics`, `Sign-In`, `Speed/Track Picker`, `File Info`), and 3-dot/account dropdown popup cards.
+- **Modern About Section & GitHub Release Updater:** Dedicated About & Updates view inside both TeleDrive Settings and G-photos Settings with clickable GitHub repository (`ra-rear/thecloud`), live GitHub Releases update checker & direct APK download button, build details, and **TeleDrive** & **Lumen** credits.
+- **Media Viewer & Player Rubber Touch Physics:** Interactive spring-press & stretch physics (`colorOsSpringPress`) and pull-to-inspect feedback across Gallery preview controls, filmstrip thumbnails, Share/Favorite/Rename/Trash/Info dock, and video/audio player buttons.
+- **Android 10–17 Support & Size Optimization:** Enabled GPU `RenderEffect` glass on Android 12 (`API 31–32`), CPU box-blurred `SheetGlass` + downsampled frost on Android 10–11 (`API 26–30`), and tighter R8 + packaging exclusions.
 
 ## What's New in thecloud v2.3.0
 

@@ -340,6 +340,7 @@ fun SettingsSectionScreen(
                         viewModel = viewModel,
                         onOpenProxy = onOpenProxy
                     )
+                    SettingsSectionType.ABOUT -> CloudAboutSection()
                 }
                 Spacer(Modifier.height(24.dp + padding.calculateBottomPadding()))
             }

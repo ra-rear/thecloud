@@ -50,10 +50,11 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import com.drdisagree.teledrive.presentation.components.LiquidGlassSlider
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
+import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -478,7 +479,7 @@ fun PlayerControls(
     }
 
     if (showSpeeds) {
-        ModalBottomSheet(onDismissRequest = { showSpeeds = false }) {
+        GlassModalBottomSheet(onDismissRequest = { showSpeeds = false }) {
             FocusRingHost {
                 Text(
                     text = stringResource(Res.string.preview_playback_speed),
@@ -489,6 +490,7 @@ fun PlayerControls(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .colorOsSpringPress(0.975f)
                             .selectable(
                                 selected = speed == option,
                                 role = Role.RadioButton,
@@ -602,6 +604,7 @@ private fun TransportRow(
                 onInteraction()
                 player.seekTo((player.currentPosition - SEEK_STEP_MS).coerceAtLeast(0))
             },
+            modifier = Modifier.colorOsSpringPress(0.88f, pullStrength = 1.1f),
             colors = IconButtonDefaults.filledTonalIconButtonColors(
                 containerColor = playerSurfaceColor().copy(alpha = TRANSPORT_ALPHA),
                 contentColor = playerContentColor()
@@ -631,6 +634,7 @@ private fun TransportRow(
             ),
             modifier = Modifier
                 .size(PLAY_BUTTON_SIZE)
+                .colorOsSpringPress(0.90f, pullStrength = 1.25f)
                 .then(
                     if (playFocusRequester != null) {
                         Modifier.focusRequester(playFocusRequester)
@@ -666,6 +670,7 @@ private fun TransportRow(
                 val limit = player.duration.coerceAtLeast(0)
                 player.seekTo((player.currentPosition + SEEK_STEP_MS).coerceAtMost(limit))
             },
+            modifier = Modifier.colorOsSpringPress(0.88f, pullStrength = 1.1f),
             colors = IconButtonDefaults.filledTonalIconButtonColors(
                 containerColor = playerSurfaceColor().copy(alpha = TRANSPORT_ALPHA),
                 contentColor = playerContentColor()
@@ -701,6 +706,7 @@ private fun ControlButton(
     IconButton(
         onClick = onClick,
         enabled = enabled,
+        modifier = Modifier.colorOsSpringPress(0.88f, pullStrength = 1.1f),
         colors = IconButtonDefaults.filledTonalIconButtonColors(
             containerColor = if (active) {
                 MaterialTheme.colorScheme.primary.copy(alpha = SURFACE_ALPHA)

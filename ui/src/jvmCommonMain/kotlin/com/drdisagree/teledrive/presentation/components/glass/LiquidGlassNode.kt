@@ -5,13 +5,20 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
+import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -24,8 +31,10 @@ import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import kotlin.math.ceil
 import kotlin.math.min
+import kotlin.random.Random
 
 internal class LiquidGlassNode(
     private var backdrop: GlassBackdrop,
@@ -39,8 +48,8 @@ internal class LiquidGlassNode(
     private var effect: RenderEffect? = null
     private var shapeKey: Any? = null
     private var outline = Path()
-    private var rimTop = Path()
-    private var rimBottom = Path()
+    private var highlightKey: Any? = null
+    private var highlightBrush: Brush? = null
     private var shadowRadius = -1f
     private var shadowEffect: RenderEffect? = null
     private var shadowKey: Any? = null
@@ -63,6 +72,7 @@ internal class LiquidGlassNode(
         this.backdrop = backdrop
         this.style = style
         shapeKey = null
+        highlightKey = null
         shadowKey = null
         invalidateDraw()
     }
@@ -77,12 +87,10 @@ internal class LiquidGlassNode(
 
     override fun ContentDrawScope.draw() {
         if (size.minDimension <= 0f) return drawContent()
-        val corner = (style.cornerRadius?.toPx() ?: (size.height / 2)).coerceAtMost(size.minDimension / 2)
+        val corner = (style.cornerRadius?.toPx() ?: (size.height / 2f)).coerceAtMost(size.minDimension / 2f)
         updateShape(corner)
         drawShadow(corner)
         drawGlass(corner)
-        drawPath(rimTop, style.rimTopColor)
-        drawPath(rimBottom, style.rimBottomColor)
         drawContent()
     }
 
@@ -91,12 +99,6 @@ internal class LiquidGlassNode(
         if (key == shapeKey) return
         shapeKey = key
         outline = roundedPath(Offset.Zero, corner)
-        rimTop = Path().apply {
-            op(outline, roundedPath(Offset(0f, style.rimTopWidth.toPx().coerceAtLeast(MIN_RIM_PX)), corner), PathOperation.Difference)
-        }
-        rimBottom = Path().apply {
-            op(outline, roundedPath(Offset(0f, -style.rimBottomWidth.toPx().coerceAtLeast(MIN_RIM_PX)), corner), PathOperation.Difference)
-        }
     }
 
     private fun DrawScope.roundedPath(offset: Offset, corner: Float): Path = Path().apply {
@@ -113,12 +115,16 @@ internal class LiquidGlassNode(
 
     private fun DrawScope.drawShadow(corner: Float) {
         val layer = shadowLayer ?: return
-        if (style.shadowColor.alpha <= 0f) return
+        if (style.shadowColor.alpha <= 0f || style.shadowRadius <= 0.dp) return
         val radius = style.shadowRadius.toPx()
-        val margin = ceil(radius * 3).toInt()
+        val margin = ceil(radius * 3f).toInt()
         if (radius != shadowRadius) {
             shadowRadius = radius
-            shadowEffect = if (radius > 0f) BlurEffect(radius, radius, TileMode.Decal) else null
+            shadowEffect = if (radius > 0f && liveRenderEffectBlurSupported) {
+                BlurEffect(radius, radius, TileMode.Decal)
+            } else {
+                null
+            }
             shadowKey = null
         }
         val key = Triple(size, corner, style.shadowColor)
@@ -137,14 +143,23 @@ internal class LiquidGlassNode(
                 )
             }
         }
-        translate(-margin.toFloat(), -margin.toFloat()) { drawLayer(layer) }
+        if (shadowEffect != null) {
+            translate(-margin.toFloat(), -margin.toFloat()) { drawLayer(layer) }
+        }
     }
 
     private fun DrawScope.drawGlass(corner: Float) {
         val layer = glassLayer ?: return
-        val scale = GlassTuning.downsampleForBlur(density, style.blurRadius.toPx())
+        val blurPx = style.blurRadius.toPx()
+        val live = liveRenderEffectBlurSupported
+        val scale = if (live) {
+            GlassTuning.downsampleForBlur(density, blurPx)
+        } else {
+            // Android 10-11 (API 26-30): hardware bilinear downscale produces soft backdrop frost.
+            if (blurPx > 1f) 6f else 1f
+        }
         val shift = positionOnScreen - backdrop.origin
-        layer.renderEffect = effectFor(corner)
+        layer.renderEffect = if (live) effectFor(corner, scale) else null
         layer.record(
             IntSize(
                 ceil(size.width / scale).toInt().coerceAtLeast(1),
@@ -155,25 +170,88 @@ internal class LiquidGlassNode(
                 translate(-shift.x, -shift.y) { drawLayer(backdrop.layer) }
             }
         }
+
         clipPath(outline) {
             scale(scale, pivot = Offset.Zero) { drawLayer(layer) }
+
+            // 1. MeeTube glass tint overlay (#66000000 dark / #D9F2F2F4 light, scaled by user slider)
+            val tint = if (live) style.tint else style.fallbackTint
+            if (tint.alpha > 0f) {
+                drawRect(tint)
+            }
+
+            // 2. Optional top-down glass sheen (sheets / cards)
+            if (style.sheenAlpha > 0f) {
+                val sheenHeight = min(72.dp.toPx(), size.height)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = style.sheenAlpha),
+                        1f to Color.Transparent,
+                        startY = 0f,
+                        endY = sheenHeight
+                    ),
+                    size = Size(size.width, sheenHeight)
+                )
+            }
+
+            // 3. MeeTube fine surface grain (~4% luminance noise)
+            if (style.grainEnabled) {
+                drawRect(
+                    brush = noiseBrush,
+                    alpha = GlassTuning.NOISE_ALPHA
+                )
+            }
+
+            // 4. MeeTube 45-degree additive specular rim highlight (AGSL on API 33+/Skia, linear fallback on 26-32)
+            if (style.highlightColor.alpha > 0f) {
+                val strokeWidth = style.rimTopWidth.toPx().coerceAtLeast(1f)
+                drawPath(
+                    path = outline,
+                    brush = resolveHighlightBrush(corner),
+                    style = Stroke(width = strokeWidth),
+                    blendMode = BlendMode.Plus
+                )
+            }
         }
     }
 
-    private fun DrawScope.effectFor(corner: Float): RenderEffect? {
+    private fun DrawScope.resolveHighlightBrush(corner: Float): Brush {
+        val key = Triple(size, corner, style.highlightColor)
+        val cached = highlightBrush
+        if (key == highlightKey && cached != null) return cached
+        highlightKey = key
+        val computed = glassHighlightBrush(
+            width = size.width,
+            height = size.height,
+            cornerRadius = corner,
+            color = style.highlightColor
+        ) ?: Brush.verticalGradient(
+            0.0f to Color(0x66FFFFFF),
+            0.35f to Color(0x14FFFFFF),
+            0.70f to Color(0x0AFFFFFF),
+            1.0f to Color(0x2EFFFFFF),
+            startY = 0f,
+            endY = size.height
+        )
+        highlightBrush = computed
+        return computed
+    }
+
+    private fun DrawScope.effectFor(corner: Float, scale: Float): RenderEffect? {
         val blurPx = style.blurRadius.toPx()
-        val scale = GlassTuning.downsampleForBlur(density, blurPx)
+        val refrHeightPx = GlassTuning.REFRACTION_HEIGHT.toPx()
+        val refrAmountPx = GlassTuning.REFRACTION_AMOUNT.toPx()
         val thickness = min(
-            GlassTuning.MAX_THICKNESS.toPx(),
-            size.minDimension / GlassTuning.THICKNESS_DIVISOR
+            refrHeightPx,
+            size.minDimension / 2.2f
         ).coerceAtLeast(1f)
         val tint = style.tint
         val sigma = GlassTuning.blurSigma(blurPx / scale)
         val spec = GlassEffectSpec(
-            centerX = size.width / 2 / scale,
-            centerY = size.height / 2 / scale,
-            halfWidth = size.width / 2 / scale,
-            halfHeight = size.height / 2 / scale,
+            centerX = size.width / 2f / scale,
+            centerY = size.height / 2f / scale,
+            halfWidth = size.width / 2f / scale,
+            halfHeight = size.height / 2f / scale,
             cornerRadius = corner / scale,
             thickness = thickness / scale,
             tintRed = tint.red * tint.alpha,
@@ -182,7 +260,11 @@ internal class LiquidGlassNode(
             tintAlpha = tint.alpha,
             blurSigma = sigma,
             saturation = GlassTuning.SATURATION,
-            refractIntensity = style.refractIntensity
+            refractIntensity = style.refractIntensity,
+            refractionHeight = thickness / scale,
+            refractionAmount = min(refrAmountPx, size.minDimension / 2.2f).coerceAtLeast(1f) / scale,
+            depthEffect = 1f,
+            chromaticAberration = 1f
         )
         if (spec != effectSpec) {
             effectSpec = spec
@@ -191,6 +273,31 @@ internal class LiquidGlassNode(
         return effect
     }
 
-}
+    companion object {
+        private val noiseBrush: ShaderBrush by lazy {
+            ShaderBrush(ImageShader(createNoiseBitmap(), TileMode.Repeated, TileMode.Repeated))
+        }
 
-private const val MIN_RIM_PX = 1f
+        private fun createNoiseBitmap(): ImageBitmap {
+            val size = 64
+            val bitmap = ImageBitmap(size, size, ImageBitmapConfig.Argb8888)
+            val canvas = androidx.compose.ui.graphics.Canvas(bitmap)
+            val paint = androidx.compose.ui.graphics.Paint()
+            val random = Random(7)
+            for (y in 0 until size) {
+                for (x in 0 until size) {
+                    val v = random.nextInt(256) / 255f
+                    paint.color = Color(v, v, v, 1f)
+                    canvas.drawRect(
+                        left = x.toFloat(),
+                        top = y.toFloat(),
+                        right = x + 1f,
+                        bottom = y + 1f,
+                        paint = paint
+                    )
+                }
+            }
+            return bitmap
+        }
+    }
+}

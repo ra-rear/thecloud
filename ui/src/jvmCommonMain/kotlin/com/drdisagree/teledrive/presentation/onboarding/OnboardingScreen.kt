@@ -51,7 +51,8 @@ import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.VpnKey
-import androidx.compose.material3.AlertDialog
+import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
+import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,7 +65,6 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -711,7 +711,7 @@ private fun BlockedNetworkCard(onOpenProxy: () -> Unit) {
 @Composable
 private fun ApiGuideDialog(onDismiss: () -> Unit) {
     val uriHandler = LocalUriHandler.current
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.onboarding_get_api_keys)) },
         text = {
@@ -1100,7 +1100,7 @@ private fun CountryPickerSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    GlassModalBottomSheet(onDismissRequest = onDismiss) {
         FocusRingHost {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                 Text(

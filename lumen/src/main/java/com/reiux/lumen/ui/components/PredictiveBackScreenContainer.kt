@@ -62,6 +62,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import com.drdisagree.teledrive.presentation.components.glass.GlassModalCard
+import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
+import com.drdisagree.teledrive.presentation.theme.LocalColorOsMode
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -79,6 +83,13 @@ fun DialogBlurEffect(
 ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     val view = LocalView.current
+    val glassOn = LocalColorOsMode.current
+    val blurFraction = ColorOsStyle.glassBlurFraction()
+    val effectiveRadius = if (glassOn) {
+        (radiusPx * blurFraction.coerceAtLeast(0.15f)).roundToInt()
+    } else {
+        radiusPx
+    }
     SideEffect {
         try {
             val dialogWindow = (view.parent as? DialogWindowProvider)?.window
@@ -89,10 +100,10 @@ fun DialogBlurEffect(
                 ?: (view.context as? android.app.Dialog)?.window
 
             if (dialogWindow != null) {
-                if (enabled) {
+                if (enabled && effectiveRadius > 0) {
                     dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                     dialogWindow.attributes = dialogWindow.attributes.apply {
-                        blurBehindRadius = radiusPx
+                        blurBehindRadius = effectiveRadius
                     }
                 } else {
                     dialogWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
@@ -107,9 +118,9 @@ fun DialogBlurEffect(
             val rootParams = root?.layoutParams as? WindowManager.LayoutParams
             if (rootParams != null) {
                 val wm = root.context.getSystemService(android.content.Context.WINDOW_SERVICE) as? WindowManager
-                if (enabled) {
+                if (enabled && effectiveRadius > 0) {
                     rootParams.flags = rootParams.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                    rootParams.blurBehindRadius = radiusPx
+                    rootParams.blurBehindRadius = effectiveRadius
                 } else {
                     rootParams.flags = rootParams.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
                     rootParams.blurBehindRadius = 0
@@ -452,18 +463,15 @@ fun PredictiveAlertDialog(
         DialogBlurEffect()
         state.BackHandler(enabled = properties.dismissOnBackPress)
 
+        val glassMode = LocalColorOsMode.current
         val dialogSurface: @Composable (Modifier) -> Unit = { extraModifier ->
-            Surface(
-                modifier = modifier
-                    .then(extraModifier)
-                    .then(state.modifier)
-                    .pointerInput(Unit) {
-                        detectTapGestures { /* consume taps inside dialog card */ }
-                    },
-                shape = shape,
-                color = containerColor,
-                tonalElevation = tonalElevation
-            ) {
+            val cardModifier = modifier
+                .then(extraModifier)
+                .then(state.modifier)
+                .pointerInput(Unit) {
+                    detectTapGestures { /* consume taps inside dialog card */ }
+                }
+            val innerContent: @Composable () -> Unit = {
                 Column(
                     modifier = Modifier
                         .then(if (shouldFillTabletop) Modifier.fillMaxSize() else Modifier)
@@ -526,6 +534,24 @@ fun PredictiveAlertDialog(
                             }
                         }
                     }
+                }
+            }
+            if (glassMode) {
+                GlassModalCard(
+                    modifier = cardModifier,
+                    cornerRadius = 28.dp,
+                    showSheen = true
+                ) {
+                    innerContent()
+                }
+            } else {
+                Surface(
+                    modifier = cardModifier,
+                    shape = shape,
+                    color = containerColor,
+                    tonalElevation = tonalElevation
+                ) {
+                    innerContent()
                 }
             }
         }

@@ -71,7 +71,11 @@ class MainActivity : ComponentActivity() {
             window.setBackgroundDrawable(Color.BLACK.toDrawable())
             return
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            val fallbackColor = if (dark) 0xFF0E1015.toInt() else 0xFFFBF9FE.toInt()
+            window.setBackgroundDrawable(fallbackColor.toDrawable())
+            return
+        }
         val scheme = if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
         window.setBackgroundDrawable(scheme.background.toArgb().toDrawable())
     }
