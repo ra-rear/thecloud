@@ -864,6 +864,84 @@ class GooglePhotosWebClient(context: Context) {
         executeRpc(account, "XwAOJf", payload)
     }
 
+    suspend fun resolveDirectVideoUrl(
+        account: GoogleAccount,
+        item: GooglePhotosWebItem,
+        forceRefresh: Boolean = false
+    ): String? = withContext(Dispatchers.IO) {
+        if (forceRefresh) {
+            videoSpecs.entries.removeIf { it.value.mediaKey == item.mediaKey }
+        }
+        runCatching { ensureSession(account, forceRefresh = forceRefresh) }
+        val client = httpClientFor(account.email)
+        val details = runCatching { getItemDetails(account, item.mediaKey) }.getOrNull()
+        val candidates = linkedSetOf<String>().apply {
+            details?.downloadUrl?.takeIf { it.isNotBlank() }?.let(::add)
+            details?.downloadOriginalUrl?.takeIf { it.isNotBlank() }?.let(::add)
+            if (item.thumbUrl.isNotBlank()) {
+                add("${item.thumbUrl}=m22")
+                add("${item.thumbUrl}=m18")
+                add("${item.thumbUrl}=m37")
+                add("${item.thumbUrl}=dv")
+            }
+        }
+        probeFirstPlayableVideo(client, candidates)?.let { return@withContext it }
+
+        val htmlCandidates = runCatching { scrapeVideoUrlsFromPhotoPage(client, item.mediaKey) }
+            .getOrDefault(emptyList())
+        probeFirstPlayableVideo(client, htmlCandidates)?.let { return@withContext it }
+        null
+    }
+
+    private fun probeFirstPlayableVideo(client: OkHttpClient, candidates: Collection<String>): String? {
+        for (candidate in candidates) {
+            if (candidate.isBlank()) continue
+            val req = Request.Builder()
+                .url(candidate)
+                .get()
+                .header("User-Agent", WEB_USER_AGENT)
+                .header("Referer", PHOTOS_WEB_HOME)
+                .header("Range", "bytes=0-1023")
+                .build()
+            val ok = runCatching {
+                client.newCall(req).execute().use { resp ->
+                    val ct = resp.header("Content-Type").orEmpty().lowercase()
+                    val isVideoStream = resp.isSuccessful && (
+                        ct.startsWith("video/") ||
+                            ct.contains("octet-stream") ||
+                            ct.contains("mp4") ||
+                            ct.contains("webm") ||
+                            ct.contains("quicktime") ||
+                            ct.contains("matroska")
+                        )
+                    if (isVideoStream) {
+                        resp.request.url.toString()
+                    } else null
+                }
+            }.getOrNull()
+            if (ok != null) return ok
+        }
+        return null
+    }
+
+    private fun scrapeVideoUrlsFromPhotoPage(client: OkHttpClient, mediaKey: String): List<String> {
+        val req = Request.Builder()
+            .url("https://photos.google.com/photo/$mediaKey")
+            .get()
+            .header("User-Agent", WEB_USER_AGENT)
+            .build()
+        val html = client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) "" else resp.body?.string().orEmpty()
+        }
+        if (html.isBlank()) return emptyList()
+        val found = linkedSetOf<String>()
+        val regex = Regex("""https://video-downloads\.googleusercontent\.com/[^"'\s\\<>]+""")
+        regex.findAll(html).forEach { m ->
+            found.add(m.value.replace("\\u003d", "=").replace("\\u0026", "&"))
+        }
+        return found.toList()
+    }
+
     suspend fun prepareLocalVideoStreamUrl(
         account: GoogleAccount,
         item: GooglePhotosWebItem
@@ -944,13 +1022,18 @@ class GooglePhotosWebClient(context: Context) {
                     val reqBuilder = Request.Builder()
                         .url(candidate)
                         .header("User-Agent", WEB_USER_AGENT)
+                        .header("Referer", PHOTOS_WEB_HOME)
                     if (!rangeHeader.isNullOrBlank()) {
                         reqBuilder.header("Range", rangeHeader)
                     }
                     val req = if (method == "HEAD") reqBuilder.head().build() else reqBuilder.get().build()
                     val resp = runCatching { client.newCall(req).execute() }.getOrNull() ?: continue
-                    val ct = resp.header("Content-Type").orEmpty()
-                    if (resp.isSuccessful && !ct.startsWith("text/html", ignoreCase = true)) {
+                    val ct = resp.header("Content-Type").orEmpty().lowercase()
+                    val validMedia = resp.isSuccessful &&
+                        !ct.startsWith("text/html") &&
+                        !ct.startsWith("text/plain") &&
+                        !ct.startsWith("image/")
+                    if (validMedia) {
                         chosenResponse = resp
                         chosenUrl = candidate
                         break

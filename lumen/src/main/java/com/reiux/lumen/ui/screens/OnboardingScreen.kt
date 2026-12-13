@@ -1829,7 +1829,6 @@ private fun OnboardingPreferencesPage(
     isTwoPane: Boolean = false,
     centerVertically: Boolean = false
 ) {
-    val presetsToDisplay = com.reiux.lumen.ui.theme.BasePresets
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1977,43 +1976,6 @@ private fun OnboardingPreferencesPage(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
-
-        // Theme selection
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = groupedCardShape(GroupPosition.Single),
-            color = MaterialTheme.colorScheme.surfaceContainer
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = stringResource(R.string.settings_accent_palette),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = stringResource(R.string.settings_accent_palette_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    presetsToDisplay.forEach { preset ->
-                        PalettePresetCard(
-                            preset = preset,
-                            isSelected = selectedPreset.equals(preset.name, ignoreCase = true),
-                            onClick = { onUpdatePreset(preset.name) }
-                        )
-                    }
-                }
-            }
-        }
 
         Spacer(modifier = Modifier.height(24.dp))
     }

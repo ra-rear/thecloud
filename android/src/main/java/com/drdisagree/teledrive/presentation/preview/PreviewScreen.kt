@@ -336,6 +336,10 @@ fun PreviewScreen(
     val pageScope = rememberCoroutineScope()
     var stageFocused by remember { mutableStateOf(false) }
     var focusTopBarOnShow by remember { mutableStateOf(false) }
+    var isCurrentPageZoomed by remember { mutableStateOf(false) }
+    LaunchedEffect(pagerState.currentPage) {
+        isCurrentPageZoomed = false
+    }
     LaunchedEffect(tv) {
         if (tv) runCatching { stageFocus.requestFocus() }
     }
@@ -356,6 +360,7 @@ fun PreviewScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             HorizontalPager(
                 state = pagerState,
+                userScrollEnabled = !isCurrentPageZoomed,
                 beyondViewportPageCount = 1,
                 modifier = Modifier
                     .fillMaxSize()
@@ -419,6 +424,9 @@ fun PreviewScreen(
                     onToggleChrome = { chromeVisible = !chromeVisible },
                     onChromeRequested = { visible -> chromeVisible = visible },
                     onSwipeUpInfo = { viewModel.showInfo(file) },
+                    onZoomedChanged = { zoomed ->
+                        if (pagerState.currentPage == page) isCurrentPageZoomed = zoomed
+                    },
                     playerSession = playerSession
                 )
             }
@@ -757,6 +765,7 @@ private fun PreviewPage(
     onToggleChrome: () -> Unit,
     onChromeRequested: (Boolean) -> Unit,
     onSwipeUpInfo: () -> Unit,
+    onZoomedChanged: (Boolean) -> Unit = {},
     loadLinkMetadata: suspend (String) -> LinkMetadata?,
     playerSession: PlayerSession,
     storedTextScale: Float,
@@ -834,7 +843,8 @@ private fun PreviewPage(
             model = content.model,
             contentDescription = file.name,
             onTap = onToggleChrome,
-            onSwipeUp = onSwipeUpInfo
+            onSwipeUp = onSwipeUpInfo,
+            onZoomedChanged = onZoomedChanged
         )
 
         is PreviewContent.LocalMedia,

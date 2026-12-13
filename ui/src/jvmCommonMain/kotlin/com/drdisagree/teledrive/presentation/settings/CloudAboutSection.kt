@@ -572,7 +572,7 @@ fun CloudAboutSection(
                 SettingsClickRow(
                     title = "TDLib",
                     subtitle = "Telegram Database Library · Cross-platform encrypted transport",
-                    icon = Icons.Rounded.Info,
+                    icon = Icons.Rounded.Favorite,
                     onClick = { uriHandler.openUri(CloudRepoLinks.TDLIB_URL) },
                     trailing = {
                         Icon(

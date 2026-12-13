@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +23,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import com.drdisagree.teledrive.core.common.SafeLog
 import com.drdisagree.teledrive.presentation.components.EmptyState
@@ -46,8 +49,10 @@ fun ZoomableImage(
     model: Any,
     contentDescription: String?,
     modifier: Modifier = Modifier,
+    imageLoader: ImageLoader? = null,
     onTap: () -> Unit = {},
-    onSwipeUp: () -> Unit = {}
+    onSwipeUp: () -> Unit = {},
+    onZoomedChanged: (Boolean) -> Unit = {}
 ) {
     var undecodable by remember(model) { mutableStateOf(false) }
     if (undecodable) {
@@ -72,6 +77,11 @@ fun ZoomableImage(
             .build()
     }
     val zoomableState = rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = MAX_ZOOM))
+    val currentOnZoomedChanged by rememberUpdatedState(onZoomedChanged)
+    val isZoomed = (zoomableState.zoomFraction ?: 0f) > 0.01f
+    LaunchedEffect(isZoomed) {
+        currentOnZoomedChanged(isZoomed)
+    }
     val stretchEnabled = LocalStretchEffect.current
     val scope = rememberCoroutineScope()
     val pullY = remember { Animatable(0f) }
@@ -124,6 +134,7 @@ fun ZoomableImage(
     ) {
         ZoomableAsyncImage(
             model = request,
+            imageLoader = imageLoader ?: SingletonImageLoader.get(context),
             contentDescription = contentDescription,
             state = rememberZoomableImageState(zoomableState),
             onClick = { onTap() },

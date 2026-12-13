@@ -471,7 +471,6 @@ fun LumenWorkspaceHost(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .glassSource(navBackdrop)
-                                                .then(if (selectedDestination != NavDestination.GALLERY) Modifier.padding(bottom = 86.dp) else Modifier)
                                         ) { destination ->
                                             ScreenContent(destination)
                                         }
