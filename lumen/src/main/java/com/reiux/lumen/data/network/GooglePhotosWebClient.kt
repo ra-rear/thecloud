@@ -47,6 +47,25 @@ enum class WebLibrarySource(val code: Int) {
     ALL(3)
 }
 
+enum class GPhotosVideoQuality(
+    val label: String,
+    val subtitle: String,
+    val formatSuffix: String
+) {
+    AUTO("Auto", "Balanced speed & clarity (recommended)", "=m22"),
+    HD_1080("1080p", "Full HD", "=m37"),
+    HD_720("720p", "HD · fast start", "=m22"),
+    SD_360("360p", "Data saver", "=m18"),
+    ORIGINAL("Original", "Original quality upload", "=dv");
+
+    companion object {
+        fun fromLabel(value: String?): GPhotosVideoQuality =
+            entries.firstOrNull {
+                it.label.equals(value, ignoreCase = true) || it.name.equals(value, ignoreCase = true)
+            } ?: AUTO
+    }
+}
+
 data class GooglePhotosWebItem(
     val mediaKey: String,
     val dedupKey: String,
@@ -862,6 +881,89 @@ class GooglePhotosWebClient(context: Context) {
             put(2)
         }
         executeRpc(account, "XwAOJf", payload)
+    }
+
+    /**
+     * Permanently deletes trashed items from Google Photos Trash (`XwAOJf` mode `2`),
+     * falling back cleanly if the backend expects source flag `3` instead of `2`.
+     */
+    suspend fun permanentlyDeleteFromTrash(account: GoogleAccount, dedupKeys: List<String>) {
+        if (dedupKeys.isEmpty()) return
+        val primary = JSONArray().apply {
+            put(JSONObject.NULL)
+            put(2)
+            put(JSONArray(dedupKeys))
+            put(2)
+        }
+        try {
+            executeRpc(account, "XwAOJf", primary)
+        } catch (t: Throwable) {
+            if (t is WebSessionAuthRequiredException) throw t
+            val fallback = JSONArray().apply {
+                put(JSONObject.NULL)
+                put(2)
+                put(JSONArray(dedupKeys))
+                put(3)
+            }
+            executeRpc(account, "XwAOJf", fallback)
+        }
+    }
+
+    /** Warms session & connection pool asynchronously so the first video plays immediately. */
+    suspend fun warmupConnection(account: GoogleAccount) = withContext(Dispatchers.IO) {
+        runCatching { ensureSession(account) }
+        val client = httpClientFor(account.email)
+        val req = Request.Builder()
+            .url("https://lh3.googleusercontent.com/")
+            .head()
+            .header("User-Agent", WEB_USER_AGENT)
+            .build()
+        runCatching { client.newCall(req).execute().close() }
+    }
+
+    /**
+     * Returns direct progressive MP4 stream URLs ordered by [quality] with ZERO blocking RPC/probe latency,
+     * matching Google Photos Web instant playback behavior.
+     */
+    fun buildFastVideoStreamUrls(
+        item: GooglePhotosWebItem,
+        quality: GPhotosVideoQuality
+    ): List<String> {
+        if (item.thumbUrl.isBlank()) return emptyList()
+        val orderedSuffixes = when (quality) {
+            GPhotosVideoQuality.AUTO -> listOf("=m22", "=m18", "=m37", "=dv")
+            GPhotosVideoQuality.HD_1080 -> listOf("=m37", "=m22", "=m18", "=dv")
+            GPhotosVideoQuality.HD_720 -> listOf("=m22", "=m18", "=m37", "=dv")
+            GPhotosVideoQuality.SD_360 -> listOf("=m18", "=m22", "=m37", "=dv")
+            GPhotosVideoQuality.ORIGINAL -> listOf("=dv", "=m37", "=m22", "=m18")
+        }
+        return orderedSuffixes.map { suffix -> "${item.thumbUrl}$suffix" }
+    }
+
+    suspend fun resolveFallbackVideoUrls(
+        account: GoogleAccount,
+        item: GooglePhotosWebItem,
+        quality: GPhotosVideoQuality = GPhotosVideoQuality.AUTO,
+        forceRefresh: Boolean = false
+    ): List<String> = withContext(Dispatchers.IO) {
+        runCatching { ensureSession(account, forceRefresh = forceRefresh) }
+        val client = httpClientFor(account.email)
+        val details = runCatching { getItemDetails(account, item.mediaKey) }.getOrNull()
+        val list = linkedSetOf<String>()
+        if (quality == GPhotosVideoQuality.ORIGINAL) {
+            details?.downloadOriginalUrl?.takeIf { it.isNotBlank() }?.let(list::add)
+            details?.downloadUrl?.takeIf { it.isNotBlank() }?.let(list::add)
+        } else {
+            list.addAll(buildFastVideoStreamUrls(item, quality))
+            details?.downloadUrl?.takeIf { it.isNotBlank() }?.let(list::add)
+            details?.downloadOriginalUrl?.takeIf { it.isNotBlank() }?.let(list::add)
+        }
+        if (list.isEmpty()) {
+            val scraped = runCatching { scrapeVideoUrlsFromPhotoPage(client, item.mediaKey) }
+                .getOrDefault(emptyList())
+            list.addAll(scraped)
+        }
+        list.toList()
     }
 
     suspend fun resolveDirectVideoUrl(

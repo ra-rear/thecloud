@@ -144,11 +144,10 @@ import com.drdisagree.teledrive.presentation.navigation.BottomBarHeight
 import com.drdisagree.teledrive.presentation.navigation.LocalBottomBarHeight
 import com.drdisagree.teledrive.presentation.navigation.Route
 import com.drdisagree.teledrive.presentation.navigation.TopLevelDestination
+import com.drdisagree.teledrive.presentation.platform.LocalAppUpdater
 import com.drdisagree.teledrive.presentation.platform.LocalAppVersion
 import com.drdisagree.teledrive.presentation.platform.LocalUrlOpener
-import com.drdisagree.teledrive.presentation.settings.CloudUpdatePopupDialog
-import com.drdisagree.teledrive.presentation.settings.CloudUpdateState
-import com.drdisagree.teledrive.presentation.settings.CloudUpdater
+import com.drdisagree.teledrive.presentation.settings.CloudUpdateBottomSheet
 import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.drdisagree.teledrive.presentation.theme.FlowCustomization
 import com.drdisagree.teledrive.presentation.theme.LocalColorOsMode
@@ -249,17 +248,14 @@ fun TeleDriveApp(
     var activeWorkspace by rememberSaveable { mutableStateOf(AppWorkspace.TELEDRIVE) }
     var topSwitcherVisible by rememberSaveable { mutableStateOf(true) }
     var inTeledriveFullscreen by remember { mutableStateOf(false) }
-    var pendingAutoUpdate by remember { mutableStateOf<CloudUpdateState.UpdateAvailable?>(null) }
-    val appVersion = LocalAppVersion.current
+    val appUpdater = LocalAppUpdater.current
+    val appUpdateState = appUpdater?.state?.collectAsStateWithLifecycle()?.value
+    // Keep CloudAppUpdater in sync with the user preference toggle
     LaunchedEffect(state.loading, state.updateCheckEnabled) {
-        if (state.loading || !state.updateCheckEnabled) return@LaunchedEffect
-        val now = System.currentTimeMillis()
-        val sixHoursMs = 6L * 60 * 60 * 1000
-        if (now - state.lastUpdateCheckAt < sixHoursMs) return@LaunchedEffect
-        val result = CloudUpdater.checkLatestRelease(appVersion)
-        viewModel.recordUpdateCheck(now)
-        if (result is CloudUpdateState.UpdateAvailable && result.latestTag != state.skippedUpdateVersion) {
-            pendingAutoUpdate = result
+        if (!state.loading && appUpdater != null &&
+            appUpdater.state.value.autoCheckEnabled != state.updateCheckEnabled
+        ) {
+            appUpdater.setAutoCheckEnabled(state.updateCheckEnabled)
         }
     }
     LaunchedEffect(activeWorkspace) {
@@ -365,7 +361,7 @@ fun TeleDriveApp(
                                         onboardingComplete = state.onboardingComplete,
                                         notificationDestination = notificationDestination,
                                         onDestinationHandled = onDestinationHandled,
-                                        onUpdateRequested = {},
+                                        onUpdateRequested = { appUpdater?.openAvailableSheet() },
                                         driveMissing = viewModel.driveMissing,
                                         onFullscreenViewerChanged = { inTeledriveFullscreen = it }
                                     )
@@ -390,7 +386,7 @@ fun TeleDriveApp(
                                                     onboardingComplete = state.onboardingComplete,
                                                     notificationDestination = notificationDestination,
                                                     onDestinationHandled = onDestinationHandled,
-                                                    onUpdateRequested = {},
+                                                    onUpdateRequested = { appUpdater?.openAvailableSheet() },
                                                     driveMissing = viewModel.driveMissing,
                                                     onSwitchToGPhotos = { activeWorkspace = AppWorkspace.LUMEN },
                                                     onFullscreenViewerChanged = { inTeledriveFullscreen = it }
@@ -416,22 +412,10 @@ fun TeleDriveApp(
                         onDismiss = viewModel::dismissDamagedUploads
                     )
                 }
-                pendingAutoUpdate?.let { update ->
-                    CloudUpdatePopupDialog(
-                        update = update,
-                        onDownloadApk = { apkUrl ->
-                            urlOpener.open(apkUrl)
-                            pendingAutoUpdate = null
-                        },
-                        onOpenRelease = { url ->
-                            urlOpener.open(url)
-                            pendingAutoUpdate = null
-                        },
-                        onSkipVersion = {
-                            viewModel.skipUpdateVersion(update.latestTag)
-                            pendingAutoUpdate = null
-                        },
-                        onDismiss = { pendingAutoUpdate = null }
+                if (appUpdater != null && appUpdateState != null && appUpdateState.sheetVisible) {
+                    CloudUpdateBottomSheet(
+                        state = appUpdateState,
+                        controller = appUpdater
                     )
                 }
             }

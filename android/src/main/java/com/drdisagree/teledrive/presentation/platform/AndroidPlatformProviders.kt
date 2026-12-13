@@ -10,12 +10,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.drdisagree.teledrive.BuildConfig
@@ -228,6 +232,20 @@ fun ProvidePlatformActions(content: @Composable () -> Unit) {
         }
     }
 
+    val appUpdater = remember(context) { com.drdisagree.teledrive.update.CloudAppUpdater.get(context) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, appUpdater) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> appUpdater.checkIfDue("foreground")
+                Lifecycle.Event.ON_RESUME -> appUpdater.onHostResumed()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val externalStorageRoot = remember {
         Environment.getExternalStorageDirectory().absolutePath
     }
@@ -247,6 +265,7 @@ fun ProvidePlatformActions(content: @Composable () -> Unit) {
         LocalPermissionRequester provides permissionRequester,
         LocalSystemScreens provides systemScreens,
         LocalAppVersion provides BuildConfig.VERSION_NAME,
+        LocalAppUpdater provides appUpdater,
         LocalPlatformScreens provides AndroidPlatformScreens,
         LocalPlatformCapabilities provides capabilities
     ) {

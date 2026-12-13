@@ -66,6 +66,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -85,6 +86,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -96,6 +98,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -115,6 +118,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -163,6 +167,7 @@ import com.drdisagree.teledrive.presentation.components.glass.liquidGlass
 import com.drdisagree.teledrive.presentation.components.glass.rememberGlassBackdrop
 import com.drdisagree.teledrive.presentation.components.liftedTopAppBarColors
 import com.drdisagree.teledrive.presentation.components.pinchZoom
+import com.drdisagree.teledrive.presentation.components.rememberDragSelect
 import com.drdisagree.teledrive.presentation.components.rememberToolbarLift
 import com.drdisagree.teledrive.presentation.components.skeleton.CollectionSkeleton
 import com.drdisagree.teledrive.presentation.components.skeleton.GridItemSkeleton
@@ -171,21 +176,39 @@ import com.drdisagree.teledrive.presentation.gallery.AlbumCardSkeleton
 import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.drdisagree.teledrive.presentation.theme.LocalStretchEffect
 import com.reiux.lumen.data.model.GoogleAccount
+import com.reiux.lumen.data.network.GPhotosVideoQuality
 import com.reiux.lumen.data.network.GooglePhotosItemDetails
 import com.reiux.lumen.data.network.GooglePhotosWebAlbum
 import com.reiux.lumen.data.network.GooglePhotosWebItem
 import com.reiux.lumen.ui.GPhotosExploreSection
 import com.reiux.lumen.ui.GPhotosGalleryTab
+import com.reiux.lumen.ui.GPhotosHighlight
 import com.reiux.lumen.ui.LumenGalleryViewModel
 import com.reiux.lumen.ui.components.AccountAvatar
 import com.reiux.lumen.ui.components.GooglePhotosWebSessionDialog
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.tanh
 
-val LocalGPhotosVideoPlayer = staticCompositionLocalOf<(@Composable (streamUrl: String, accountEmail: String?, thumbnailUrl: String, imageLoader: ImageLoader, isActivePage: Boolean, onTap: () -> Unit, onRetryStream: () -> Unit, modifier: Modifier) -> Unit)?> { null }
+data class GPhotosVideoPlayerRequest(
+    val streamUrls: List<String>,
+    val accountEmail: String?,
+    val thumbnailUrl: String,
+    val imageLoader: ImageLoader,
+    val isActivePage: Boolean,
+    val chromeVisible: Boolean,
+    val onChromeVisibleChange: (Boolean) -> Unit,
+    val availableQualities: List<String>,
+    val selectedQuality: String,
+    val onSelectQuality: (String) -> Unit,
+    val onRetryStream: () -> Unit,
+    val onResolveFallbackUrls: suspend () -> List<String>
+)
+
+val LocalGPhotosVideoPlayer = staticCompositionLocalOf<(@Composable (GPhotosVideoPlayerRequest, Modifier) -> Unit)?> { null }
 val LocalGPhotosZoomableImage = staticCompositionLocalOf<(@Composable (url: String, contentDescription: String?, imageLoader: ImageLoader, onTap: () -> Unit, onSwipeUp: () -> Unit, onZoomedChanged: (Boolean) -> Unit, modifier: Modifier) -> Unit)?> { null }
 
 private sealed interface WebGalleryRow {
@@ -243,6 +266,7 @@ fun LumenGalleryScreen(
 
     var showAccountMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var pendingPermanentDelete by remember { mutableStateOf<List<GooglePhotosWebItem>>(emptyList()) }
     val keyboard = LocalSoftwareKeyboardController.current
 
     if (state.isAlbumDrilldown) {
@@ -368,6 +392,22 @@ fun LumenGalleryScreen(
                                                     onClick = {
                                                         showOverflowMenu = false
                                                         galleryViewModel.restoreFromTrash(selectedItems)
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            Icons.Outlined.DeleteForever,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.error
+                                                        )
+                                                    },
+                                                    text = {
+                                                        Text("Delete permanently", color = MaterialTheme.colorScheme.error)
+                                                    },
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        pendingPermanentDelete = selectedItems
                                                     }
                                                 )
                                             } else {
@@ -871,6 +911,20 @@ fun LumenGalleryScreen(
                             }
 
                             else -> {
+                                val hasHighlightsHeader = state.showHighlightsStrip
+                                val gridDragSelect = rememberDragSelect(
+                                    gridState = gridState,
+                                    onStart = galleryViewModel::startRangeSelection,
+                                    onRange = { range ->
+                                        val offset = if (hasHighlightsHeader) 1 else 0
+                                        val selectedKeys = range.mapNotNull { gridIdx ->
+                                            val rowIdx = gridIdx - offset
+                                            (rows.getOrNull(rowIdx) as? WebGalleryRow.Media)?.item?.mediaKey
+                                        }
+                                        galleryViewModel.extendRangeSelection(selectedKeys)
+                                    },
+                                    onEnd = galleryViewModel::endRangeSelection
+                                )
                                 LazyVerticalGrid(
                                     state = gridState,
                                     columns = GridCells.Fixed(state.gridColumns),
@@ -879,7 +933,8 @@ fun LumenGalleryScreen(
                                         .pinchZoom(
                                             onZoomIn = galleryViewModel::zoomIn,
                                             onZoomOut = galleryViewModel::zoomOut
-                                        ),
+                                        )
+                                        .then(gridDragSelect),
                                     contentPadding = PaddingValues(
                                         start = 12.dp,
                                         end = 12.dp,
@@ -889,6 +944,19 @@ fun LumenGalleryScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    if (hasHighlightsHeader) {
+                                        item(
+                                            key = "__gphotos_highlights__",
+                                            contentType = 2,
+                                            span = { GridItemSpan(maxLineSpan) }
+                                        ) {
+                                            GPhotosHighlightsCarousel(
+                                                highlights = state.highlights,
+                                                imageLoader = imageLoader,
+                                                onOpenHighlight = galleryViewModel::openHighlight
+                                            )
+                                        }
+                                    }
                                     itemsIndexed(
                                         items = rows,
                                         key = { _, row -> row.key },
@@ -985,7 +1053,10 @@ fun LumenGalleryScreen(
             initialIndex = viewerIdx,
             account = selectedAccount,
             imageLoader = imageLoader,
-            onResolveVideoUrl = { item, force -> galleryViewModel.resolveVideoPlayableUrl(item, force) },
+            fastVideoUrlsFor = { item -> galleryViewModel.fastVideoUrlsFor(item) },
+            onResolveFallbackVideoUrls = { item -> galleryViewModel.resolveFallbackVideoUrls(item) },
+            selectedVideoQuality = state.preferredVideoQuality,
+            onSelectVideoQuality = galleryViewModel::setPreferredVideoQuality,
             inTrash = state.inTrash,
             itemDetails = state.itemDetails,
             loadingDetails = state.loadingDetails,
@@ -1000,7 +1071,67 @@ fun LumenGalleryScreen(
                 if (state.inTrash) galleryViewModel.restoreFromTrash(listOf(item))
                 else galleryViewModel.moveToTrash(listOf(item))
             },
+            onPermanentlyDelete = { item -> pendingPermanentDelete = listOf(item) },
             onDismiss = galleryViewModel::closeViewer
+        )
+    }
+
+    state.activeHighlight?.let { highlight ->
+        GPhotosHighlightStoryViewer(
+            highlight = highlight,
+            account = selectedAccount,
+            imageLoader = imageLoader,
+            fastVideoUrlsFor = { item -> galleryViewModel.fastVideoUrlsFor(item) },
+            onResolveFallbackVideoUrls = { item -> galleryViewModel.resolveFallbackVideoUrls(item) },
+            selectedVideoQuality = state.preferredVideoQuality,
+            onSelectVideoQuality = galleryViewModel::setPreferredVideoQuality,
+            itemDetails = state.itemDetails,
+            loadingDetails = state.loadingDetails,
+            onRequestDetails = galleryViewModel::loadDetailsFor,
+            onDismissDetails = galleryViewModel::clearDetails,
+            onToggleFavorite = { item -> galleryViewModel.toggleFavorite(listOf(item)) },
+            onToggleArchive = { item -> galleryViewModel.toggleArchive(listOf(item), !item.isArchived) },
+            onSave = { item -> galleryViewModel.downloadOrShareItem(item, shareAfter = false) },
+            onShare = { item -> galleryViewModel.downloadOrShareItem(item, shareAfter = true) },
+            onMoveToTrash = { item -> galleryViewModel.moveToTrash(listOf(item)) },
+            onDismiss = galleryViewModel::closeHighlight
+        )
+    }
+
+    if (pendingPermanentDelete.isNotEmpty()) {
+        val count = pendingPermanentDelete.size
+        GlassAlertDialog(
+            onDismissRequest = { pendingPermanentDelete = emptyList() },
+            title = { Text("Delete permanently?") },
+            text = {
+                Text(
+                    if (count == 1) {
+                        "This item will be permanently deleted from your Google Photos Trash and cannot be recovered."
+                    } else {
+                        "$count selected items will be permanently deleted from your Google Photos Trash and cannot be recovered."
+                    }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingPermanentDelete = emptyList() }) {
+                    Text("Cancel")
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    onClick = {
+                        val targets = pendingPermanentDelete
+                        pendingPermanentDelete = emptyList()
+                        galleryViewModel.permanentlyDeleteFromTrash(targets)
+                    }
+                ) {
+                    Text("Delete forever")
+                }
+            }
         )
     }
 }
@@ -1194,7 +1325,10 @@ private fun GPhotosFullscreenViewer(
     initialIndex: Int,
     account: GoogleAccount?,
     imageLoader: ImageLoader,
-    onResolveVideoUrl: suspend (GooglePhotosWebItem, Boolean) -> String?,
+    fastVideoUrlsFor: (GooglePhotosWebItem) -> List<String>,
+    onResolveFallbackVideoUrls: suspend (GooglePhotosWebItem) -> List<String>,
+    selectedVideoQuality: GPhotosVideoQuality,
+    onSelectVideoQuality: (String) -> Unit,
     inTrash: Boolean,
     itemDetails: GooglePhotosItemDetails?,
     loadingDetails: Boolean,
@@ -1206,6 +1340,7 @@ private fun GPhotosFullscreenViewer(
     onSave: (GooglePhotosWebItem) -> Unit,
     onShare: (GooglePhotosWebItem) -> Unit,
     onTrashOrRestore: (GooglePhotosWebItem) -> Unit,
+    onPermanentlyDelete: (GooglePhotosWebItem) -> Unit,
     onDismiss: () -> Unit
 ) {
     Dialog(
@@ -1256,53 +1391,47 @@ private fun GPhotosFullscreenViewer(
                 ) { page ->
                     val item = items[page]
                     if (item.isVideo) {
-                        var streamUrl by remember(item.mediaKey, account?.email) { mutableStateOf<String?>(null) }
-                        var loadFailed by remember(item.mediaKey, account?.email) { mutableStateOf(false) }
-                        var retryNonce by remember { mutableIntStateOf(0) }
-                        LaunchedEffect(item.mediaKey, account?.email, retryNonce) {
-                            loadFailed = false
-                            streamUrl = null
-                            streamUrl = onResolveVideoUrl(item, retryNonce > 0)
-                            if (streamUrl == null) loadFailed = true
+                        var retryNonce by remember(item.mediaKey) { mutableIntStateOf(0) }
+                        val streamUrls = remember(item.mediaKey, selectedVideoQuality, retryNonce) {
+                            fastVideoUrlsFor(item)
                         }
                         val exoPlayerSlot = LocalGPhotosVideoPlayer.current
-                        val url = streamUrl
                         Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable { chromeVisible = !chromeVisible },
+                            modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
                         ) {
-                            when {
-                                url != null && exoPlayerSlot != null -> {
-                                    exoPlayerSlot(
-                                        url,
-                                        account?.email,
-                                        item.previewImageUrl(1280),
-                                        imageLoader,
-                                        page == pagerState.currentPage,
-                                        { chromeVisible = !chromeVisible },
-                                        { retryNonce++ },
-                                        Modifier.fillMaxSize()
-                                    )
-                                }
-                                url != null -> {
+                            if (exoPlayerSlot != null && streamUrls.isNotEmpty()) {
+                                exoPlayerSlot(
+                                    GPhotosVideoPlayerRequest(
+                                        streamUrls = streamUrls,
+                                        accountEmail = account?.email,
+                                        thumbnailUrl = item.previewImageUrl(1280),
+                                        imageLoader = imageLoader,
+                                        isActivePage = page == pagerState.currentPage,
+                                        chromeVisible = chromeVisible,
+                                        onChromeVisibleChange = { chromeVisible = it },
+                                        availableQualities = GPhotosVideoQuality.entries.map { it.label },
+                                        selectedQuality = selectedVideoQuality.label,
+                                        onSelectQuality = onSelectVideoQuality,
+                                        onRetryStream = { retryNonce++ },
+                                        onResolveFallbackUrls = { onResolveFallbackVideoUrls(item) }
+                                    ),
+                                    Modifier.fillMaxSize()
+                                )
+                            } else {
+                                val fallbackUrl = streamUrls.firstOrNull()
+                                if (fallbackUrl != null) {
                                     AndroidView(
-                                        modifier = Modifier.fillMaxSize(),
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clickable { chromeVisible = !chromeVisible },
                                         factory = { ctx ->
                                             VideoView(ctx).apply {
-                                                val controller = MediaController(ctx)
-                                                controller.setAnchorView(this)
-                                                setMediaController(controller)
-                                                setOnErrorListener { _, _, _ ->
-                                                    loadFailed = true
-                                                    true
-                                                }
                                                 setOnPreparedListener { mp ->
                                                     mp.isLooping = false
                                                     if (page == pagerState.currentPage) start()
                                                 }
-                                                setVideoURI(url.toUri())
+                                                setVideoURI(fallbackUrl.toUri())
                                             }
                                         },
                                         update = { vv ->
@@ -1311,17 +1440,7 @@ private fun GPhotosFullscreenViewer(
                                             }
                                         }
                                     )
-                                }
-                                loadFailed -> {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Text("Unable to load video stream", color = Color.White)
-                                        Button(onClick = { retryNonce++ }) { Text("Retry") }
-                                    }
-                                }
-                                else -> {
+                                } else {
                                     AsyncImage(
                                         model = item.previewImageUrl(1280),
                                         imageLoader = imageLoader,
@@ -1329,7 +1448,6 @@ private fun GPhotosFullscreenViewer(
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.fillMaxSize()
                                     )
-                                    CircularProgressIndicator(color = Color.White)
                                 }
                             }
                         }
@@ -1432,6 +1550,22 @@ private fun GPhotosFullscreenViewer(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
+                                    text = { Text("Share") },
+                                    onClick = {
+                                        showOverflow = false
+                                        onShare(currentItem)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
+                                    text = { Text("Details") },
+                                    onClick = {
+                                        showOverflow = false
+                                        openInfo()
+                                    }
+                                )
+                                DropdownMenuItem(
                                     leadingIcon = {
                                         Icon(
                                             if (currentItem.isArchived) Icons.Rounded.Unarchive else Icons.Outlined.Archive,
@@ -1444,14 +1578,49 @@ private fun GPhotosFullscreenViewer(
                                         onToggleArchive(currentItem)
                                     }
                                 )
+                                if (inTrash) {
+                                    DropdownMenuItem(
+                                        leadingIcon = { Icon(Icons.Rounded.RestoreFromTrash, contentDescription = null) },
+                                        text = { Text("Restore") },
+                                        onClick = {
+                                            showOverflow = false
+                                            onTrashOrRestore(currentItem)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Outlined.DeleteForever,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        },
+                                        text = {
+                                            Text("Delete permanently", color = MaterialTheme.colorScheme.error)
+                                        },
+                                        onClick = {
+                                            showOverflow = false
+                                            onPermanentlyDelete(currentItem)
+                                        }
+                                    )
+                                } else {
+                                    DropdownMenuItem(
+                                        leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                                        text = { Text("Move to trash") },
+                                        onClick = {
+                                            showOverflow = false
+                                            onTrashOrRestore(currentItem)
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                // Bottom Filmstrip + 3-piece Glass Action Dock (matching TeleDrive Photo Viewer)
+                // Bottom Filmstrip + 3-piece Glass Action Dock (hidden during video playback so TeleDrive PlayerControls are unobstructed)
                 AnimatedVisibility(
-                    visible = chromeVisible,
+                    visible = chromeVisible && !currentItem.isVideo,
                     enter = slideInVertically { it } + fadeIn(),
                     exit = slideOutVertically { it } + fadeOut(),
                     modifier = Modifier
@@ -1588,6 +1757,22 @@ private fun GPhotosFullscreenViewer(
                                             tint = Color.White,
                                             modifier = Modifier.size(22.dp)
                                         )
+                                    }
+                                    if (inTrash) {
+                                        IconButton(
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onPermanentlyDelete(currentItem)
+                                            },
+                                            modifier = Modifier.colorOsSpringPress(0.88f)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.DeleteForever,
+                                                contentDescription = "Delete permanently",
+                                                tint = Color(0xFFFF6B6B),
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1814,5 +1999,412 @@ private fun CompositionLocalProviderHost(
         LocalGlassMenuBackdrop provides backdrop
     ) {
         content()
+    }
+}
+
+@Composable
+private fun GPhotosHighlightsCarousel(
+    highlights: List<GPhotosHighlight>,
+    imageLoader: ImageLoader,
+    onOpenHighlight: (GPhotosHighlight) -> Unit
+) {
+    if (highlights.isEmpty()) return
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "Memories & Highlights",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = 2.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            itemsIndexed(highlights, key = { _, h -> h.id }) { _, highlight ->
+                val cover = highlight.coverItem
+                Surface(
+                    onClick = { onOpenHighlight(highlight) },
+                    shape = RoundedCornerShape(20.dp),
+                    color = ColorOsStyle.cardContainerColor(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    border = ColorOsStyle.glassBorder(emphasized = true),
+                    modifier = Modifier
+                        .size(width = 136.dp, height = 180.dp)
+                        .colorOsSpringPress(0.94f, pullStrength = 0.9f)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (cover != null) {
+                            AsyncImage(
+                                model = cover.gridThumbUrl(480),
+                                imageLoader = imageLoader,
+                                contentDescription = highlight.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0.0f to Color.Black.copy(alpha = 0.25f),
+                                        0.45f to Color.Transparent,
+                                        1.0f to Color.Black.copy(alpha = 0.78f)
+                                    )
+                                )
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(10.dp)
+                        ) {
+                            Text(
+                                text = highlight.badge,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = highlight.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = highlight.subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.82f),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GPhotosHighlightStoryViewer(
+    highlight: GPhotosHighlight,
+    account: GoogleAccount?,
+    imageLoader: ImageLoader,
+    fastVideoUrlsFor: (GooglePhotosWebItem) -> List<String>,
+    onResolveFallbackVideoUrls: suspend (GooglePhotosWebItem) -> List<String>,
+    selectedVideoQuality: GPhotosVideoQuality,
+    onSelectVideoQuality: (String) -> Unit,
+    itemDetails: GooglePhotosItemDetails?,
+    loadingDetails: Boolean,
+    onRequestDetails: (GooglePhotosWebItem) -> Unit,
+    onDismissDetails: () -> Unit,
+    onToggleFavorite: (GooglePhotosWebItem) -> Unit,
+    onToggleArchive: (GooglePhotosWebItem) -> Unit,
+    onSave: (GooglePhotosWebItem) -> Unit,
+    onShare: (GooglePhotosWebItem) -> Unit,
+    onMoveToTrash: (GooglePhotosWebItem) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val slides = highlight.items
+    if (slides.isEmpty()) {
+        onDismiss()
+        return
+    }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        var index by remember(highlight.id) { mutableIntStateOf(0) }
+        var showMenu by remember { mutableStateOf(false) }
+        var showInfoSheet by remember { mutableStateOf(false) }
+        var paused by remember { mutableStateOf(false) }
+        var videoChromeVisible by remember { mutableStateOf(false) }
+        val storyProgress = remember { Animatable(0f) }
+
+        val currentItem = slides.getOrElse(index) { slides.first() }
+        val backdrop: GlassBackdrop? = if (LocalLiquidGlass.current) rememberGlassBackdrop() else null
+        val liquidGlass = LocalLiquidGlass.current
+
+        LaunchedEffect(index, paused, showMenu, showInfoSheet, currentItem.mediaKey) {
+            if (paused || showMenu || showInfoSheet || currentItem.isVideo) return@LaunchedEffect
+            storyProgress.snapTo(0f)
+            storyProgress.animateTo(1f, tween(durationMillis = 5200))
+            if (index < slides.lastIndex) {
+                index++
+            } else {
+                onDismiss()
+            }
+        }
+
+        CompositionLocalProviderHost(backdrop) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                if (currentItem.isVideo) {
+                    val streamUrls = remember(currentItem.mediaKey, selectedVideoQuality) {
+                        fastVideoUrlsFor(currentItem)
+                    }
+                    val exoPlayerSlot = LocalGPhotosVideoPlayer.current
+                    if (exoPlayerSlot != null && streamUrls.isNotEmpty()) {
+                        exoPlayerSlot(
+                            GPhotosVideoPlayerRequest(
+                                streamUrls = streamUrls,
+                                accountEmail = account?.email,
+                                thumbnailUrl = currentItem.previewImageUrl(1280),
+                                imageLoader = imageLoader,
+                                isActivePage = true,
+                                chromeVisible = videoChromeVisible,
+                                onChromeVisibleChange = { videoChromeVisible = it },
+                                availableQualities = GPhotosVideoQuality.entries.map { it.label },
+                                selectedQuality = selectedVideoQuality.label,
+                                onSelectQuality = onSelectVideoQuality,
+                                onRetryStream = {},
+                                onResolveFallbackUrls = { onResolveFallbackVideoUrls(currentItem) }
+                            ),
+                            Modifier.fillMaxSize()
+                        )
+                    } else {
+                        AsyncImage(
+                            model = currentItem.previewImageUrl(1920),
+                            imageLoader = imageLoader,
+                            contentDescription = highlight.title,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                } else {
+                    AsyncImage(
+                        model = currentItem.previewImageUrl(1920),
+                        imageLoader = imageLoader,
+                        contentDescription = highlight.title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(index, slides.size) {
+                                detectTapGestures(
+                                    onPress = {
+                                        paused = true
+                                        tryAwaitRelease()
+                                        paused = false
+                                    },
+                                    onTap = { tap ->
+                                        if (tap.x < size.width * 0.34f) {
+                                            if (index > 0) index--
+                                        } else {
+                                            if (index < slides.lastIndex) index++ else onDismiss()
+                                        }
+                                    }
+                                )
+                            }
+                    )
+                }
+
+                // Story Top Progress + Header + 3-Dot Menu
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Black.copy(alpha = 0.65f),
+                                1f to Color.Transparent
+                            )
+                        )
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        slides.forEachIndexed { slideIdx, _ ->
+                            val frac = when {
+                                slideIdx < index -> 1f
+                                slideIdx == index -> if (currentItem.isVideo) 0.5f else storyProgress.value
+                                else -> 0f
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.32f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(frac.coerceIn(0f, 1f))
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Color.White)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            GlassCircleButton(backdrop = backdrop, liquidGlass = liquidGlass, onClick = onDismiss) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Close highlight", tint = Color.White)
+                            }
+                            Column {
+                                Text(
+                                    text = highlight.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val ts = currentItem.timestampMs.takeIf { it > 0L } ?: currentItem.creationTimestampMs
+                                Text(
+                                    text = "${Formatters.date(ts)} · ${index + 1}/${slides.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.8f)
+                                )
+                            }
+                        }
+                        Box {
+                            GlassCircleButton(
+                                backdrop = backdrop,
+                                liquidGlass = liquidGlass,
+                                onClick = { showMenu = true }
+                            ) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "Moment actions", tint = Color.White)
+                            }
+                            GlassDropdownMenu(
+                                expanded = showMenu,
+                                onDismissRequest = { showMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                                    text = { Text("Save to device") },
+                                    onClick = {
+                                        showMenu = false
+                                        onSave(currentItem)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
+                                    text = { Text("Share") },
+                                    onClick = {
+                                        showMenu = false
+                                        onShare(currentItem)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = {
+                                        Icon(
+                                            if (currentItem.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    text = { Text(if (currentItem.isFavorite) "Remove favorite" else "Add to favorites") },
+                                    onClick = {
+                                        showMenu = false
+                                        onToggleFavorite(currentItem)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = {
+                                        Icon(
+                                            if (currentItem.isArchived) Icons.Rounded.Unarchive else Icons.Outlined.Archive,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    text = { Text(if (currentItem.isArchived) "Unarchive" else "Archive") },
+                                    onClick = {
+                                        showMenu = false
+                                        onToggleArchive(currentItem)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
+                                    text = { Text("Details") },
+                                    onClick = {
+                                        showMenu = false
+                                        showInfoSheet = true
+                                        onRequestDetails(currentItem)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                                    text = { Text("Move to trash") },
+                                    onClick = {
+                                        showMenu = false
+                                        onMoveToTrash(currentItem)
+                                        if (index >= slides.lastIndex) onDismiss() else index++
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showInfoSheet) {
+            GlassModalBottomSheet(
+                onDismissRequest = {
+                    showInfoSheet = false
+                    onDismissDetails()
+                }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = itemDetails?.fileName ?: highlight.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (loadingDetails && itemDetails == null) {
+                        LiquidGlassProgressBar(modifier = Modifier.fillMaxWidth())
+                    }
+                    val ts = itemDetails?.timestampMs ?: currentItem.timestampMs
+                    GPhotosInfoRow("Taken", Formatters.dateTime(ts))
+                    itemDetails?.sizeBytes?.let { GPhotosInfoRow("Size", Formatters.bytes(it)) }
+                    (itemDetails?.locationName ?: currentItem.geoLocationName)?.let { GPhotosInfoRow("Location", it) }
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+        }
     }
 }

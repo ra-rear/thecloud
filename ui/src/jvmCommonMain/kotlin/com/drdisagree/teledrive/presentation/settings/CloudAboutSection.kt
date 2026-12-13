@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,8 +66,14 @@ import com.drdisagree.teledrive.domain.model.UserPreferences
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.presentation.common.Formatters
 import org.koin.compose.koinInject
+import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
+import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
 import com.drdisagree.teledrive.presentation.components.glass.GlassModalCard
+import com.drdisagree.teledrive.presentation.platform.AppUpdaterController
+import com.drdisagree.teledrive.presentation.platform.CloudAppUpdateUiState
+import com.drdisagree.teledrive.presentation.platform.CloudUpdatePhase
+import com.drdisagree.teledrive.presentation.platform.LocalAppUpdater
 import com.drdisagree.teledrive.presentation.platform.LocalAppVersion
 import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.drdisagree.teledrive.presentation.theme.LocalFlowCustomization
@@ -87,6 +95,7 @@ object CloudRepoLinks {
     const val RELEASES_API_URL = "https://api.github.com/repos/ra-rear/thecloud/releases?per_page=8"
     const val TELEDRIVE_URL = "https://github.com/Mahmud0808/TeleDrive"
     const val LUMEN_URL = "https://github.com/Reiux/lumen-android"
+    const val MEETUBE_URL = "https://github.com/yashoncode/meetube"
     const val TDLIB_URL = "https://core.telegram.org/tdlib"
 }
 
@@ -192,7 +201,7 @@ object CloudUpdater {
         }
     }
 
-    internal fun compareSemver(a: String, b: String): Int {
+    fun compareSemver(a: String, b: String): Int {
         val partsA = normalizeParts(a)
         val partsB = normalizeParts(b)
         val len = maxOf(partsA.size, partsB.size)
@@ -212,6 +221,33 @@ object CloudUpdater {
             .substringBefore('+')
             .split('.')
             .map { seg -> seg.filter(Char::isDigit).toIntOrNull() ?: 0 }
+
+    /** Turns Markdown release bodies into short, plain-language bullets for everyday users. */
+    fun simplifyReleaseNotes(rawBody: String): List<String> {
+        if (rawBody.isBlank()) {
+            return listOf("Bug fixes, smoother animations, and performance improvements.")
+        }
+        val cleaned = rawBody
+            .replace("\r\n", "\n")
+            .lines()
+            .mapNotNull { rawLine ->
+                var line = rawLine.trim()
+                if (line.isBlank()) return@mapNotNull null
+                if (line.startsWith("#")) return@mapNotNull null
+                if (line.startsWith("---") || line.startsWith(">") || line.startsWith("```")) return@mapNotNull null
+                line = line.removePrefix("- ").removePrefix("* ").removePrefix("• ").trim()
+                // Strip Markdown emphasis, links [text](url) -> text, inline code backticks
+                line = line.replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
+                    .replace("**", "")
+                    .replace("__", "")
+                    .replace("`", "")
+                    .trim()
+                if (line.length < 4) null else line
+            }
+        return cleaned.ifEmpty {
+            listOf("Bug fixes, smoother animations, and performance improvements.")
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -225,11 +261,15 @@ fun CloudAboutSection(
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val prefs by settingsRepository.preferences.collectAsState(initial = UserPreferences())
+    val updater = LocalAppUpdater.current
+    val updaterState = updater?.state?.collectAsState()?.value
     var updateState by remember { mutableStateOf<CloudUpdateState>(CloudUpdateState.Idle) }
     var popupUpdate by remember { mutableStateOf<CloudUpdateState.UpdateAvailable?>(null) }
 
     val triggerCheck: () -> Unit = {
-        if (updateState !is CloudUpdateState.Checking) {
+        if (updater != null) {
+            updater.checkNow(openSheet = true)
+        } else if (updateState !is CloudUpdateState.Checking) {
             updateState = CloudUpdateState.Checking
             scope.launch {
                 val result = CloudUpdater.checkLatestRelease(appVersion)
@@ -318,20 +358,39 @@ fun CloudAboutSection(
             }
         }
 
-        // GitHub Updater Check Group
+        // GitHub Updater Check Group (MeeTube-inspired live sheet updater on Android)
         SettingsGroup("Updates") {
             add {
-                val (subtitleText, trailingIcon) = when (val s = updateState) {
-                    CloudUpdateState.Idle ->
-                        "Current: v$appVersion · Tap to check ra-rear/thecloud" to null
-                    CloudUpdateState.Checking ->
-                        "Checking GitHub releases..." to null
-                    is CloudUpdateState.UpToDate ->
-                        "Up to date (${s.latestTag}${if (s.isPrerelease) " pre-release" else ""})" to Icons.Rounded.CheckCircle
-                    is CloudUpdateState.UpdateAvailable ->
-                        "New version ${s.latestTag} available" to Icons.Rounded.Download
-                    is CloudUpdateState.Failed ->
-                        s.message to Icons.Rounded.Info
+                val (subtitleText, trailingIcon, isChecking, isError) = if (updaterState != null) {
+                    when (updaterState.phase) {
+                        CloudUpdatePhase.IDLE ->
+                            Quad("Current: v$appVersion · Tap to check ra-rear/thecloud", null, false, false)
+                        CloudUpdatePhase.CHECKING ->
+                            Quad("Checking GitHub releases...", null, true, false)
+                        CloudUpdatePhase.UP_TO_DATE ->
+                            Quad("You're on the latest version (${updaterState.latestTag ?: "v$appVersion"})", Icons.Rounded.CheckCircle, false, false)
+                        CloudUpdatePhase.AVAILABLE ->
+                            Quad("New update ${updaterState.latestTag} available — tap to update", Icons.Rounded.Download, false, false)
+                        CloudUpdatePhase.DOWNLOADING ->
+                            Quad("Downloading ${updaterState.latestTag}...", null, true, false)
+                        CloudUpdatePhase.READY ->
+                            Quad("Update ${updaterState.latestTag} downloaded — tap to install", Icons.Rounded.SystemUpdate, false, false)
+                        CloudUpdatePhase.CHECK_FAILED, CloudUpdatePhase.DOWNLOAD_FAILED ->
+                            Quad(updaterState.errorDetail ?: "Unable to check updates", Icons.Rounded.Info, false, true)
+                    }
+                } else {
+                    when (val s = updateState) {
+                        CloudUpdateState.Idle ->
+                            Quad("Current: v$appVersion · Tap to check ra-rear/thecloud", null, false, false)
+                        CloudUpdateState.Checking ->
+                            Quad("Checking GitHub releases...", null, true, false)
+                        is CloudUpdateState.UpToDate ->
+                            Quad("Up to date (${s.latestTag}${if (s.isPrerelease) " pre-release" else ""})", Icons.Rounded.CheckCircle, false, false)
+                        is CloudUpdateState.UpdateAvailable ->
+                            Quad("New version ${s.latestTag} available", Icons.Rounded.Download, false, false)
+                        is CloudUpdateState.Failed ->
+                            Quad(s.message, Icons.Rounded.Info, false, true)
+                    }
                 }
 
                 SettingsClickRow(
@@ -341,7 +400,7 @@ fun CloudAboutSection(
                     onClick = triggerCheck,
                     trailing = {
                         when {
-                            updateState is CloudUpdateState.Checking -> {
+                            isChecking -> {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(20.dp),
                                     strokeWidth = 2.dp
@@ -351,7 +410,7 @@ fun CloudAboutSection(
                                 Icon(
                                     imageVector = trailingIcon,
                                     contentDescription = null,
-                                    tint = if (updateState is CloudUpdateState.Failed) {
+                                    tint = if (isError) {
                                         MaterialTheme.colorScheme.error
                                     } else {
                                         MaterialTheme.colorScheme.primary
@@ -366,9 +425,10 @@ fun CloudAboutSection(
             add {
                 SettingsSwitchRow(
                     title = "Auto-detect updates",
-                    subtitle = "Automatically check GitHub releases on startup and show changelog popup",
-                    checked = prefs.updateCheckEnabled,
+                    subtitle = "Automatically check GitHub releases on startup and show update sheet",
+                    checked = updaterState?.autoCheckEnabled ?: prefs.updateCheckEnabled,
                     onChange = { enabled ->
+                        updater?.setAutoCheckEnabled(enabled)
                         scope.launch {
                             settingsRepository.update { it.copy(updateCheckEnabled = enabled) }
                         }
@@ -558,6 +618,22 @@ fun CloudAboutSection(
                     subtitle = "Reiux/lumen-android · G-photos backup engine, album sync & upload worker",
                     icon = Icons.Rounded.Favorite,
                     onClick = { uriHandler.openUri(CloudRepoLinks.LUMEN_URL) },
+                    trailing = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                )
+            }
+            add {
+                SettingsClickRow(
+                    title = "MeeTube",
+                    subtitle = "yashoncode/meetube · Liquid Glass UI design & in-app update sheet flow",
+                    icon = Icons.Rounded.Favorite,
+                    onClick = { uriHandler.openUri(CloudRepoLinks.MEETUBE_URL) },
                     trailing = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
@@ -835,6 +911,297 @@ fun CloudUpdatePopupDialog(
                         TextButton(onClick = onDismiss) {
                             Text("Later")
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+/**
+ * MeeTube-style Liquid Glass Update Bottom Sheet (`MobileUpdateActivity` + `sheet_mobile_update.xml` port):
+ * shows Checking / Up to date / Available (with multi-version simple bullets) / Downloading (with MB counter & Cancel) /
+ * Ready (Install) / Unknown-apps permission guidance / Download or Check failed recovery.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun CloudUpdateBottomSheet(
+    state: CloudAppUpdateUiState,
+    controller: AppUpdaterController
+) {
+    if (!state.sheetVisible) return
+
+    val latestTag = state.latestTag.orEmpty()
+    val appName = LocalFlowCustomization.current.resolvedAppName("The Cloud")
+    val scrollState = rememberScrollState()
+
+    val headerTitle: String
+    val subtitle: String
+    var message: String? = null
+    var showNotes = false
+    var showIndeterminate = false
+    var downloadProgress: Float? = null
+    var progressLabel: String? = null
+    var secondaryText: String? = null
+    var onSecondary: (() -> Unit)? = null
+    var primaryText: String? = null
+    var primaryEnabled = true
+    var onPrimary: (() -> Unit)? = null
+    var showDontAsk = false
+
+    when {
+        state.needsInstallPermission -> {
+            headerTitle = "Allow app installs"
+            subtitle = "$appName $latestTag"
+            message = "Android needs permission for The Cloud to install updates. Open settings, turn on \"Allow from this source\", then come back."
+            secondaryText = "Not now"
+            onSecondary = { controller.dismissPermissionPrompt() }
+            primaryText = "Open settings"
+            onPrimary = { controller.requestInstallPermission() }
+        }
+        state.installerMissing -> {
+            headerTitle = "Installer couldn't open"
+            subtitle = "$appName $latestTag"
+            message = "Download the APK directly from GitHub or try opening the installer again."
+            secondaryText = "GitHub"
+            onSecondary = { controller.openReleasePage(state.releaseUrl) }
+            primaryText = "Try again"
+            onPrimary = { controller.installApk() }
+        }
+        else -> when (state.phase) {
+            CloudUpdatePhase.IDLE, CloudUpdatePhase.CHECKING -> {
+                headerTitle = "Checking for updates"
+                subtitle = "Current version ${state.installedVersion}"
+                showIndeterminate = true
+            }
+            CloudUpdatePhase.UP_TO_DATE -> {
+                headerTitle = "You're up to date"
+                subtitle = "Version ${state.installedVersion}"
+                showNotes = state.releases.isNotEmpty()
+                primaryText = "Done"
+                onPrimary = { controller.dismissSheet() }
+            }
+            CloudUpdatePhase.CHECK_FAILED -> {
+                headerTitle = "Couldn't check for updates"
+                subtitle = "Version ${state.installedVersion}"
+                message = state.errorDetail ?: "Check your internet connection and try again."
+                secondaryText = "Not now"
+                onSecondary = { controller.dismissSheet() }
+                primaryText = "Try again"
+                onPrimary = { controller.checkNow(openSheet = true) }
+            }
+            CloudUpdatePhase.AVAILABLE -> {
+                headerTitle = "Update available"
+                val sizeLabel = state.apkSizeBytes?.let { " · ${Formatters.bytes(it)}" }.orEmpty()
+                subtitle = "$appName $latestTag$sizeLabel"
+                if (state.isMeteredNetwork) {
+                    message = "You're on a metered network (mobile data). Extra charges may apply."
+                }
+                showNotes = true
+                secondaryText = "Later"
+                onSecondary = { controller.dismissSheet() }
+                primaryText = "Update"
+                onPrimary = { controller.startDownload() }
+                showDontAsk = state.openedByAutoPrompt
+            }
+            CloudUpdatePhase.DOWNLOADING -> {
+                headerTitle = if (state.cancelling) "Cancelling..." else "Downloading update"
+                subtitle = "$appName $latestTag"
+                if (state.totalBytes > 0L) {
+                    downloadProgress = (state.downloadedBytes.toFloat() / state.totalBytes).coerceIn(0f, 1f)
+                    progressLabel = "${Formatters.bytes(state.downloadedBytes)} of ${Formatters.bytes(state.totalBytes)}"
+                } else {
+                    showIndeterminate = true
+                    progressLabel = Formatters.bytes(state.downloadedBytes)
+                }
+                showNotes = true
+                secondaryText = "Cancel"
+                primaryEnabled = !state.cancelling
+                onSecondary = { controller.cancelDownload() }
+            }
+            CloudUpdatePhase.DOWNLOAD_FAILED -> {
+                headerTitle = "Download failed"
+                subtitle = "$appName $latestTag"
+                message = "The update download couldn't finish. You can try again or open GitHub."
+                showNotes = true
+                secondaryText = "GitHub"
+                onSecondary = { controller.openReleasePage(state.releaseUrl) }
+                primaryText = "Try again"
+                onPrimary = { controller.startDownload() }
+            }
+            CloudUpdatePhase.READY -> {
+                headerTitle = "Update ready"
+                subtitle = "$appName $latestTag"
+                showNotes = true
+                secondaryText = "Later"
+                onSecondary = { controller.dismissSheet() }
+                primaryText = "Install"
+                onPrimary = { controller.installApk() }
+            }
+        }
+    }
+
+    GlassModalBottomSheet(
+        onDismissRequest = { controller.dismissSheet() }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = headerTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (showIndeterminate) {
+                LiquidGlassProgressBar(modifier = Modifier.fillMaxWidth())
+            } else if (downloadProgress != null) {
+                LiquidGlassProgressBar(
+                    progress = { downloadProgress },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            progressLabel?.let { lbl ->
+                Text(
+                    text = lbl,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // Cap notes scroll height just like MeeTube's MaxHeightScrollView so action buttons never go off-screen
+            if (message != null || (showNotes && state.releases.isNotEmpty())) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = ColorOsStyle.subtleCardColor(MaterialTheme.colorScheme.surfaceContainerLow),
+                    border = ColorOsStyle.glassBorder(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(210.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(scrollState)
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        message?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (showNotes) {
+                            state.releases.forEachIndexed { idx, rel ->
+                                if (idx > 0) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                }
+                                Text(
+                                    text = if (state.phase == CloudUpdatePhase.UP_TO_DATE) {
+                                        "Version ${rel.versionTag}"
+                                    } else {
+                                        "What's new in ${rel.versionTag}"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                rel.bullets.forEach { bullet ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(top = 7.dp)
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.75f))
+                                        )
+                                        Text(
+                                            text = bullet,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                            TextButton(
+                                onClick = { controller.openReleasePage(state.releaseUrl) },
+                                modifier = Modifier.align(Alignment.Start)
+                            ) {
+                                Text("View on GitHub")
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End
+            ) {
+                if (showDontAsk) {
+                    TextButton(
+                        onClick = { controller.dontAskAgain() },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                            Text("Don't ask again", maxLines = 1)
+                        }
+                    }
+                }
+                if (secondaryText != null && onSecondary != null) {
+                    TextButton(
+                        enabled = primaryEnabled,
+                        onClick = onSecondary,
+                        modifier = Modifier.padding(end = 6.dp)
+                    ) {
+                        Text(secondaryText)
+                    }
+                }
+                if (primaryText != null && onPrimary != null) {
+                    Button(
+                        onClick = onPrimary,
+                        modifier = Modifier.colorOsSpringPress(0.95f)
+                    ) {
+                        Text(primaryText)
                     }
                 }
             }

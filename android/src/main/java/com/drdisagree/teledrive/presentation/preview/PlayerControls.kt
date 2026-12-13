@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -127,6 +128,9 @@ fun PlayerControls(
     onEnterPip: (() -> Unit)? = null,
     onPreferredAudioLanguage: (String) -> Unit = {},
     onPreferredSubtitleLanguage: (String) -> Unit = {},
+    qualities: List<String> = emptyList(),
+    selectedQuality: String? = null,
+    onSelectQuality: ((String) -> Unit)? = null,
     playFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
@@ -149,6 +153,7 @@ fun PlayerControls(
     var showSpeeds by remember { mutableStateOf(false) }
     var showAudioTracks by remember { mutableStateOf(false) }
     var showTextTracks by remember { mutableStateOf(false) }
+    var showQualities by remember { mutableStateOf(false) }
 
     val activity = LocalActivity.current
     var rotation by remember(activity) {
@@ -380,6 +385,17 @@ fun PlayerControls(
                                     }
                                 )
                             }
+                            if (!audioOnly && qualities.isNotEmpty() && onSelectQuality != null) {
+                                ControlButton(
+                                    icon = Icons.Filled.HighQuality,
+                                    description = "Video quality (${selectedQuality ?: qualities.first()})",
+                                    active = selectedQuality != null && !selectedQuality.equals("Auto", ignoreCase = true),
+                                    onClick = {
+                                        onInteraction()
+                                        showQualities = true
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -580,6 +596,49 @@ fun PlayerControls(
             },
             onDismiss = { showTextTracks = false }
         )
+    }
+
+    if (showQualities && qualities.isNotEmpty() && onSelectQuality != null) {
+        GlassModalBottomSheet(onDismissRequest = { showQualities = false }) {
+            FocusRingHost {
+                Text(
+                    text = "Video quality",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp)
+                )
+                qualities.forEach { option ->
+                    val isSelected = selectedQuality?.equals(option, ignoreCase = true) == true
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .colorOsSpringPress(0.975f)
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.RadioButton,
+                                onClick = {
+                                    showQualities = false
+                                    onInteraction()
+                                    onSelectQuality(option)
+                                }
+                            )
+                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = isSelected, onClick = null)
+                        Text(
+                            text = option,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(start = 16.dp)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .height(8.dp)
+                )
+            }
+        }
     }
 }
 

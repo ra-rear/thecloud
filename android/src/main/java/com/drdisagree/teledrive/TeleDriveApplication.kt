@@ -95,6 +95,7 @@ class TeleDriveApplication : Application(), SingletonImageLoader.Factory {
         applicationScope.launch(Dispatchers.IO) {
             runCatching { com.reiux.lumen.LumenEngine.get(this@TeleDriveApplication) }
         }
+        com.drdisagree.teledrive.update.CloudAppUpdater.get(this).checkOnLaunch()
         applicationScope.launch {
             transferRepository.recoverOrphanedTransfers()
             fileRepository.sweepImportOrphans()

@@ -7,7 +7,7 @@
 Explore your full Google Photos & Teledrive library and back up privately to in one fast, Liquid Glass Android app.
 
 [![Android](https://img.shields.io/badge/Android-10%20to%2017-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#about)
-[![Version](https://img.shields.io/badge/Release-thecloud%20v2.6.0-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
+[![Version](https://img.shields.io/badge/Release-thecloud%20v2.7.0-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Compose%20Multiplatform-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://www.jetbrains.com/compose-multiplatform/)
 [![License](https://img.shields.io/badge/license-Apache%202.0-6750A4?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
@@ -18,13 +18,25 @@ Explore your full Google Photos & Teledrive library and back up privately to in 
 
 ## Contents
 
-- [About](#about) · [What's New in thecloud v2.6.0](#whats-new-in-thecloud-v260) · [Screenshots](#screenshots) · [Credits & Acknowledgments](#credits--acknowledgments) · [License](#license)
+- [About](#about) · [What's New in thecloud v2.7.0](#whats-new-in-thecloud-v270) · [Screenshots](#screenshots) · [Credits & Acknowledgments](#credits--acknowledgments) · [License](#license)
 
 ---
 
 ## About
 
 **The Cloud** (`com.thecloud`) supports **Android 10 to 17** and unifies **TeleDrive** (encrypted private Telegram channel storage) and **G-photos** inside one lightweight, smooth app. You can **explore your full Google Photos library right inside The Cloud**—browse timelines, search photos, open albums, favorites, archive & trash, stream videos, and back up to Telegram or Google Photos in parallel.
+
+## What's New in thecloud v2.7.0
+
+- **Brand-new automatic app updates:** Get a clean update sheet right inside the app whenever a new version is out, see what changed in simple words, download the update with a progress bar, and install it directly.
+- **Instant G-photos video playback:** Fixed slow loading so videos in G-photos Gallery start playing right away, just like on the Google Photos app and website.
+- **Upgraded G-photos video player:** Enjoy full swipe gestures for brightness and volume, lock mode, speed and resize options, and no duplicate web player controls.
+- **Choose & remember video quality:** Switch between Auto, 1080p, 720p, 360p, and Original anytime while watching—your choice is saved automatically for future videos.
+- **Memories & Highlights at top of G-photos:** Browse daily highlights, recent recaps, favorites, collages, and video moments right above your photos, with quick Save, Share, Favorite, Archive, and Trash actions.
+- **Long-press & drag selection:** Press and hold any photo in G-photos Gallery and slide your finger across the screen to select multiple photos and videos quickly.
+- **Delete forever in Trash:** Permanently delete selected photos and videos directly from G-photos Trash.
+- **Faster & lighter performance:** Lower memory and cache usage for smoother scrolling and quicker responses.
+- **Credits updated:** Added MeeTube to Credits & Acknowledgments for its Liquid Glass design and update flow inspiration.
 
 ## What's New in thecloud v2.6.0
 
@@ -139,8 +151,9 @@ Explore your full Google Photos & Teledrive library and back up privately to in 
 
 **The Cloud** is built openly on top of outstanding open-source work from the community:
 
-- **[TeleDrive](https://github.com/Mahmud0808/TeleDrive)** by **Mahmud0808** — Core Telegram private-channel storage architecture,(`Apache License 2.0`).
-- **[Lumen (`lumen-android`)](https://github.com/Reiux/lumen-android)** by **Reiux** — Integrated into the **G-photos** workspace for Google Photos backup,and Live Alert upload progress support.
+- **[TeleDrive](https://github.com/Mahmud0808/TeleDrive)** by **Mahmud0808** — Core Telegram private-channel storage architecture (`Apache License 2.0`).
+- **[Lumen (`lumen-android`)](https://github.com/Reiux/lumen-android)** by **Reiux** — Integrated into the **G-photos** workspace for Google Photos backup and Live Alert upload progress support.
+- **[MeeTube](https://github.com/yashoncode/meetube)** by **yashoncode** — Liquid Glass UI design and in-app update sheet flow inspiration.
 - **[TDLib](https://github.com/tdlib/td)** / **[tdlibx/td](https://github.com/tdlibx/td)** (`BSL-1.0` / `Apache-2.0`) and **[tdlight-java](https://github.com/tdlight-team/tdlight-java)** — Underlying Telegram MTProto libraries.
 
 ### License

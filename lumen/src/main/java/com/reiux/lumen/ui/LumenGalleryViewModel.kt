@@ -2,7 +2,9 @@ package com.reiux.lumen.ui
 
 import android.app.Application
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -22,6 +24,7 @@ import coil3.request.crossfade
 import okio.Path.Companion.toOkioPath
 import com.reiux.lumen.LumenEngine
 import com.reiux.lumen.data.model.GoogleAccount
+import com.reiux.lumen.data.network.GPhotosVideoQuality
 import com.reiux.lumen.data.network.GooglePhotosItemDetails
 import com.reiux.lumen.data.network.GooglePhotosQuota
 import com.reiux.lumen.data.network.GooglePhotosWebAlbum
@@ -30,6 +33,10 @@ import com.reiux.lumen.data.network.GooglePhotosWebItem
 import com.reiux.lumen.data.network.WebLibrarySource
 import com.reiux.lumen.data.network.WebSessionAuthRequiredException
 import com.reiux.lumen.util.LumenLogger
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,6 +75,16 @@ enum class GPhotosExploreSection(val label: String, val searchQuery: String? = n
     FOOD("Food", "Food")
 }
 
+data class GPhotosHighlight(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val badge: String,
+    val items: List<GooglePhotosWebItem>
+) {
+    val coverItem: GooglePhotosWebItem? get() = items.firstOrNull()
+}
+
 data class GPhotosGalleryUiState(
     val tab: GPhotosGalleryTab = GPhotosGalleryTab.ALL,
     val explore: GPhotosExploreSection = GPhotosExploreSection.LIBRARY,
@@ -77,6 +94,8 @@ data class GPhotosGalleryUiState(
     val activeAlbum: GooglePhotosWebAlbum? = null,
     val rawItems: List<GooglePhotosWebItem> = emptyList(),
     val albums: List<GooglePhotosWebAlbum> = emptyList(),
+    val highlights: List<GPhotosHighlight> = emptyList(),
+    val activeHighlight: GPhotosHighlight? = null,
     val nextPageId: String? = null,
     val albumsNextPageId: String? = null,
     val loading: Boolean = false,
@@ -91,7 +110,8 @@ data class GPhotosGalleryUiState(
     val viewerIndex: Int? = null,
     val itemDetails: GooglePhotosItemDetails? = null,
     val loadingDetails: Boolean = false,
-    val busyActionMessage: String? = null
+    val busyActionMessage: String? = null,
+    val preferredVideoQuality: GPhotosVideoQuality = GPhotosVideoQuality.AUTO
 ) {
     val visibleItems: List<GooglePhotosWebItem>
         get() = when (tab) {
@@ -103,30 +123,44 @@ data class GPhotosGalleryUiState(
     val isAlbumDrilldown: Boolean get() = activeAlbum != null
     val selectionMode: Boolean get() = selection.isNotEmpty()
     val inTrash: Boolean get() = explore == GPhotosExploreSection.TRASH && activeAlbum == null && submittedQuery == null
+    val showHighlightsStrip: Boolean
+        get() = explore == GPhotosExploreSection.LIBRARY &&
+            submittedQuery == null &&
+            activeAlbum == null &&
+            (tab == GPhotosGalleryTab.ALL || tab == GPhotosGalleryTab.PHOTOS) &&
+            highlights.isNotEmpty()
 }
 
 class LumenGalleryViewModel(application: Application) : AndroidViewModel(application) {
     private val engine = LumenEngine.get(application)
     private val accountRepo = engine.accountRepository
     val webClient: GooglePhotosWebClient = engine.photosWebClient
+    private val galleryPrefs: SharedPreferences =
+        application.getSharedPreferences("lumen_gphotos_gallery_prefs", Context.MODE_PRIVATE)
 
     val accounts: StateFlow<List<GoogleAccount>> = accountRepo.accounts
     val selectedAccount: StateFlow<GoogleAccount?> = accountRepo.selectedAccount
         .stateIn(viewModelScope, SharingStarted.Eagerly, accountRepo.selectedAccount.value)
 
-    private val _uiState = MutableStateFlow(GPhotosGalleryUiState())
+    private val _uiState = MutableStateFlow(
+        GPhotosGalleryUiState(
+            preferredVideoQuality = GPhotosVideoQuality.fromLabel(
+                galleryPrefs.getString("preferred_video_quality", null)
+            )
+        )
+    )
     val uiState: StateFlow<GPhotosGalleryUiState> = _uiState.asStateFlow()
 
     val authenticatedImageLoader: ImageLoader = ImageLoader.Builder(application)
         .memoryCache {
             MemoryCache.Builder()
-                .maxSizePercent(application, 0.18)
+                .maxSizePercent(application, 0.14)
                 .build()
         }
         .diskCache {
             DiskCache.Builder()
                 .directory(File(application.cacheDir, "lumen_gphotos_image_cache").toOkioPath())
-                .maxSizeBytes(120L * 1024L * 1024L)
+                .maxSizeBytes(64L * 1024L * 1024L)
                 .build()
         }
         .crossfade(true)
@@ -137,10 +171,34 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
 
     private val videoProxyUrlCache = ConcurrentHashMap<String, String>()
     private val unregisterCacheHook = engine.registerCacheClearHook { clearLocalCaches() }
+    private var rangeBase: Set<String>? = null
+    private var creationsFetchedForEmail: String? = null
+    private var cachedCreationHighlights: List<GPhotosHighlight> = emptyList()
 
     override fun onCleared() {
         unregisterCacheHook()
         super.onCleared()
+    }
+
+    fun setPreferredVideoQuality(qualityLabel: String) {
+        val chosen = GPhotosVideoQuality.fromLabel(qualityLabel)
+        galleryPrefs.edit().putString("preferred_video_quality", chosen.label).apply()
+        _uiState.update { it.copy(preferredVideoQuality = chosen) }
+    }
+
+    fun fastVideoUrlsFor(item: GooglePhotosWebItem): List<String> =
+        webClient.buildFastVideoStreamUrls(item, _uiState.value.preferredVideoQuality)
+
+    suspend fun resolveFallbackVideoUrls(item: GooglePhotosWebItem): List<String> {
+        val account = selectedAccount.value ?: accountRepo.accounts.value.firstOrNull()
+            ?: return emptyList()
+        return runCatching {
+            webClient.resolveFallbackVideoUrls(
+                account = account,
+                item = item,
+                quality = _uiState.value.preferredVideoQuality
+            )
+        }.getOrDefault(emptyList())
     }
 
     suspend fun resolveVideoPlayableUrl(
@@ -192,11 +250,15 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                         lastLoadedKey = null
                     } else if (lastLoadedKey != acc.email) {
                         lastLoadedKey = acc.email
+                        creationsFetchedForEmail = null
+                        cachedCreationHighlights = emptyList()
                         _uiState.update {
                             it.copy(
                                 activeAlbum = null,
                                 rawItems = emptyList(),
                                 albums = emptyList(),
+                                highlights = emptyList(),
+                                activeHighlight = null,
                                 nextPageId = null,
                                 albumsNextPageId = null,
                                 selection = emptySet(),
@@ -204,6 +266,9 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                                 itemDetails = null,
                                 quota = null
                             )
+                        }
+                        viewModelScope.launch {
+                            webClient.warmupConnection(acc)
                         }
                         reload(forceRefresh = false)
                     }
@@ -372,15 +437,30 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             runCatching {
                 fetchPage(account, state, pageId = null)
             }.onSuccess { page ->
-                _uiState.update {
-                    it.copy(
+                _uiState.update { cur ->
+                    val nextHighlights = if (state.explore == GPhotosExploreSection.LIBRARY &&
+                        state.submittedQuery == null &&
+                        state.activeAlbum == null
+                    ) {
+                        buildHighlights(page.items, cachedCreationHighlights)
+                    } else cur.highlights
+                    cur.copy(
                         rawItems = page.items,
+                        highlights = nextHighlights,
                         nextPageId = page.nextPageId,
                         loading = false,
                         refreshing = false,
                         error = null,
                         needsWebAuthEmail = null
                     )
+                }
+                if (state.explore == GPhotosExploreSection.LIBRARY &&
+                    state.submittedQuery == null &&
+                    state.activeAlbum == null &&
+                    creationsFetchedForEmail != account.email
+                ) {
+                    creationsFetchedForEmail = account.email
+                    fetchCreationsHighlightsInBackground(account)
                 }
             }.onFailure { err ->
                 LumenLogger.w("GPhotosGallery") { "Load failed: ${err.message}" }
@@ -527,7 +607,33 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun clearSelection() {
+        rangeBase = null
         _uiState.update { it.copy(selection = emptySet()) }
+    }
+
+    fun selectRange(mediaKeys: List<String>) {
+        _uiState.update { it.copy(selection = mediaKeys.toSet()) }
+    }
+
+    fun startRangeSelection() {
+        rangeBase = _uiState.value.selection
+    }
+
+    fun extendRangeSelection(mediaKeys: List<String>) {
+        val base = rangeBase ?: return
+        _uiState.update { it.copy(selection = base + mediaKeys) }
+    }
+
+    fun endRangeSelection() {
+        rangeBase = null
+    }
+
+    fun openHighlight(highlight: GPhotosHighlight) {
+        _uiState.update { it.copy(activeHighlight = highlight) }
+    }
+
+    fun closeHighlight() {
+        _uiState.update { it.copy(activeHighlight = null) }
     }
 
     fun openViewer(index: Int) {
@@ -650,16 +756,190 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             runCatching { webClient.restoreFromTrash(account, keys) }
                 .onSuccess {
                     _uiState.update { state ->
+                        val updatedRaw = state.rawItems.filterNot { it.mediaKey in mediaKeys }
+                        val nextViewer = computeNextViewerIndex(state.viewerIndex, updatedRaw.size)
                         state.copy(
-                            rawItems = state.rawItems.filterNot { it.mediaKey in mediaKeys },
+                            rawItems = updatedRaw,
                             selection = emptySet(),
-                            viewerIndex = null
+                            viewerIndex = nextViewer
                         )
                     }
                     showToast("Restored ${items.size} item(s)")
                 }
                 .onFailure { showToast("Restore failed: ${it.message}") }
         }
+    }
+
+    fun permanentlyDeleteFromTrash(items: List<GooglePhotosWebItem>) {
+        val account = selectedAccount.value ?: return
+        if (items.isEmpty()) return
+        val keys = items.map { it.dedupKey }
+        val mediaKeys = items.mapTo(HashSet()) { it.mediaKey }
+        viewModelScope.launch {
+            _uiState.update { it.copy(busyActionMessage = "Deleting permanently...") }
+            runCatching { webClient.permanentlyDeleteFromTrash(account, keys) }
+                .onSuccess {
+                    _uiState.update { state ->
+                        val updatedRaw = state.rawItems.filterNot { it.mediaKey in mediaKeys }
+                        val nextViewer = computeNextViewerIndex(state.viewerIndex, updatedRaw.size)
+                        state.copy(
+                            rawItems = updatedRaw,
+                            selection = emptySet(),
+                            viewerIndex = nextViewer,
+                            busyActionMessage = null
+                        )
+                    }
+                    showToast("Permanently deleted ${items.size} item(s)")
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(busyActionMessage = null) }
+                    showToast("Delete failed: ${err.message}")
+                }
+        }
+    }
+
+    private fun computeNextViewerIndex(current: Int?, remainingCount: Int): Int? {
+        if (current == null || remainingCount <= 0) return null
+        return current.coerceIn(0, remainingCount - 1)
+    }
+
+    private fun fetchCreationsHighlightsInBackground(account: GoogleAccount) {
+        viewModelScope.launch {
+            val extras = mutableListOf<GPhotosHighlight>()
+            runCatching { webClient.searchMedia(account, "Collages", null) }.getOrNull()?.items?.take(12)?.takeIf { it.isNotEmpty() }?.let { items ->
+                extras.add(
+                    GPhotosHighlight(
+                        id = "creations_collages",
+                        title = "Collages",
+                        subtitle = "${items.size} creations",
+                        badge = "Collage",
+                        items = items
+                    )
+                )
+            }
+            runCatching { webClient.searchMedia(account, "Animations", null) }.getOrNull()?.items?.take(12)?.takeIf { it.isNotEmpty() }?.let { items ->
+                extras.add(
+                    GPhotosHighlight(
+                        id = "creations_animations",
+                        title = "Animations",
+                        subtitle = "${items.size} clips",
+                        badge = "Animation",
+                        items = items
+                    )
+                )
+            }
+            cachedCreationHighlights = extras
+            _uiState.update { state ->
+                if (state.rawItems.isEmpty()) state
+                else state.copy(highlights = buildHighlights(state.rawItems, extras))
+            }
+        }
+    }
+
+    private fun buildHighlights(
+        items: List<GooglePhotosWebItem>,
+        creations: List<GPhotosHighlight>
+    ): List<GPhotosHighlight> {
+        if (items.isEmpty()) return creations
+        val out = mutableListOf<GPhotosHighlight>()
+        val todayCal = Calendar.getInstance()
+        val curYear = todayCal.get(Calendar.YEAR)
+        val curMonth = todayCal.get(Calendar.MONTH)
+        val curDay = todayCal.get(Calendar.DAY_OF_MONTH)
+        val nowMs = System.currentTimeMillis()
+        val dayCal = Calendar.getInstance()
+
+        // 1. On This Day (from past years)
+        val onThisDay = items.filter { item ->
+            val ts = item.timestampMs.takeIf { it > 0L } ?: return@filter false
+            dayCal.timeInMillis = ts
+            dayCal.get(Calendar.YEAR) < curYear &&
+                dayCal.get(Calendar.MONTH) == curMonth &&
+                dayCal.get(Calendar.DAY_OF_MONTH) == curDay
+        }.take(14)
+        if (onThisDay.isNotEmpty()) {
+            out.add(
+                GPhotosHighlight(
+                    id = "on_this_day",
+                    title = "On this day",
+                    subtitle = "${onThisDay.size} memories",
+                    badge = "Remember",
+                    items = onThisDay
+                )
+            )
+        }
+
+        // 2. Recent Recap (last 14 days)
+        val recentTwoWeeks = items.filter {
+            val ts = it.timestampMs.takeIf { t -> t > 0L } ?: it.creationTimestampMs
+            ts in (nowMs - 14L * 86_400_000L)..nowMs
+        }.take(12)
+        if (recentTwoWeeks.size >= 3) {
+            out.add(
+                GPhotosHighlight(
+                    id = "recent_recap",
+                    title = "Recent recap",
+                    subtitle = "${recentTwoWeeks.size} highlights",
+                    badge = "Recap",
+                    items = recentTwoWeeks
+                )
+            )
+        }
+
+        // 3. Favorites & Best
+        val favs = items.filter { it.isFavorite }.take(12)
+        if (favs.isNotEmpty()) {
+            out.add(
+                GPhotosHighlight(
+                    id = "favorites_spotlight",
+                    title = "Best favorites",
+                    subtitle = "${favs.size} favorites",
+                    badge = "Highlight",
+                    items = favs
+                )
+            )
+        }
+
+        // 4. Web Collages / Animations creations
+        out.addAll(creations)
+
+        // 5. Dense Day Spotlight (cluster with >= 4 items)
+        val fmt = SimpleDateFormat("MMM d", Locale.getDefault())
+        val groupedByDay = items
+            .groupBy {
+                val ts = it.timestampMs.takeIf { t -> t > 0L } ?: it.creationTimestampMs
+                ts / 86_400_000L
+            }
+            .values
+            .filter { it.size >= 4 }
+            .take(2)
+        groupedByDay.forEachIndexed { idx, group ->
+            val ts = group.first().timestampMs.takeIf { t -> t > 0L } ?: group.first().creationTimestampMs
+            out.add(
+                GPhotosHighlight(
+                    id = "spotlight_${ts}_$idx",
+                    title = fmt.format(Date(ts)),
+                    subtitle = "${group.size} moments",
+                    badge = "Moment",
+                    items = group.take(12)
+                )
+            )
+        }
+
+        // 6. Video Moments
+        val videos = items.filter { it.isVideo }.take(10)
+        if (videos.size >= 2) {
+            out.add(
+                GPhotosHighlight(
+                    id = "video_moments",
+                    title = "Video reels",
+                    subtitle = "${videos.size} videos",
+                    badge = "Motion",
+                    items = videos
+                )
+            )
+        }
+        return out.distinctBy { it.id }
     }
 
     fun downloadOrShareItem(item: GooglePhotosWebItem, shareAfter: Boolean) {
