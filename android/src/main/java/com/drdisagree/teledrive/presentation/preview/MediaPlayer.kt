@@ -646,3 +646,114 @@ private fun createPlayerView(context: Context, textureSurface: Boolean): PlayerV
     } else {
         PlayerView(context)
     }
+
+@OptIn(UnstableApi::class)
+@Composable
+fun GPhotosExoVideoPlayer(
+    streamUrl: String,
+    thumbnailUrl: String,
+    imageLoader: coil3.ImageLoader,
+    isActivePage: Boolean,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var errorMessage by remember(streamUrl) { mutableStateOf<String?>(null) }
+    var isPlaying by remember(streamUrl) { mutableStateOf(false) }
+    var isBuffering by remember(streamUrl) { mutableStateOf(true) }
+    var retryNonce by remember { mutableIntStateOf(0) }
+
+    val player = remember(streamUrl, retryNonce) {
+        val renderers = DefaultRenderersFactory(context)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        ExoPlayer.Builder(context, renderers).build().apply {
+            setMediaItem(MediaItem.fromUri(streamUrl))
+            prepare()
+        }
+    }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                isBuffering = playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE
+            }
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                SafeLog.w(TAG, "G-photos ExoPlayer failed", error)
+                errorMessage = error.localizedMessage ?: "Can't play this video"
+                isBuffering = false
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    LaunchedEffect(player, isActivePage) {
+        player.playWhenReady = isActivePage
+        if (!isActivePage && player.isPlaying) {
+            player.pause()
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (!isPlaying && thumbnailUrl.isNotBlank()) {
+            AsyncImage(
+                model = thumbnailUrl,
+                imageLoader = imageLoader,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                createPlayerView(ctx, textureSurface = true).apply {
+                    this.player = player
+                    useController = true
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setBackgroundColor(Color.TRANSPARENT)
+                    setShowNextButton(false)
+                    setShowPreviousButton(false)
+                    setControllerVisibilityListener(
+                        PlayerView.ControllerVisibilityListener { _ -> }
+                    )
+                    setOnClickListener { onTap() }
+                }
+            },
+            update = { view ->
+                if (view.player !== player) view.player = player
+            }
+        )
+        if (isBuffering && errorMessage == null) {
+            androidx.compose.material3.CircularProgressIndicator(color = ComposeColor.White)
+        }
+        errorMessage?.let { msg ->
+            Surface(
+                color = ComposeColor.Black.copy(alpha = 0.72f),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(msg, color = ComposeColor.White, textAlign = TextAlign.Center)
+                    Button(onClick = {
+                        errorMessage = null
+                        retryNonce++
+                    }) {
+                        Text("Retry")
+                    }
+                }
+            }
+        }
+    }
+}

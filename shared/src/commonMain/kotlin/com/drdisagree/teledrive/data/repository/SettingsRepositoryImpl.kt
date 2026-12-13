@@ -187,6 +187,14 @@ class SettingsRepositoryImpl(
                 this[PreferenceKeys.GALLERY_SORT_DIRECTION],
                 defaults.gallerySortDirection
             ),
+            collectionSortField = enumOrDefault(
+                this[PreferenceKeys.COLLECTION_SORT_FIELD],
+                defaults.collectionSortField
+            ),
+            collectionSortDirection = enumOrDefault(
+                this[PreferenceKeys.COLLECTION_SORT_DIRECTION],
+                defaults.collectionSortDirection
+            ),
             backgroundPlayback = this[PreferenceKeys.BACKGROUND_PLAYBACK]
                 ?: defaults.backgroundPlayback,
             streamBeforeDownload = this[PreferenceKeys.STREAM_BEFORE_DOWNLOAD]
@@ -292,6 +300,8 @@ class SettingsRepositoryImpl(
         this[PreferenceKeys.SORT_DIRECTION] = prefs.sortDirection.name
         this[PreferenceKeys.GALLERY_SORT_FIELD] = prefs.gallerySortField.name
         this[PreferenceKeys.GALLERY_SORT_DIRECTION] = prefs.gallerySortDirection.name
+        this[PreferenceKeys.COLLECTION_SORT_FIELD] = prefs.collectionSortField.name
+        this[PreferenceKeys.COLLECTION_SORT_DIRECTION] = prefs.collectionSortDirection.name
         this[PreferenceKeys.BACKGROUND_PLAYBACK] = prefs.backgroundPlayback
         this[PreferenceKeys.STREAM_BEFORE_DOWNLOAD] = prefs.streamBeforeDownload
         this[PreferenceKeys.PREFERRED_AUDIO_LANGUAGE] = prefs.preferredAudioLanguage

@@ -95,6 +95,7 @@ import com.reiux.lumen.ui.screens.AlbumsScreen
 import com.reiux.lumen.ui.screens.BackupScreen
 import com.reiux.lumen.ui.screens.DeviceFoldersScreen
 import com.reiux.lumen.ui.screens.FoldersScreen
+import com.reiux.lumen.ui.screens.LumenGalleryScreen
 import com.reiux.lumen.ui.screens.OnboardingScreen
 import com.reiux.lumen.ui.screens.SettingsScreen
 import com.reiux.lumen.ui.theme.LumenTheme
@@ -230,6 +231,7 @@ fun LumenWorkspaceHost(
             ) {
                 var showAlbumsScreen by rememberSaveable { mutableStateOf(false) }
                 var showDeviceFoldersScreen by rememberSaveable { mutableStateOf(false) }
+                var showAccountsScreen by rememberSaveable { mutableStateOf(false) }
                 var pendingPickMediaNonce by rememberSaveable { mutableIntStateOf(0) }
                 var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
 
@@ -237,6 +239,7 @@ fun LumenWorkspaceHost(
                     if (incomingShareUris.isNotEmpty() && settings.hasCompletedOnboarding) {
                         showAlbumsScreen = false
                         showDeviceFoldersScreen = false
+                        showAccountsScreen = false
                         viewModel.selectDestination(NavDestination.BACKUP)
                     }
                 }
@@ -247,6 +250,7 @@ fun LumenWorkspaceHost(
                     viewModel.setPendingShortcutAction(null)
                     showAlbumsScreen = false
                     showDeviceFoldersScreen = false
+                    showAccountsScreen = false
                     viewModel.selectDestination(NavDestination.BACKUP)
                     when (action) {
                         "shortcut_sync" -> viewModel.startBackup()
@@ -331,7 +335,7 @@ fun LumenWorkspaceHost(
                             onConsumedScrollToAccountForNudge = { viewModel.consumeScrollToAccountForNudge() },
                             onAccountSwipeNudgeShown = { viewModel.markAccountSwipeNudgeShown() },
                             onNavigateToAccounts = {
-                                viewModel.selectDestination(NavDestination.ACCOUNTS)
+                                showAccountsScreen = true
                             },
                             addAccountError = addAccountError,
                             isAddingAccount = isAddingAccount,
@@ -368,23 +372,8 @@ fun LumenWorkspaceHost(
                             modifier = screenModifier
                         )
 
-                        NavDestination.ACCOUNTS -> AccountsScreen(
-                            accounts = accounts,
-                            selectedAccount = selectedAccount,
-                            folders = settings.folders,
-                            albums = remoteAlbums,
-                            onSelectAccount = { viewModel.selectAccount(it) },
-                            onAddAccountToken = { viewModel.addAccountWithToken(it) },
-                            onAddAccountCredential = { viewModel.addAccountWithCredential(it) },
-                            onUpdateDisplayName = { email, name -> viewModel.updateDisplayName(email, name) },
-                            onUpdateAvatar = { email, uri -> viewModel.updateAccountAvatar(email, uri, context) },
-                            onRemoveAccount = { viewModel.removeAccount(it) },
-                            onClearError = { viewModel.clearAddAccountError() },
-                            isAddingAccount = isAddingAccount,
-                            addAccountError = addAccountError,
-                            isUploading = isUploading,
-                            hasAcknowledgedAccountRisk = settings.hasAcknowledgedAccountRisk,
-                            onAcknowledgeRisk = { viewModel.acknowledgeAccountRisk() },
+                        NavDestination.GALLERY -> LumenGalleryScreen(
+                            onOpenAccounts = { showAccountsScreen = true },
                             modifier = screenModifier
                         )
 
@@ -401,6 +390,9 @@ fun LumenWorkspaceHost(
                             onUpdateDeleteAfterBackup = { viewModel.updateDeleteAfterBackup(it) },
                             onUpdateAutoSyncAlbums = { viewModel.updateAutoSyncAlbums(it) },
                             onOpenAlbumManager = { showAlbumsScreen = true },
+                            accountsCount = accounts.size,
+                            activeAccountEmail = selectedAccount?.email,
+                            onOpenAccounts = { showAccountsScreen = true },
                             modifier = screenModifier
                         )
                     }
@@ -479,7 +471,7 @@ fun LumenWorkspaceHost(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .glassSource(navBackdrop)
-                                                .padding(bottom = 86.dp)
+                                                .then(if (selectedDestination != NavDestination.GALLERY) Modifier.padding(bottom = 86.dp) else Modifier)
                                         ) { destination ->
                                             ScreenContent(destination)
                                         }
@@ -527,7 +519,7 @@ fun LumenWorkspaceHost(
 
                     AnimatedVisibility(visible = showDeviceFoldersScreen, enter = overlayEnter, exit = overlayExit) {
                         PredictiveBackScreenContainer(
-                            enabled = showDeviceFoldersScreen && !showAlbumsScreen,
+                            enabled = showDeviceFoldersScreen && !showAlbumsScreen && !showAccountsScreen,
                             onProgressUpdate = { predictiveBackProgress = it },
                             onDismiss = { predictiveBackProgress = 0f; showDeviceFoldersScreen = false }
                         ) {
@@ -555,7 +547,7 @@ fun LumenWorkspaceHost(
 
                     AnimatedVisibility(visible = showAlbumsScreen, enter = overlayEnter, exit = overlayExit) {
                         PredictiveBackScreenContainer(
-                            enabled = showAlbumsScreen,
+                            enabled = showAlbumsScreen && !showAccountsScreen,
                             onProgressUpdate = { predictiveBackProgress = it },
                             onDismiss = { predictiveBackProgress = 0f; showAlbumsScreen = false }
                         ) {
@@ -568,6 +560,34 @@ fun LumenWorkspaceHost(
                                 onAddAlbum = { keyOrUrl, nickname, targetEmail ->
                                     viewModel.addAlbum(keyOrUrl, nickname, targetEmail)
                                 }
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = showAccountsScreen, enter = overlayEnter, exit = overlayExit) {
+                        PredictiveBackScreenContainer(
+                            enabled = showAccountsScreen,
+                            onProgressUpdate = { predictiveBackProgress = it },
+                            onDismiss = { predictiveBackProgress = 0f; showAccountsScreen = false }
+                        ) {
+                            AccountsScreen(
+                                accounts = accounts,
+                                selectedAccount = selectedAccount,
+                                folders = settings.folders,
+                                albums = remoteAlbums,
+                                onSelectAccount = { viewModel.selectAccount(it) },
+                                onAddAccountToken = { viewModel.addAccountWithToken(it) },
+                                onAddAccountCredential = { viewModel.addAccountWithCredential(it) },
+                                onUpdateDisplayName = { email, name -> viewModel.updateDisplayName(email, name) },
+                                onUpdateAvatar = { email, uri -> viewModel.updateAccountAvatar(email, uri, context) },
+                                onRemoveAccount = { viewModel.removeAccount(it) },
+                                onClearError = { viewModel.clearAddAccountError() },
+                                isAddingAccount = isAddingAccount,
+                                addAccountError = addAccountError,
+                                isUploading = isUploading,
+                                hasAcknowledgedAccountRisk = settings.hasAcknowledgedAccountRisk,
+                                onAcknowledgeRisk = { viewModel.acknowledgeAccountRisk() },
+                                onBack = { predictiveBackProgress = 0f; showAccountsScreen = false }
                             )
                         }
                     }

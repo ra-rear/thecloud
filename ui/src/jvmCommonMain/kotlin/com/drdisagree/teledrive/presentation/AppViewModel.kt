@@ -72,7 +72,10 @@ class AppViewModel(
                 workspaceBarWidthPercent = prefs.workspaceBarWidthPercent,
                 workspaceBarHeightDp = prefs.workspaceBarHeightDp,
                 glassIntensityPercent = prefs.glassIntensityPercent,
-                glassBlurPercent = prefs.glassBlurPercent
+                glassBlurPercent = prefs.glassBlurPercent,
+                updateCheckEnabled = prefs.updateCheckEnabled,
+                lastUpdateCheckAt = prefs.lastUpdateCheckAt,
+                skippedUpdateVersion = prefs.skippedUpdateVersion
             )
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppUiState())
@@ -169,4 +172,22 @@ class AppViewModel(
     }
 
     fun dismissDamagedUploads() = damagedUploads.dismiss()
+
+    fun setUpdateCheckEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.update { it.copy(updateCheckEnabled = enabled) }
+        }
+    }
+
+    fun recordUpdateCheck(timestampMs: Long = System.currentTimeMillis()) {
+        viewModelScope.launch {
+            settingsRepository.update { it.copy(lastUpdateCheckAt = timestampMs) }
+        }
+    }
+
+    fun skipUpdateVersion(tag: String) {
+        viewModelScope.launch {
+            settingsRepository.update { it.copy(skippedUpdateVersion = tag) }
+        }
+    }
 }

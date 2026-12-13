@@ -1,0 +1,1116 @@
+package com.reiux.lumen.data.network
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.reiux.lumen.data.model.GoogleAccount
+import com.reiux.lumen.util.LumenLogger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.FormBody
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.IOException
+import java.io.InputStream
+import java.io.InputStreamReader
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlinx.coroutines.runBlocking
+
+class WebSessionAuthRequiredException(
+    val email: String,
+    message: String = "Connect Google Photos web session for $email"
+) : IOException(message)
+
+enum class WebLibrarySource(val code: Int) {
+    LIBRARY(1),
+    ARCHIVE(2),
+    ALL(3)
+}
+
+data class GooglePhotosWebItem(
+    val mediaKey: String,
+    val dedupKey: String,
+    val thumbUrl: String,
+    val width: Int,
+    val height: Int,
+    val timestampMs: Long,
+    val creationTimestampMs: Long,
+    val durationMs: Long?,
+    val isFavorite: Boolean,
+    val isArchived: Boolean,
+    val isLivePhoto: Boolean,
+    val geoLocationName: String?,
+    val descriptionShort: String?,
+    val isOwned: Boolean = true
+) {
+    val isVideo: Boolean get() = durationMs != null && durationMs > 0L
+
+    fun gridThumbUrl(sizePx: Int = 480): String =
+        if (thumbUrl.isBlank()) "" else "$thumbUrl=w$sizePx-h$sizePx-c-no"
+
+    fun previewImageUrl(maxPx: Int = 1920): String =
+        if (thumbUrl.isBlank()) "" else "$thumbUrl=w$maxPx-h$maxPx-no"
+
+    fun streamVideoFallbackUrl(): String =
+        if (thumbUrl.isBlank()) "" else "$thumbUrl=m22"
+}
+
+data class GooglePhotosWebAlbum(
+    val mediaKey: String,
+    val title: String,
+    val thumbUrl: String,
+    val itemCount: Int,
+    val isShared: Boolean,
+    val authKey: String? = null
+) {
+    fun coverThumbUrl(sizePx: Int = 520): String =
+        if (thumbUrl.isBlank()) "" else "$thumbUrl=w$sizePx-h$sizePx-c-no"
+}
+
+data class GooglePhotosWebPage(
+    val items: List<GooglePhotosWebItem>,
+    val nextPageId: String?,
+    val albumTitle: String? = null
+)
+
+data class GooglePhotosAlbumsPage(
+    val albums: List<GooglePhotosWebAlbum>,
+    val nextPageId: String?
+)
+
+data class GooglePhotosQuota(
+    val totalUsedBytes: Long,
+    val totalAvailableBytes: Long,
+    val usedByPhotosBytes: Long
+)
+
+data class GooglePhotosItemDetails(
+    val mediaKey: String,
+    val dedupKey: String,
+    val fileName: String?,
+    val description: String?,
+    val sizeBytes: Long?,
+    val width: Int?,
+    val height: Int?,
+    val timestampMs: Long?,
+    val downloadUrl: String?,
+    val downloadOriginalUrl: String?,
+    val cameraInfo: String?,
+    val locationName: String?,
+    val durationMs: Long?,
+    val isFavorite: Boolean,
+    val isArchived: Boolean,
+    val albumTitles: List<String>
+)
+
+private data class WizGlobalData(
+    val email: String,
+    val at: String,
+    val fSid: String,
+    val bl: String,
+    val path: String,
+    val rapt: String?
+)
+
+private class AccountWebCookieJar(
+    private val prefs: SharedPreferences,
+    private val accountKey: String
+) : CookieJar {
+    private val lock = Any()
+    private var cache: MutableList<Cookie>? = null
+
+    private fun ensureLoaded(): MutableList<Cookie> {
+        cache?.let { return it }
+        val raw = prefs.getString(accountKey, null)
+        val parsed = mutableListOf<Cookie>()
+        if (!raw.isNullOrBlank()) {
+            runCatching {
+                val arr = JSONArray(raw)
+                val now = System.currentTimeMillis()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val expiresAt = obj.optLong("expiresAt", Long.MAX_VALUE)
+                    if (expiresAt <= now) continue
+                    val builder = Cookie.Builder()
+                        .name(obj.optString("name"))
+                        .value(obj.optString("value"))
+                        .path(obj.optString("path", "/"))
+                    val domain = obj.optString("domain")
+                    if (obj.optBoolean("hostOnly", false)) builder.hostOnlyDomain(domain) else builder.domain(domain)
+                    if (expiresAt != Long.MAX_VALUE) builder.expiresAt(expiresAt)
+                    if (obj.optBoolean("secure", false)) builder.secure()
+                    if (obj.optBoolean("httpOnly", false)) builder.httpOnly()
+                    parsed.add(builder.build())
+                }
+            }
+        }
+        cache = parsed
+        return parsed
+    }
+
+    private fun persistLocked(cookies: List<Cookie>) {
+        val arr = JSONArray()
+        for (c in cookies) {
+            arr.put(
+                JSONObject().apply {
+                    put("name", c.name)
+                    put("value", c.value)
+                    put("domain", c.domain)
+                    put("path", c.path)
+                    put("expiresAt", c.expiresAt)
+                    put("secure", c.secure)
+                    put("httpOnly", c.httpOnly)
+                    put("hostOnly", c.hostOnly)
+                }
+            )
+        }
+        prefs.edit().putString(accountKey, arr.toString()).apply()
+    }
+
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        if (cookies.isEmpty()) return
+        synchronized(lock) {
+            val list = ensureLoaded()
+            val now = System.currentTimeMillis()
+            for (c in cookies) {
+                list.removeAll { it.name == c.name && it.domain == c.domain && it.path == c.path }
+                if (c.expiresAt > now) {
+                    list.add(c)
+                }
+            }
+            persistLocked(list)
+        }
+    }
+
+    override fun loadForRequest(url: HttpUrl): List<Cookie> = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        ensureLoaded().filter { it.expiresAt > now && it.matches(url) }
+    }
+
+    fun hasSessionCookies(): Boolean = synchronized(lock) {
+        val photosUrl = "https://photos.google.com/".toHttpUrlOrNull() ?: return@synchronized false
+        loadForRequest(photosUrl).any {
+            it.name == "SID" || it.name == "__Secure-1PSID" || it.name == "__Secure-3PSID"
+        }
+    }
+
+    fun saveRawHeaderCookies(urlString: String, rawCookieHeader: String) {
+        val url = urlString.toHttpUrlOrNull() ?: return
+        val parsed = rawCookieHeader.split(";")
+            .mapNotNull { part ->
+                val idx = part.indexOf('=')
+                if (idx <= 0) null else {
+                    val name = part.substring(0, idx).trim()
+                    val value = part.substring(idx + 1).trim()
+                    if (name.isEmpty()) null else {
+                        val domain = when {
+                            url.host.endsWith("googleusercontent.com") -> "googleusercontent.com"
+                            url.host.endsWith("google.com") -> "google.com"
+                            else -> url.host
+                        }
+                        Cookie.Builder()
+                            .name(name)
+                            .value(value)
+                            .domain(domain)
+                            .path("/")
+                            .secure()
+                            .build()
+                    }
+                }
+            }
+        saveFromResponse(url, parsed)
+    }
+
+    fun clear() {
+        synchronized(lock) {
+            cache = mutableListOf()
+            prefs.edit().remove(accountKey).apply()
+        }
+    }
+}
+
+/**
+ * Client for Google Photos Website (`photos.google.com/_/PhotosUi/data/batchexecute`) supporting
+ * multi-account web session cookies bridged from GMS master tokens or interactive WebView cookies.
+ */
+class GooglePhotosWebClient(context: Context) {
+
+    private val cookiePrefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(COOKIE_PREFS_NAME, Context.MODE_PRIVATE)
+    private val cookieJars = ConcurrentHashMap<String, AccountWebCookieJar>()
+    private val httpClients = ConcurrentHashMap<String, OkHttpClient>()
+    private val sessions = ConcurrentHashMap<String, WizGlobalData>()
+    private val sessionLocks = ConcurrentHashMap<String, Mutex>()
+    private val videoSpecs = ConcurrentHashMap<String, VideoStreamSpec>()
+    private val proxyLock = Any()
+    @Volatile
+    private var proxyServer: ServerSocket? = null
+    @Volatile
+    private var proxyPort: Int = -1
+    private val proxyExecutor = Executors.newCachedThreadPool()
+
+    private fun cookieJarFor(email: String): AccountWebCookieJar {
+        val key = emailKey(email)
+        return cookieJars.computeIfAbsent(key) { AccountWebCookieJar(cookiePrefs, key) }
+    }
+
+    fun httpClientFor(email: String): OkHttpClient {
+        val key = emailKey(email)
+        return httpClients.computeIfAbsent(key) {
+            OkHttpClient.Builder()
+                .cookieJar(cookieJarFor(email))
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .connectTimeout(25, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .writeTimeout(60, TimeUnit.SECONDS)
+                .build()
+        }
+    }
+
+    fun cookieHeaderFor(email: String, url: String): String {
+        val parsed = url.toHttpUrlOrNull() ?: return ""
+        val cookies = cookieJarFor(email).loadForRequest(parsed)
+        return cookies.joinToString("; ") { "${it.name}=${it.value}" }
+    }
+
+    fun importWebViewCookies(email: String, cookiesByUrl: Map<String, String>) {
+        val jar = cookieJarFor(email)
+        cookiesByUrl.forEach { (url, header) ->
+            jar.saveRawHeaderCookies(url, header)
+        }
+        sessions.remove(email.lowercase())
+    }
+
+    fun invalidateSession(email: String, clearCookiesToo: Boolean = false) {
+        sessions.remove(email.lowercase())
+        if (clearCookiesToo) {
+            cookieJarFor(email).clear()
+        }
+    }
+
+    fun clearCachedSessions() {
+        sessions.clear()
+        videoSpecs.clear()
+    }
+
+    private suspend fun ensureSession(account: GoogleAccount, forceRefresh: Boolean = false): WizGlobalData =
+        withContext(Dispatchers.IO) {
+            val cacheKey = account.email.lowercase()
+            if (!forceRefresh) {
+                sessions[cacheKey]?.let { return@withContext it }
+            }
+            val mutex = sessionLocks.computeIfAbsent(cacheKey) { Mutex() }
+            mutex.withLock {
+                if (!forceRefresh) {
+                    sessions[cacheKey]?.let { return@withLock it }
+                }
+                val jar = cookieJarFor(account.email)
+                val client = httpClientFor(account.email)
+
+                if (!forceRefresh && jar.hasSessionCookies()) {
+                    try {
+                        val existing = fetchWizGlobalData(client, account.email)
+                        sessions[cacheKey] = existing
+                        return@withLock existing
+                    } catch (e: WebSessionAuthRequiredException) {
+                        LumenLogger.d(TAG, "Saved web cookies expired for ${account.email}, refreshing...")
+                    } catch (e: Exception) {
+                        LumenLogger.w(TAG) { "Failed loading Photos page with saved cookies: ${e.message}" }
+                    }
+                }
+
+                // Attempt automatic web session bridge from the account's masterToken via Google weblogin
+                if (account.masterToken.isNotBlank()) {
+                    val bridged = runCatching { bridgeWebSessionViaMasterToken(account, client) }
+                        .onFailure { LumenLogger.w(TAG) { "Weblogin bridge failed for ${account.email}: ${it.message}" } }
+                        .getOrNull()
+                    if (bridged != null) {
+                        sessions[cacheKey] = bridged
+                        return@withLock bridged
+                    }
+                }
+
+                throw WebSessionAuthRequiredException(account.email)
+            }
+        }
+
+    private fun bridgeWebSessionViaMasterToken(account: GoogleAccount, webClient: OkHttpClient): WizGlobalData {
+        val authClient = webClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+        val formBody = FormBody.Builder()
+            .add("accountType", "HOSTED_OR_GOOGLE")
+            .add("Email", account.email)
+            .add("Token", account.masterToken)
+            .add("androidId", account.androidId.ifEmpty { "0000000000000000" })
+            .add("service", "weblogin:continue=https://photos.google.com/")
+            .add("source", "android")
+            .add("app", GoogleAuthClient.GOOGLE_PHOTOS_PKG)
+            .add("callerPkg", GoogleAuthClient.GOOGLE_PHOTOS_PKG)
+            .add("callerSig", GoogleAuthClient.GOOGLE_PHOTOS_SIG)
+            .add("client_sig", GoogleAuthClient.GOOGLE_PHOTOS_SIG)
+            .add("google_play_services_version", "240913000")
+            .build()
+
+        val authReq = Request.Builder()
+            .url(GoogleAuthClient.AUTH_ENDPOINT)
+            .post(formBody)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .header("User-Agent", "GoogleAuth/1.4 (Pixel XL PQ2A.190205.001)")
+            .build()
+
+        val authResp = authClient.newCall(authReq).execute().use { resp ->
+            resp.body?.string().orEmpty()
+        }
+        val kv = mutableMapOf<String, String>()
+        for (line in authResp.lines()) {
+            val idx = line.indexOf('=')
+            if (idx > 0) kv[line.substring(0, idx).trim()] = line.substring(idx + 1).trim()
+        }
+        val mergeUrl = kv["Auth"]
+        if (mergeUrl.isNullOrBlank() || (!mergeUrl.startsWith("https://") && !mergeUrl.startsWith("http://"))) {
+            throw WebSessionAuthRequiredException(account.email, kv["Error"] ?: "Weblogin required")
+        }
+
+        // Follow MergeSession into photos.google.com so cookies land in this account's jar
+        val mergeReq = Request.Builder()
+            .url(mergeUrl)
+            .get()
+            .header("User-Agent", WEB_USER_AGENT)
+            .build()
+        val finalHtml = webClient.newCall(mergeReq).execute().use { resp ->
+            val finalUrl = resp.request.url.toString()
+            if (!finalUrl.startsWith("https://photos.google.com")) {
+                throw WebSessionAuthRequiredException(account.email, "Redirected to sign-in")
+            }
+            resp.body?.string().orEmpty()
+        }
+        return parseWizGlobalData(finalHtml, account.email)
+            ?: fetchWizGlobalData(webClient, account.email)
+    }
+
+    private fun fetchWizGlobalData(client: OkHttpClient, expectedEmail: String): WizGlobalData {
+        val req = Request.Builder()
+            .url(PHOTOS_WEB_HOME)
+            .get()
+            .header("User-Agent", WEB_USER_AGENT)
+            .header("Accept", "text/html,application/xhtml+xml")
+            .build()
+        val (finalUrl, html) = client.newCall(req).execute().use { resp ->
+            resp.request.url.toString() to resp.body?.string().orEmpty()
+        }
+        if (!finalUrl.startsWith("https://photos.google.com") || finalUrl.contains("accounts.google.com")) {
+            throw WebSessionAuthRequiredException(expectedEmail)
+        }
+        return parseWizGlobalData(html, expectedEmail)
+            ?: throw WebSessionAuthRequiredException(expectedEmail)
+    }
+
+    private fun parseWizGlobalData(html: String, expectedEmail: String): WizGlobalData? {
+        val markerIdx = html.indexOf("WIZ_global_data")
+        if (markerIdx < 0) return null
+        val braceStart = html.indexOf('{', markerIdx)
+        if (braceStart < 0) return null
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var end = -1
+        for (i in braceStart until minOf(html.length, braceStart + 65_536)) {
+            val ch = html[i]
+            if (escaped) {
+                escaped = false
+                continue
+            }
+            if (ch == '\\') {
+                if (inString) escaped = true
+                continue
+            }
+            if (ch == '"') {
+                inString = !inString
+                continue
+            }
+            if (!inString) {
+                if (ch == '{') depth++
+                else if (ch == '}') {
+                    depth--
+                    if (depth == 0) {
+                        end = i + 1
+                        break
+                    }
+                }
+            }
+        }
+        if (end <= braceStart) return null
+        return runCatching {
+            val json = JSONObject(html.substring(braceStart, end))
+            val at = json.optString("SNlM0e")
+            val fSid = json.optString("FdrFJe")
+            val bl = json.optString("cfb2h")
+            val path = json.optString("eptZe", "/_/PhotosUi/").ifBlank { "/_/PhotosUi/" }
+            val pageEmail = json.optString("oPEP7c", expectedEmail)
+            val rapt = json.optString("Dbw5Ud").takeIf { it.isNotBlank() && it != "null" }
+            if (at.isBlank() || fSid.isBlank() || bl.isBlank()) return@runCatching null
+            WizGlobalData(
+                email = pageEmail,
+                at = at,
+                fSid = fSid,
+                bl = bl,
+                path = if (path.endsWith("/")) path else "$path/",
+                rapt = rapt
+            )
+        }.getOrNull()
+    }
+
+    private suspend fun executeRpc(
+        account: GoogleAccount,
+        rpcId: String,
+        payloadArray: JSONArray
+    ): Any? = withContext(Dispatchers.IO) {
+        var session = ensureSession(account, forceRefresh = false)
+        for (attempt in 0..1) {
+            try {
+                val client = httpClientFor(account.email)
+                val innerTuple = JSONArray().apply {
+                    put(rpcId)
+                    put(payloadArray.toString())
+                    put(JSONObject.NULL)
+                    put("generic")
+                }
+                val outerBatch = JSONArray().apply {
+                    put(JSONArray().apply { put(innerTuple) })
+                }
+
+                val bodyString = "f.req=${enc(outerBatch.toString())}&at=${enc(session.at)}&"
+                val queryBuilder = StringBuilder()
+                    .append("rpcids=").append(enc(rpcId))
+                    .append("&source-path=").append(enc("/"))
+                    .append("&f.sid=").append(enc(session.fSid))
+                    .append("&bl=").append(enc(session.bl))
+                    .append("&pageId=none&rt=c")
+                session.rapt?.let { queryBuilder.append("&rapt=").append(enc(it)) }
+
+                val url = "https://photos.google.com${session.path}data/batchexecute?$queryBuilder"
+                val req = Request.Builder()
+                    .url(url)
+                    .post(bodyString.toRequestBody("application/x-www-form-urlencoded;charset=UTF-8".toMediaType()))
+                    .header("User-Agent", WEB_USER_AGENT)
+                    .header("Origin", "https://photos.google.com")
+                    .header("Referer", PHOTOS_WEB_HOME)
+                    .build()
+
+                val respText = client.newCall(req).execute().use { resp ->
+                    if (resp.code == 401 || resp.code == 403) {
+                        throw SessionExpiredException("HTTP ${resp.code}")
+                    }
+                    if (!resp.isSuccessful) {
+                        throw IOException("Google Photos RPC $rpcId failed: HTTP ${resp.code}")
+                    }
+                    resp.body?.string().orEmpty()
+                }
+
+                val wrbLine = respText.lines().firstOrNull { it.contains("wrb.fr") }
+                    ?: throw SessionExpiredException("Missing wrb.fr envelope for $rpcId")
+                val arr = JSONArray(wrbLine)
+                val envelope = arr.optJSONArray(0) ?: throw IOException("Malformed envelope for $rpcId")
+                val payloadJsonStr = envelope.optString(2, "")
+                if (payloadJsonStr.isBlank() || payloadJsonStr == "null") {
+                    val errStatus = envelope.opt(5)
+                    val code = (errStatus as? JSONArray)?.optInt(0) ?: (errStatus as? Number)?.toInt()
+                    if (code != null) {
+                        throw IOException("Google Photos returned error $code for $rpcId")
+                    }
+                    return@withContext null
+                }
+                return@withContext org.json.JSONTokener(payloadJsonStr).nextValue()
+            } catch (e: SessionExpiredException) {
+                if (attempt == 0) {
+                    session = ensureSession(account, forceRefresh = true)
+                    continue
+                }
+                throw WebSessionAuthRequiredException(account.email, e.message ?: "Session expired")
+            }
+        }
+        null
+    }
+
+    suspend fun getLibraryTimeline(
+        account: GoogleAccount,
+        pageId: String? = null,
+        source: WebLibrarySource = WebLibrarySource.LIBRARY,
+        pageSize: Int = 200
+    ): GooglePhotosWebPage {
+        val payload = JSONArray().apply {
+            put(pageId ?: JSONObject.NULL)
+            put(JSONObject.NULL)
+            put(pageSize)
+            put(JSONObject.NULL)
+            put(1)
+            put(source.code)
+        }
+        val data = executeRpc(account, "lcxiM", payload) as? JSONArray
+            ?: return GooglePhotosWebPage(emptyList(), null)
+        val rawItems = data.optJSONArray(0)
+        val next = data.optString(1).takeIf { it.isNotBlank() && it != "null" }
+        return GooglePhotosWebPage(
+            items = parseItemList(rawItems),
+            nextPageId = next
+        )
+    }
+
+    suspend fun searchMedia(
+        account: GoogleAccount,
+        query: String,
+        pageId: String? = null
+    ): GooglePhotosWebPage {
+        val payload = JSONArray().apply {
+            put(query)
+            put(JSONObject.NULL)
+            put(pageId ?: JSONObject.NULL)
+        }
+        val data = executeRpc(account, "EzkLib", payload) as? JSONArray
+            ?: return GooglePhotosWebPage(emptyList(), null)
+        return parseGenericPage(data)
+    }
+
+    suspend fun getFavorites(account: GoogleAccount, pageId: String? = null): GooglePhotosWebPage {
+        val payload = JSONArray().apply {
+            put("Favorites")
+            put(JSONArray().apply {
+                put(JSONArray().apply {
+                    put(5)
+                    put("8")
+                    put(0)
+                    put(9)
+                })
+            })
+            put(pageId ?: JSONObject.NULL)
+        }
+        val data = executeRpc(account, "EzkLib", payload) as? JSONArray
+            ?: return GooglePhotosWebPage(emptyList(), null)
+        return parseGenericPage(data)
+    }
+
+    suspend fun getRecentlyAdded(account: GoogleAccount, pageId: String? = null): GooglePhotosWebPage {
+        val payload = JSONArray().apply {
+            put("")
+            put(JSONArray().apply {
+                put(JSONArray().apply {
+                    put(4)
+                    put("ra")
+                    put(0)
+                    put(0)
+                })
+            })
+            put(pageId ?: JSONObject.NULL)
+        }
+        val data = executeRpc(account, "EzkLib", payload) as? JSONArray
+            ?: return GooglePhotosWebPage(emptyList(), null)
+        return parseGenericPage(data)
+    }
+
+    suspend fun getTrash(account: GoogleAccount, pageId: String? = null): GooglePhotosWebPage {
+        val payload = JSONArray().apply { put(pageId ?: JSONObject.NULL) }
+        val data = executeRpc(account, "zy0IHe", payload) as? JSONArray
+            ?: return GooglePhotosWebPage(emptyList(), null)
+        return parseGenericPage(data)
+    }
+
+    suspend fun getAlbums(
+        account: GoogleAccount,
+        pageId: String? = null,
+        pageSize: Int = 100
+    ): GooglePhotosAlbumsPage {
+        val payload = JSONArray().apply {
+            put(pageId ?: JSONObject.NULL)
+            put(JSONObject.NULL)
+            put(JSONObject.NULL)
+            put(JSONObject.NULL)
+            put(1)
+            put(JSONObject.NULL)
+            put(JSONObject.NULL)
+            put(pageSize)
+            put(JSONArray().apply { put(2) })
+            put(5)
+        }
+        val data = executeRpc(account, "Z5xsfc", payload) as? JSONArray
+            ?: return GooglePhotosAlbumsPage(emptyList(), null)
+        val rawAlbums = data.optJSONArray(0)
+        val next = data.optString(1).takeIf { it.isNotBlank() && it != "null" }
+        val list = mutableListOf<GooglePhotosWebAlbum>()
+        if (rawAlbums != null) {
+            for (i in 0 until rawAlbums.length()) {
+                val entry = rawAlbums.optJSONArray(i) ?: continue
+                val key = entry.optString(0).takeIf { it.isNotBlank() && it != "null" } ?: continue
+                val thumb = entry.optJSONArray(1)?.optString(0).orEmpty()
+                val ext = findExtMap(entry)
+                val albumMeta = ext?.optJSONArray("72930366")
+                val title = albumMeta?.optString(1)?.takeIf { it.isNotBlank() && it != "null" } ?: "Untitled Album"
+                val count = albumMeta?.optInt(3, 0) ?: 0
+                val shared = albumMeta?.optBoolean(4, false) ?: false
+                val authKey = albumMeta?.optString(5)?.takeIf { it.isNotBlank() && it != "null" }
+                list.add(
+                    GooglePhotosWebAlbum(
+                        mediaKey = key,
+                        title = title,
+                        thumbUrl = thumb,
+                        itemCount = count,
+                        isShared = shared,
+                        authKey = authKey
+                    )
+                )
+            }
+        }
+        return GooglePhotosAlbumsPage(list, next)
+    }
+
+    suspend fun getAlbumItems(
+        account: GoogleAccount,
+        albumMediaKey: String,
+        pageId: String? = null,
+        authKey: String? = null
+    ): GooglePhotosWebPage {
+        val payload = JSONArray().apply {
+            put(albumMediaKey)
+            put(pageId ?: JSONObject.NULL)
+            put(JSONObject.NULL)
+            put(authKey ?: JSONObject.NULL)
+        }
+        val data = executeRpc(account, "snAcKc", payload) as? JSONArray
+            ?: return GooglePhotosWebPage(emptyList(), null)
+        val rawItems = data.optJSONArray(1)
+        val next = data.optString(2).takeIf { it.isNotBlank() && it != "null" }
+        val albumTitle = data.optJSONArray(3)?.optString(1)?.takeIf { it.isNotBlank() && it != "null" }
+        return GooglePhotosWebPage(
+            items = parseItemList(rawItems),
+            nextPageId = next,
+            albumTitle = albumTitle
+        )
+    }
+
+    suspend fun getItemDetails(
+        account: GoogleAccount,
+        mediaKey: String,
+        albumMediaKey: String? = null,
+        authKey: String? = null
+    ): GooglePhotosItemDetails? {
+        val basicPayload = JSONArray().apply {
+            put(mediaKey)
+            put(JSONObject.NULL)
+            put(authKey ?: JSONObject.NULL)
+            put(JSONObject.NULL)
+            put(albumMediaKey ?: JSONObject.NULL)
+        }
+        val basic = executeRpc(account, "VrseUb", basicPayload) as? JSONArray
+        val ext = runCatching {
+            val extPayload = JSONArray().apply {
+                put(mediaKey)
+                put(1)
+                put(authKey ?: JSONObject.NULL)
+                put(JSONObject.NULL)
+                put(1)
+            }
+            executeRpc(account, "fDcn4b", extPayload) as? JSONArray
+        }.getOrNull()
+
+        val row = basic?.optJSONArray(0)
+        val extRow = ext?.optJSONArray(0)
+        val extMap = findExtMap(row)
+
+        val resolvedKey = row?.optString(0)?.takeIf { it.isNotBlank() } ?: extRow?.optString(0) ?: return null
+        val dedup = row?.optString(3)?.takeIf { it.isNotBlank() } ?: extRow?.optString(11).orEmpty()
+        val downloadUrl = basic?.optString(1)?.takeIf { it.isNotBlank() && it != "null" }
+        val downloadOriginalUrl = basic?.optString(7)?.takeIf { it.isNotBlank() && it != "null" }
+        val fileName = extRow?.optString(2)?.takeIf { it.isNotBlank() && it != "null" }
+        val desc = extRow?.optString(1)?.takeIf { it.isNotBlank() && it != "null" }
+            ?: basic?.optString(10)?.takeIf { it.isNotBlank() && it != "null" }
+        val sizeBytes = extRow?.optLong(5, -1L)?.takeIf { it > 0L }
+        val width = row?.optJSONArray(1)?.optInt(1)?.takeIf { it > 0 } ?: extRow?.optInt(6)?.takeIf { it > 0 }
+        val height = row?.optJSONArray(1)?.optInt(2)?.takeIf { it > 0 } ?: extRow?.optInt(7)?.takeIf { it > 0 }
+        val ts = row?.optLong(2, 0L)?.takeIf { it > 0L } ?: extRow?.optLong(3, 0L)?.takeIf { it > 0L }
+        val durationMs = extMap?.optJSONArray("76647426")?.optLong(0, -1L)?.takeIf { it > 0L }
+        val isFav = extMap?.optJSONArray("163238866")?.optBoolean(0, false) ?: false
+        val isArchived = row?.optBoolean(13, false) ?: false
+
+        val locationName = extRow?.optJSONArray(13)?.optJSONArray(2)?.optJSONArray(0)?.optJSONArray(1)?.optJSONArray(0)?.optString(0)
+            ?.takeIf { it.isNotBlank() && it != "null" }
+        val cameraParts = mutableListOf<String>()
+        val camArr = extRow?.optJSONArray(23)
+        if (camArr != null) {
+            for (i in 0 until minOf(camArr.length(), 4)) {
+                val part = camArr.optString(i)?.takeIf { it.isNotBlank() && it != "null" }
+                if (part != null) cameraParts.add(part)
+            }
+        }
+        val albums = mutableListOf<String>()
+        val albumArr = extRow?.optJSONArray(19)
+        if (albumArr != null) {
+            for (i in 0 until albumArr.length()) {
+                val aEntry = albumArr.optJSONArray(i) ?: continue
+                val title = findExtMap(aEntry)?.optJSONArray("72930366")?.optString(1)
+                if (!title.isNullOrBlank() && title != "null") albums.add(title)
+            }
+        }
+
+        return GooglePhotosItemDetails(
+            mediaKey = resolvedKey,
+            dedupKey = dedup,
+            fileName = fileName,
+            description = desc,
+            sizeBytes = sizeBytes,
+            width = width,
+            height = height,
+            timestampMs = ts,
+            downloadUrl = downloadUrl,
+            downloadOriginalUrl = downloadOriginalUrl,
+            cameraInfo = cameraParts.joinToString(" · ").ifBlank { null },
+            locationName = locationName,
+            durationMs = durationMs,
+            isFavorite = isFav,
+            isArchived = isArchived,
+            albumTitles = albums
+        )
+    }
+
+    suspend fun getStorageQuota(account: GoogleAccount): GooglePhotosQuota? {
+        val data = executeRpc(account, "EzwWhf", JSONArray()) as? JSONArray ?: return null
+        val qArr = data.optJSONArray(6) ?: return null
+        val used = qArr.optLong(0, -1L)
+        val avail = qArr.optLong(1, -1L)
+        val photos = qArr.optLong(3, 0L)
+        if (used < 0L || avail <= 0L) return null
+        return GooglePhotosQuota(used, avail, photos)
+    }
+
+    suspend fun setFavorite(account: GoogleAccount, dedupKeys: List<String>, favorite: Boolean) {
+        if (dedupKeys.isEmpty()) return
+        val mapped = JSONArray().apply {
+            dedupKeys.forEach { key ->
+                put(JSONArray().apply {
+                    put(JSONObject.NULL)
+                    put(key)
+                })
+            }
+        }
+        val payload = JSONArray().apply {
+            put(mapped)
+            put(JSONArray().apply { put(if (favorite) 1 else 2) })
+        }
+        executeRpc(account, "Ftfh0", payload)
+    }
+
+    suspend fun setArchive(account: GoogleAccount, dedupKeys: List<String>, archived: Boolean) {
+        if (dedupKeys.isEmpty()) return
+        val mapped = JSONArray().apply {
+            dedupKeys.forEach { key ->
+                put(JSONArray().apply {
+                    put(JSONObject.NULL)
+                    put(JSONArray().apply { put(if (archived) 1 else 2) })
+                    put(JSONArray().apply {
+                        put(JSONObject.NULL)
+                        put(key)
+                    })
+                })
+            }
+        }
+        val payload = JSONArray().apply {
+            put(mapped)
+            put(JSONObject.NULL)
+            put(1)
+        }
+        executeRpc(account, "w7TP3c", payload)
+    }
+
+    suspend fun moveToTrash(account: GoogleAccount, dedupKeys: List<String>) {
+        if (dedupKeys.isEmpty()) return
+        val payload = JSONArray().apply {
+            put(JSONObject.NULL)
+            put(1)
+            put(JSONArray(dedupKeys))
+            put(3)
+        }
+        executeRpc(account, "XwAOJf", payload)
+    }
+
+    suspend fun restoreFromTrash(account: GoogleAccount, dedupKeys: List<String>) {
+        if (dedupKeys.isEmpty()) return
+        val payload = JSONArray().apply {
+            put(JSONObject.NULL)
+            put(3)
+            put(JSONArray(dedupKeys))
+            put(2)
+        }
+        executeRpc(account, "XwAOJf", payload)
+    }
+
+    suspend fun prepareLocalVideoStreamUrl(
+        account: GoogleAccount,
+        item: GooglePhotosWebItem
+    ): String = withContext(Dispatchers.IO) {
+        runCatching { ensureSession(account) }
+        val port = ensureVideoProxyStarted()
+        val token = UUID.randomUUID().toString().replace("-", "")
+        if (videoSpecs.size > 32) {
+            val oldest = videoSpecs.keys.take(videoSpecs.size - 24)
+            oldest.forEach { videoSpecs.remove(it) }
+        }
+        val baseCandidates = buildList {
+            if (item.thumbUrl.isNotBlank()) {
+                add("${item.thumbUrl}=m22")
+                add("${item.thumbUrl}=m37")
+                add("${item.thumbUrl}=m18")
+                add("${item.thumbUrl}=dv")
+            }
+        }
+        videoSpecs[token] = VideoStreamSpec(
+            account = account,
+            mediaKey = item.mediaKey,
+            candidates = baseCandidates
+        )
+        "http://127.0.0.1:$port/video/$token"
+    }
+
+    private fun ensureVideoProxyStarted(): Int {
+        if (proxyPort > 0 && proxyServer?.isClosed == false) return proxyPort
+        synchronized(proxyLock) {
+            if (proxyPort > 0 && proxyServer?.isClosed == false) return proxyPort
+            val loopback = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+            val server = ServerSocket(0, 16, loopback)
+            proxyServer = server
+            proxyPort = server.localPort
+            thread(isDaemon = true, name = "gphotos-video-proxy") {
+                while (!server.isClosed) {
+                    val client = try {
+                        server.accept()
+                    } catch (_: Throwable) {
+                        break
+                    }
+                    proxyExecutor.execute { handleVideoProxyConnection(client) }
+                }
+            }
+            return proxyPort
+        }
+    }
+
+    private fun handleVideoProxyConnection(socket: Socket) {
+        socket.use { sock ->
+            runCatching {
+                sock.soTimeout = 30_000
+                val reader = BufferedReader(InputStreamReader(sock.getInputStream(), StandardCharsets.US_ASCII))
+                val requestLine = reader.readLine() ?: return
+                val parts = requestLine.split(" ")
+                val method = parts.getOrNull(0)?.uppercase() ?: "GET"
+                val path = parts.getOrNull(1).orEmpty().substringBefore('?')
+                var rangeHeader: String? = null
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    if (line.isEmpty()) break
+                    if (line.startsWith("Range:", ignoreCase = true)) {
+                        rangeHeader = line.substringAfter(':').trim()
+                    }
+                }
+                val token = path.removePrefix("/video/").trim()
+                val spec = videoSpecs[token]
+                if (spec == null || token.isBlank()) {
+                    sock.getOutputStream().write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n".toByteArray())
+                    return
+                }
+                val client = httpClientFor(spec.account.email)
+                val urlsToTry = resolveCandidateUrlsLocked(spec)
+                var chosenResponse: okhttp3.Response? = null
+                var chosenUrl: String? = null
+                for (candidate in urlsToTry) {
+                    val reqBuilder = Request.Builder()
+                        .url(candidate)
+                        .header("User-Agent", WEB_USER_AGENT)
+                    if (!rangeHeader.isNullOrBlank()) {
+                        reqBuilder.header("Range", rangeHeader)
+                    }
+                    val req = if (method == "HEAD") reqBuilder.head().build() else reqBuilder.get().build()
+                    val resp = runCatching { client.newCall(req).execute() }.getOrNull() ?: continue
+                    val ct = resp.header("Content-Type").orEmpty()
+                    if (resp.isSuccessful && !ct.startsWith("text/html", ignoreCase = true)) {
+                        chosenResponse = resp
+                        chosenUrl = candidate
+                        break
+                    } else {
+                        resp.close()
+                    }
+                }
+                val resp = chosenResponse
+                if (resp == null) {
+                    sock.getOutputStream().write("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n".toByteArray())
+                    return
+                }
+                if (chosenUrl != null && spec.resolvedUrl != chosenUrl) {
+                    spec.resolvedUrl = chosenUrl
+                }
+                resp.use { r ->
+                    val statusLine = if (r.code == 206) "HTTP/1.1 206 Partial Content" else "HTTP/1.1 ${r.code} ${r.message.ifBlank { "OK" }}"
+                    val headers = StringBuilder(statusLine).append("\r\n")
+                    val contentType = r.header("Content-Type")?.takeIf { it.isNotBlank() && it != "application/octet-stream" } ?: "video/mp4"
+                    headers.append("Content-Type: ").append(contentType).append("\r\n")
+                    r.header("Content-Length")?.let { headers.append("Content-Length: ").append(it).append("\r\n") }
+                    r.header("Content-Range")?.let { headers.append("Content-Range: ").append(it).append("\r\n") }
+                    headers.append("Accept-Ranges: ").append(r.header("Accept-Ranges") ?: "bytes").append("\r\n")
+                    headers.append("Connection: close\r\n\r\n")
+                    val out = sock.getOutputStream()
+                    out.write(headers.toString().toByteArray(StandardCharsets.US_ASCII))
+                    if (method != "HEAD") {
+                        r.body?.byteStream()?.use { input ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read == -1) break
+                                out.write(buf, 0, read)
+                            }
+                            out.flush()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun resolveCandidateUrlsLocked(spec: VideoStreamSpec): List<String> {
+        spec.resolvedUrl?.let { return listOf(it) }
+        val details = runCatching {
+            runBlocking { getItemDetails(spec.account, spec.mediaKey) }
+        }.getOrNull()
+        val combined = linkedSetOf<String>()
+        details?.downloadUrl?.takeIf { it.isNotBlank() }?.let { combined.add(it) }
+        details?.downloadOriginalUrl?.takeIf { it.isNotBlank() }?.let { combined.add(it) }
+        combined.addAll(spec.candidates)
+        return combined.toList()
+    }
+
+    suspend fun <T> openAuthenticatedStream(
+        account: GoogleAccount,
+        url: String,
+        block: (InputStream, String?, Long) -> T
+    ): T = withContext(Dispatchers.IO) {
+        val client = httpClientFor(account.email)
+        val req = Request.Builder()
+            .url(url)
+            .get()
+            .header("User-Agent", WEB_USER_AGENT)
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("Download failed: HTTP ${resp.code}")
+            val body = resp.body ?: throw IOException("Empty response body")
+            val mime = body.contentType()?.toString()
+            block(body.byteStream(), mime, body.contentLength())
+        }
+    }
+
+    private fun parseGenericPage(data: JSONArray): GooglePhotosWebPage {
+        val rawItems = data.optJSONArray(0)
+        val next = data.optString(1).takeIf { it.isNotBlank() && it != "null" }
+        return GooglePhotosWebPage(parseItemList(rawItems), next)
+    }
+
+    private fun parseItemList(arr: JSONArray?): List<GooglePhotosWebItem> {
+        if (arr == null) return emptyList()
+        val result = ArrayList<GooglePhotosWebItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONArray(i) ?: continue
+            parseSingleItem(item)?.let(result::add)
+        }
+        return result
+    }
+
+    private fun parseSingleItem(item: JSONArray): GooglePhotosWebItem? {
+        val mediaKey = item.optString(0).takeIf { it.isNotBlank() && it != "null" } ?: return null
+        val thumbArr = item.optJSONArray(1)
+        val thumb = thumbArr?.optString(0)?.takeIf { it.isNotBlank() && it != "null" } ?: return null
+        val width = thumbArr.optInt(1, 0)
+        val height = thumbArr.optInt(2, 0)
+        val ts = item.optLong(2, 0L)
+        val dedup = item.optString(3).takeIf { it.isNotBlank() && it != "null" } ?: mediaKey
+        val creationTs = item.optLong(5, ts)
+        val isArchived = item.optBoolean(13, false)
+        val extMap = findExtMap(item)
+        val isFav = extMap?.optJSONArray("163238866")?.optBoolean(0, false) ?: false
+        val duration = extMap?.optJSONArray("76647426")?.optLong(0, -1L)?.takeIf { it > 0L }
+        val desc = extMap?.optJSONArray("396644657")?.optString(0)?.takeIf { it.isNotBlank() && it != "null" }
+        val isLive = extMap?.has("146008172") == true
+        val geoName = extMap?.optJSONArray("129168200")
+            ?.optJSONArray(1)
+            ?.optJSONArray(4)
+            ?.optJSONArray(0)
+            ?.optJSONArray(1)
+            ?.optJSONArray(0)
+            ?.optString(0)
+            ?.takeIf { it.isNotBlank() && it != "null" }
+
+        return GooglePhotosWebItem(
+            mediaKey = mediaKey,
+            dedupKey = dedup,
+            thumbUrl = thumb,
+            width = width,
+            height = height,
+            timestampMs = ts,
+            creationTimestampMs = creationTs,
+            durationMs = duration,
+            isFavorite = isFav,
+            isArchived = isArchived,
+            isLivePhoto = isLive,
+            geoLocationName = geoName,
+            descriptionShort = desc
+        )
+    }
+
+    private fun findExtMap(arr: JSONArray?): JSONObject? {
+        if (arr == null) return null
+        for (i in (arr.length() - 1) downTo 0) {
+            val obj = arr.optJSONObject(i)
+            if (obj != null) return obj
+        }
+        return null
+    }
+
+    private data class VideoStreamSpec(
+        val account: GoogleAccount,
+        val mediaKey: String,
+        val candidates: List<String>,
+        @Volatile var resolvedUrl: String? = null
+    )
+
+    private class SessionExpiredException(message: String) : IOException(message)
+
+    companion object {
+        private const val TAG = "GooglePhotosWebClient"
+        private const val COOKIE_PREFS_NAME = "lumen_gphotos_web_cookies"
+        private const val PHOTOS_WEB_HOME = "https://photos.google.com/"
+        private const val WEB_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+        private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+        private fun emailKey(email: String): String {
+            val digest = MessageDigest.getInstance("SHA-256").digest(email.trim().lowercase().toByteArray())
+            return "acc_" + digest.take(12).joinToString("") { "%02x".format(it) }
+        }
+    }
+}

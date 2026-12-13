@@ -138,7 +138,7 @@ import com.reiux.lumen.ui.components.ExpressiveIconButton
 import com.reiux.lumen.ui.components.ExpressiveLoadingIndicator
 import com.reiux.lumen.ui.components.ExpressiveTextButton
 import com.reiux.lumen.ui.components.ExpressiveTonalButton
-import com.reiux.lumen.ui.components.ExpressiveWavyLinearProgress
+import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.reiux.lumen.ui.components.GroupPosition
 import com.reiux.lumen.ui.components.LocalFoldPosture
 import com.reiux.lumen.ui.components.PlayfulCompletionCelebration
@@ -1682,10 +1682,12 @@ private fun HeroBackupCard(
                     currentUploadingItem.bytesUploaded.toFloat() / currentUploadingItem.fileSize.toFloat()
                 } else 0f
 
-                ExpressiveWavyLinearProgress(
-                    progress = progress.coerceIn(0f, 1f),
+                val progressValue = progress.coerceIn(0f, 1f)
+                LiquidGlassProgressBar(
+                    progress = { progressValue },
                     color = contentColor,
                     trackColor = contentColor.copy(alpha = 0.22f),
+                    height = 6.dp,
                     modifier = Modifier.fillMaxWidth()
                 )
 

@@ -11,4 +11,8 @@ interface AppStoragePaths {
     val externalCacheDir: File?
 
     val externalStorageRoot: File?
+
+    fun workspaceExtraCacheBytes(): Long = 0L
+
+    suspend fun clearWorkspaceExtraCaches() {}
 }

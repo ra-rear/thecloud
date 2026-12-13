@@ -91,8 +91,7 @@ import com.reiux.lumen.ui.components.NullableBackupFolderSaver
 import com.reiux.lumen.ui.components.isAllowedBackupFolderPath
 import com.reiux.lumen.ui.components.ExpressiveIconButton
 import com.reiux.lumen.ui.components.ExpressiveSwitch
-import com.reiux.lumen.ui.components.ExpressiveWavyIndeterminateProgress
-import com.reiux.lumen.ui.components.ExpressiveWavyLinearProgress
+import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.reiux.lumen.ui.components.FolderMediaKind
 import com.reiux.lumen.ui.components.FolderMediaTypeChip
 import com.reiux.lumen.ui.components.LocalFoldPosture
@@ -938,9 +937,9 @@ private fun AlbumSyncStatusCard(
 
                         if (albumSyncState.totalFiles > 0) {
                             val progress = (albumSyncState.processedFiles.toFloat() / albumSyncState.totalFiles.toFloat()).coerceIn(0f, 1f)
-                            ExpressiveWavyLinearProgress(progress = progress)
+                            LiquidGlassProgressBar(progress = { progress }, height = 6.dp)
                         } else {
-                            ExpressiveWavyIndeterminateProgress()
+                            LiquidGlassProgressBar(progress = null, height = 6.dp)
                         }
                     }
                 }

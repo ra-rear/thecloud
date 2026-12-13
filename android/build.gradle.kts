@@ -14,7 +14,7 @@ android {
 
     defaultConfig {
         applicationId = "com.thecloud"
-        minSdk = 26
+        minSdk = 29
         targetSdk = 37
         versionCode = libs.versions.appVersionCode.get().toInt()
         versionName = libs.versions.appVersion.get()
@@ -93,6 +93,9 @@ android {
     }
     packaging {
         jniLibs {
+            useLegacyPackaging = false
+        }
+        dex {
             useLegacyPackaging = true
         }
         resources {
@@ -102,11 +105,15 @@ android {
                 "META-INF/LICENSE*",
                 "META-INF/NOTICE*",
                 "META-INF/*.txt",
+                "META-INF/*.md",
                 "META-INF/*.version",
                 "META-INF/androidx/**",
                 "META-INF/org/**",
+                "META-INF/maven/**",
+                "META-INF/proguard/**",
                 "META-INF/DEPENDENCIES",
                 "META-INF/INDEX.LIST",
+                "**/*.proto",
                 "google/protobuf/*.proto",
                 "kotlin/**/*.kotlin_builtins",
                 "okhttp3/internal/publicsuffix/NOTICE"

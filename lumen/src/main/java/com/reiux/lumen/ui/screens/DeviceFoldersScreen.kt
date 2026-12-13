@@ -120,7 +120,7 @@ import com.reiux.lumen.ui.components.ExpressiveIconButton
 import com.reiux.lumen.ui.components.ExpressiveLoadingIndicator
 import com.reiux.lumen.ui.components.ExpressiveSwitch
 import com.reiux.lumen.ui.components.ExpressiveTonalButton
-import com.reiux.lumen.ui.components.ExpressiveWavyIndeterminateProgress
+import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.reiux.lumen.ui.components.FolderMediaTypeChip
 import com.reiux.lumen.ui.components.GroupPosition
 import com.reiux.lumen.ui.components.LocalFoldPosture
@@ -963,7 +963,9 @@ private fun DeviceFoldersListContent(
             exit = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) +
                 shrinkVertically(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec())
         ) {
-            ExpressiveWavyIndeterminateProgress(
+            LiquidGlassProgressBar(
+                progress = null,
+                height = 6.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)

@@ -14,6 +14,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,6 +40,8 @@ import com.drdisagree.teledrive.presentation.platform.ProvidePlatformActions
 import com.drdisagree.teledrive.presentation.platform.ProvideTvFocus
 import com.reiux.lumen.LumenEngine
 import com.reiux.lumen.LumenWorkspaceHost
+import com.reiux.lumen.ui.screens.LocalGPhotosVideoPlayer
+import com.drdisagree.teledrive.presentation.preview.GPhotosExoVideoPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -286,12 +289,25 @@ class MainActivity : ComponentActivity() {
                             )
                         },
                         lumenContent = {
-                            LumenWorkspaceHost(
-                                pendingAction = pendingLumenAction,
-                                onActionConsumed = { lumenShortcutAction.value = null },
-                                incomingShareUris = pendingGPhotosShares,
-                                onIncomingShareConsumed = { gphotosShareUris.value = emptyList() }
-                            )
+                            CompositionLocalProvider(
+                                LocalGPhotosVideoPlayer provides { streamUrl, thumbUrl, imageLoader, isActive, onTap, mod ->
+                                    GPhotosExoVideoPlayer(
+                                        streamUrl = streamUrl,
+                                        thumbnailUrl = thumbUrl,
+                                        imageLoader = imageLoader,
+                                        isActivePage = isActive,
+                                        onTap = onTap,
+                                        modifier = mod
+                                    )
+                                }
+                            ) {
+                                LumenWorkspaceHost(
+                                    pendingAction = pendingLumenAction,
+                                    onActionConsumed = { lumenShortcutAction.value = null },
+                                    incomingShareUris = pendingGPhotosShares,
+                                    onIncomingShareConsumed = { gphotosShareUris.value = emptyList() }
+                                )
+                            }
                         }
                     )
                 }

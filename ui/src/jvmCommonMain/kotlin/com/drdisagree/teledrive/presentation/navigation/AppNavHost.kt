@@ -39,7 +39,8 @@ fun AppNavHost(
     startDestination: Route,
     tabSwitch: TabSwitch,
     modifier: Modifier = Modifier,
-    verticalTabMotion: Boolean = false
+    verticalTabMotion: Boolean = false,
+    onSwitchToGPhotos: (() -> Unit)? = null
 ) {
     val currentEntry by navController.currentBackStackEntryAsState()
     LaunchedEffect(currentEntry) { tabSwitch.end() }
@@ -83,6 +84,7 @@ fun AppNavHost(
         composable<Route.Onboarding> {
             OnboardingScreen(
                 onOpenProxy = { navController.navigateOnce(Route.Proxy) },
+                onSwitchToGPhotos = onSwitchToGPhotos,
                 onFinished = {
                     navController.navigateOnce(Route.Home) {
                         popUpTo(Route.Onboarding) { inclusive = true }

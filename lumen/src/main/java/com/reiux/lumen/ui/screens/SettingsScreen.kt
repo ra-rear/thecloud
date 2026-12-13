@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DeleteForever
@@ -120,6 +121,9 @@ fun SettingsScreen(
     onOpenAlbumManager: () -> Unit = {},
     onUpdateDeleteAfterBackup: (Boolean) -> Unit = {},
     onUpdateAutoSyncAlbums: (Boolean) -> Unit = {},
+    accountsCount: Int = 0,
+    activeAccountEmail: String? = null,
+    onOpenAccounts: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -179,6 +183,14 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp)
                     ) {
+                        item {
+                            AccountsShortcutCard(
+                                accountsCount = accountsCount,
+                                activeAccountEmail = activeAccountEmail,
+                                onClick = onOpenAccounts
+                            )
+                        }
+
                         item {
                             Text(
                                 text = stringResource(R.string.settings_network_speed_title),
@@ -268,6 +280,11 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Spacer(modifier = Modifier.height(4.dp))
+                    AccountsShortcutCard(
+                        accountsCount = accountsCount,
+                        activeAccountEmail = activeAccountEmail,
+                        onClick = onOpenAccounts
+                    )
                     Text(
                         text = stringResource(R.string.settings_network_speed_title),
                         style = MaterialTheme.typography.titleMedium,
@@ -323,6 +340,15 @@ fun SettingsScreen(
                         text = stringResource(R.string.settings_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                // Google Accounts (moved from bottom bar)
+                item {
+                    AccountsShortcutCard(
+                        accountsCount = accountsCount,
+                        activeAccountEmail = activeAccountEmail,
+                        onClick = onOpenAccounts
                     )
                 }
 
@@ -844,6 +870,65 @@ private fun AboutAndUpdatesCard(onClick: () -> Unit) {
                     text = "Version, GitHub repo, updater check & credits",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun AccountsShortcutCard(
+    accountsCount: Int,
+    activeAccountEmail: String?,
+    onClick: () -> Unit
+) {
+    val clickWithHaptic = rememberHapticClick(HapticFeedbackType.TextHandleMove, onClick)
+    Surface(
+        onClick = clickWithHaptic,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = ColorOsStyle.cardContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = ColorOsStyle.glassBorder()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AccountCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (accountsCount > 0) "Accounts ($accountsCount)" else "Accounts",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = activeAccountEmail ?: "Add, switch or manage Google accounts",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
             Icon(
