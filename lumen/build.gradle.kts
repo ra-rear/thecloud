@@ -77,7 +77,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        minSdk = 26
+        minSdk = 29
         consumerProguardFiles("proguard-rules.pro")
         buildConfigField("String", "VERSION_NAME", "\"1.3.5\"")
         buildConfigField("int", "VERSION_CODE", "10305")

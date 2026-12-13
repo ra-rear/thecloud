@@ -23,7 +23,7 @@ data class UserPreferences(
     val autoLockTimeoutMinutes: Int = 5,
     val encryptFiles: Boolean = false,
     val deleteAfterUpload: Boolean = false,
-    val encryptThumbnails: Boolean = false,
+    val encryptThumbnails: Boolean = true,
     val keyBackupCreated: Boolean = false,
     val folderOwnershipRepaired: Boolean = false,
 
@@ -74,6 +74,8 @@ data class UserPreferences(
     val sortDirection: SortDirection = SortDirection.ASCENDING,
     val gallerySortField: FileSortField = FileSortField.DATE_TAKEN,
     val gallerySortDirection: SortDirection = SortDirection.DESCENDING,
+    val collectionSortField: FileSortField = FileSortField.DATE_ADDED,
+    val collectionSortDirection: SortDirection = SortDirection.DESCENDING,
 
     val backgroundPlayback: Boolean = false,
     val streamBeforeDownload: Boolean = true,

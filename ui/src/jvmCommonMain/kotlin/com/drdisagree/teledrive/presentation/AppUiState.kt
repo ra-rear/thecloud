@@ -17,5 +17,8 @@ data class AppUiState(
     val workspaceBarWidthPercent: Int = 52,
     val workspaceBarHeightDp: Int = 40,
     val glassIntensityPercent: Int = 75,
-    val glassBlurPercent: Int = 65
+    val glassBlurPercent: Int = 65,
+    val updateCheckEnabled: Boolean = true,
+    val lastUpdateCheckAt: Long = 0L,
+    val skippedUpdateVersion: String = ""
 )

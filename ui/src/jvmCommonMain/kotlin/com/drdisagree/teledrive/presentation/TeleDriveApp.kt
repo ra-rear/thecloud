@@ -146,6 +146,9 @@ import com.drdisagree.teledrive.presentation.navigation.Route
 import com.drdisagree.teledrive.presentation.navigation.TopLevelDestination
 import com.drdisagree.teledrive.presentation.platform.LocalAppVersion
 import com.drdisagree.teledrive.presentation.platform.LocalUrlOpener
+import com.drdisagree.teledrive.presentation.settings.CloudUpdatePopupDialog
+import com.drdisagree.teledrive.presentation.settings.CloudUpdateState
+import com.drdisagree.teledrive.presentation.settings.CloudUpdater
 import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.drdisagree.teledrive.presentation.theme.FlowCustomization
 import com.drdisagree.teledrive.presentation.theme.LocalColorOsMode
@@ -246,6 +249,19 @@ fun TeleDriveApp(
     var activeWorkspace by rememberSaveable { mutableStateOf(AppWorkspace.TELEDRIVE) }
     var topSwitcherVisible by rememberSaveable { mutableStateOf(true) }
     var inTeledriveFullscreen by remember { mutableStateOf(false) }
+    var pendingAutoUpdate by remember { mutableStateOf<CloudUpdateState.UpdateAvailable?>(null) }
+    val appVersion = LocalAppVersion.current
+    LaunchedEffect(state.loading, state.updateCheckEnabled) {
+        if (state.loading || !state.updateCheckEnabled) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        val sixHoursMs = 6L * 60 * 60 * 1000
+        if (now - state.lastUpdateCheckAt < sixHoursMs) return@LaunchedEffect
+        val result = CloudUpdater.checkLatestRelease(appVersion)
+        viewModel.recordUpdateCheck(now)
+        if (result is CloudUpdateState.UpdateAvailable && result.latestTag != state.skippedUpdateVersion) {
+            pendingAutoUpdate = result
+        }
+    }
     LaunchedEffect(activeWorkspace) {
         topSwitcherVisible = true
     }
@@ -306,7 +322,7 @@ fun TeleDriveApp(
                         ) {
                             val hideTopBar = activeWorkspace == AppWorkspace.TELEDRIVE && inTeledriveFullscreen
                             CompositionLocalProvider(LocalGlassBackdrop provides workspaceBackdrop) {
-                                if (!hideTopBar && lumenContent != null && state.onboardingComplete) {
+                                if (!hideTopBar && lumenContent != null) {
                                     WorkspaceTopSwitcherBar(
                                         activeWorkspace = activeWorkspace,
                                         onSelectWorkspace = { activeWorkspace = it },
@@ -324,7 +340,7 @@ fun TeleDriveApp(
                                         backdrop = workspaceBackdrop,
                                         liveAlertPill = liveAlertPill
                                     )
-                                } else if (!hideTopBar && liveAlertPill != null && state.onboardingComplete) {
+                                } else if (!hideTopBar && liveAlertPill != null) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -343,7 +359,7 @@ fun TeleDriveApp(
                                     .glassSource(workspaceBackdrop)
                                     .nestedScroll(topBarScrollConnection)
                             ) {
-                                if (lumenContent == null || !state.onboardingComplete) {
+                                if (lumenContent == null) {
                                     MainScaffold(
                                         pendingShare = pendingShare,
                                         onboardingComplete = state.onboardingComplete,
@@ -376,6 +392,7 @@ fun TeleDriveApp(
                                                     onDestinationHandled = onDestinationHandled,
                                                     onUpdateRequested = {},
                                                     driveMissing = viewModel.driveMissing,
+                                                    onSwitchToGPhotos = { activeWorkspace = AppWorkspace.LUMEN },
                                                     onFullscreenViewerChanged = { inTeledriveFullscreen = it }
                                                 )
                                                 AppWorkspace.LUMEN -> lumenContent()
@@ -399,6 +416,24 @@ fun TeleDriveApp(
                         onDismiss = viewModel::dismissDamagedUploads
                     )
                 }
+                pendingAutoUpdate?.let { update ->
+                    CloudUpdatePopupDialog(
+                        update = update,
+                        onDownloadApk = { apkUrl ->
+                            urlOpener.open(apkUrl)
+                            pendingAutoUpdate = null
+                        },
+                        onOpenRelease = { url ->
+                            urlOpener.open(url)
+                            pendingAutoUpdate = null
+                        },
+                        onSkipVersion = {
+                            viewModel.skipUpdateVersion(update.latestTag)
+                            pendingAutoUpdate = null
+                        },
+                        onDismiss = { pendingAutoUpdate = null }
+                    )
+                }
             }
         }
     }
@@ -412,6 +447,7 @@ private fun MainScaffold(
     onDestinationHandled: () -> Unit,
     onUpdateRequested: () -> Unit,
     driveMissing: Flow<Unit>,
+    onSwitchToGPhotos: (() -> Unit)? = null,
     onFullscreenViewerChanged: (Boolean) -> Unit = {}
 ) {
     val navController = rememberNavController()
@@ -539,6 +575,7 @@ private fun MainScaffold(
                     navController = navController,
                     startDestination = startDestination,
                     tabSwitch = tabSwitch,
+                    onSwitchToGPhotos = onSwitchToGPhotos,
                     modifier = Modifier
                         .fillMaxSize()
                         .then(

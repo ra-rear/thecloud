@@ -8,6 +8,7 @@ import android.provider.MediaStore
 import androidx.core.content.pm.ShortcutManagerCompat
 import com.reiux.lumen.data.model.UploadStatus
 import com.reiux.lumen.data.network.GoogleAuthClient
+import com.reiux.lumen.data.network.GooglePhotosWebClient
 import com.reiux.lumen.data.repository.AccountRepository
 import com.reiux.lumen.data.repository.SettingsRepository
 import com.reiux.lumen.data.repository.UploadRepository
@@ -33,6 +34,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.util.concurrent.CopyOnWriteArraySet
+import kotlinx.coroutines.withContext
 
 data class LumenLiveStatus(
     val isActive: Boolean,
@@ -50,6 +53,7 @@ class LumenEngine private constructor(private val appContext: Context) {
     val settingsRepository: SettingsRepository = SettingsRepository(appContext)
     val accountRepository: AccountRepository
     val uploadRepository: UploadRepository
+    val photosWebClient: GooglePhotosWebClient = GooglePhotosWebClient(appContext)
     val folderWatcher: FolderWatcherManager
     val mediaScanMutex = Mutex()
 
@@ -60,6 +64,52 @@ class LumenEngine private constructor(private val appContext: Context) {
 
     private val _liveStatus = MutableStateFlow<LumenLiveStatus?>(null)
     val liveStatus: StateFlow<LumenLiveStatus?> = _liveStatus.asStateFlow()
+    private val cacheClearHooks = CopyOnWriteArraySet<() -> Unit>()
+
+    fun registerCacheClearHook(hook: () -> Unit): () -> Unit {
+        cacheClearHooks.add(hook)
+        return { cacheClearHooks.remove(hook) }
+    }
+
+    fun measureCachesBytes(): Long {
+        val dir = appContext.cacheDir ?: return 0L
+        val entries = dir.listFiles().orEmpty()
+        var total = 0L
+        for (entry in entries) {
+            if (isSharedLumenCacheEntry(entry.name)) {
+                total += directoryBytes(entry)
+            }
+        }
+        return total
+    }
+
+    suspend fun clearAllCaches() = withContext(Dispatchers.IO) {
+        cacheClearHooks.forEach { runCatching { it() } }
+        runCatching { coil3.SingletonImageLoader.get(appContext).memoryCache?.clear() }
+        runCatching { coil3.SingletonImageLoader.get(appContext).diskCache?.clear() }
+        val entries = appContext.cacheDir?.listFiles().orEmpty()
+        for (entry in entries) {
+            if (isSharedLumenCacheEntry(entry.name)) {
+                runCatching { entry.deleteRecursively() }
+            }
+        }
+        runCatching { photosWebClient.clearCachedSessions() }
+    }
+
+    private fun isSharedLumenCacheEntry(name: String): Boolean =
+        name == "image_cache" ||
+            name == "coil3_disk_cache" ||
+            name == "share_cache" ||
+            name == "WebView" ||
+            name.startsWith("upload_stage") ||
+            name.startsWith("lumen_") ||
+            name.startsWith("org.chromium")
+
+    private fun directoryBytes(file: File): Long {
+        if (!file.exists()) return 0L
+        if (file.isFile) return file.length()
+        return file.listFiles().orEmpty().sumOf { child -> directoryBytes(child) }
+    }
 
     init {
         LumenLogger.init(appContext, settingsRepository.settings.value.saveLogsEnabled)

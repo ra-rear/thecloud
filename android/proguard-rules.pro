@@ -28,3 +28,12 @@
 -repackageclasses 'o'
 -allowaccessmodification
 -renamesourcefileattribute SourceFile
+-assumenosideeffects class kotlin.jvm.internal.Intrinsics {
+    static void checkNotNullParameter(...);
+}
+-assumenosideeffects class com.reiux.lumen.util.LumenLogger {
+    void v(...);
+    void d(...);
+    void animStart(...);
+    void animEnd(...);
+}

@@ -225,6 +225,7 @@ import org.koin.compose.viewmodel.koinViewModel
 fun OnboardingScreen(
     onOpenProxy: () -> Unit,
     onFinished: () -> Unit,
+    onSwitchToGPhotos: (() -> Unit)? = null,
     viewModel: OnboardingViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -277,7 +278,10 @@ fun OnboardingScreen(
                             label = stringResource(Res.string.onboarding_step)
                         ) { step ->
                             when (step) {
-                                OnboardingStep.WELCOME -> WelcomeStep(onContinue = viewModel::start)
+                                OnboardingStep.WELCOME -> WelcomeStep(
+                                    onContinue = viewModel::start,
+                                    onSwitchToGPhotos = onSwitchToGPhotos
+                                )
                                 OnboardingStep.API_CREDENTIALS -> CredentialsStep(
                                     working = state.working,
                                     error = state.error,
@@ -583,13 +587,31 @@ private fun StepTitle(title: String, description: String) {
 }
 
 @Composable
-private fun WelcomeStep(onContinue: () -> Unit) {
+private fun WelcomeStep(
+    onContinue: () -> Unit,
+    onSwitchToGPhotos: (() -> Unit)? = null
+) {
     OnboardingPage(
         iconPainter = painterResource(Res.drawable.ic_launcher_monochrome),
         title = stringResource(Res.string.app_name),
         description = stringResource(Res.string.onboarding_files_live_own_private)
     ) {
         BigButton(label = stringResource(Res.string.onboarding_get_started), onClick = onContinue)
+        if (onSwitchToGPhotos != null) {
+            Spacer(Modifier.height(12.dp))
+            FilledTonalButton(
+                onClick = onSwitchToGPhotos,
+                modifier = Modifier.fillMaxWidth().height(50.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Photo,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.size(8.dp))
+                Text("Or set up G-photos first")
+            }
+        }
     }
 }
 

@@ -2,6 +2,7 @@ package com.drdisagree.teledrive.core.files
 
 import android.content.Context
 import android.os.Environment
+import com.reiux.lumen.LumenEngine
 import java.io.File
 
 class AndroidStoragePaths(
@@ -19,4 +20,11 @@ class AndroidStoragePaths(
 
     override val externalStorageRoot: File?
         get() = Environment.getExternalStorageDirectory()
+
+    override fun workspaceExtraCacheBytes(): Long =
+        runCatching { LumenEngine.get(context).measureCachesBytes() }.getOrDefault(0L)
+
+    override suspend fun clearWorkspaceExtraCaches() {
+        runCatching { LumenEngine.get(context).clearAllCaches() }
+    }
 }

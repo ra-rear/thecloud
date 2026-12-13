@@ -33,7 +33,8 @@ class CacheRepositoryImpl(
             previewBytes = cacheDao.sizeByType(CacheEntryType.PREVIEW),
             streamBytes = cacheDao.sizeByType(CacheEntryType.STREAM),
             tempBytes = cacheDao.sizeByType(CacheEntryType.TEMP) + stagingSize() + partSize() +
-                    storageInspector.directorySize(uploadThumbsDir()),
+                    storageInspector.directorySize(uploadThumbsDir()) +
+                    storagePaths.workspaceExtraCacheBytes(),
             tdlibBytes = storageInspector.directorySize(tdlibFilesDir())
         )
     }
@@ -59,6 +60,8 @@ class CacheRepositoryImpl(
         stagingDir().deleteRecursively()
         assemblyDir().deleteRecursively()
         uploadThumbsDir().deleteRecursively()
+        runCatching { storagePaths.clearWorkspaceExtraCaches() }
+            .onFailure { SafeLog.w(TAG, "Clearing shared workspace temp caches failed", it) }
         refreshStats()
     }
 
@@ -97,6 +100,9 @@ class CacheRepositoryImpl(
                 total -= victim.sizeBytes
                 if (total <= maxBytes) break
             }
+        }
+        if (total > maxBytes) {
+            runCatching { storagePaths.clearWorkspaceExtraCaches() }
         }
         refreshStats()
     }

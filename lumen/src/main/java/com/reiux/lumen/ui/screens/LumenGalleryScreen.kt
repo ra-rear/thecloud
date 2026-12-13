@@ -1,0 +1,1766 @@
+package com.reiux.lumen.ui.screens
+
+import android.widget.MediaController
+import android.widget.VideoView
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestoreFromTrash
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Unarchive
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.net.toUri
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import com.drdisagree.teledrive.presentation.common.DayBucket
+import com.drdisagree.teledrive.presentation.common.Formatters
+import com.drdisagree.teledrive.presentation.components.BlockingProgressDialog
+import com.drdisagree.teledrive.presentation.components.EmptyState
+import com.drdisagree.teledrive.presentation.components.ErrorState
+import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
+import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
+import com.drdisagree.teledrive.presentation.components.glass.GlassBackdrop
+import com.drdisagree.teledrive.presentation.components.glass.GlassDropdownMenu
+import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
+import com.drdisagree.teledrive.presentation.components.glass.GlassScaffold
+import com.drdisagree.teledrive.presentation.components.glass.GlassStyles
+import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarItem
+import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarTitle
+import com.drdisagree.teledrive.presentation.components.glass.LocalGlassBackdrop
+import com.drdisagree.teledrive.presentation.components.glass.LocalGlassMenuBackdrop
+import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
+import com.drdisagree.teledrive.presentation.components.glass.SlidingGlassSegmentBar
+import com.drdisagree.teledrive.presentation.components.glass.glassSource
+import com.drdisagree.teledrive.presentation.components.glass.liquidGlass
+import com.drdisagree.teledrive.presentation.components.glass.rememberGlassBackdrop
+import com.drdisagree.teledrive.presentation.components.liftedTopAppBarColors
+import com.drdisagree.teledrive.presentation.components.pinchZoom
+import com.drdisagree.teledrive.presentation.components.rememberToolbarLift
+import com.drdisagree.teledrive.presentation.components.skeleton.CollectionSkeleton
+import com.drdisagree.teledrive.presentation.components.skeleton.GridItemSkeleton
+import com.drdisagree.teledrive.presentation.components.skeleton.rememberShimmerBrush
+import com.drdisagree.teledrive.presentation.gallery.AlbumCardSkeleton
+import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
+import com.drdisagree.teledrive.presentation.theme.LocalStretchEffect
+import com.reiux.lumen.data.model.GoogleAccount
+import com.reiux.lumen.data.network.GooglePhotosItemDetails
+import com.reiux.lumen.data.network.GooglePhotosWebAlbum
+import com.reiux.lumen.data.network.GooglePhotosWebItem
+import com.reiux.lumen.ui.GPhotosExploreSection
+import com.reiux.lumen.ui.GPhotosGalleryTab
+import com.reiux.lumen.ui.LumenGalleryViewModel
+import com.reiux.lumen.ui.components.AccountAvatar
+import com.reiux.lumen.ui.components.GooglePhotosWebSessionDialog
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.tanh
+
+val LocalGPhotosVideoPlayer = staticCompositionLocalOf<(@Composable (streamUrl: String, thumbnailUrl: String, imageLoader: ImageLoader, isActivePage: Boolean, onTap: () -> Unit, modifier: Modifier) -> Unit)?> { null }
+
+private sealed interface WebGalleryRow {
+    val key: String
+
+    data class DayHeader(val dayStartMillis: Long) : WebGalleryRow {
+        override val key: String = "day_$dayStartMillis"
+    }
+
+    data class Media(val item: GooglePhotosWebItem, val mediaIndex: Int) : WebGalleryRow {
+        override val key: String = "item_${item.mediaKey}"
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun LumenGalleryScreen(
+    onOpenAccounts: () -> Unit,
+    modifier: Modifier = Modifier,
+    galleryViewModel: LumenGalleryViewModel = viewModel()
+) {
+    val state by galleryViewModel.uiState.collectAsState()
+    val accounts by galleryViewModel.accounts.collectAsState()
+    val selectedAccount by galleryViewModel.selectedAccount.collectAsState()
+    val imageLoader = galleryViewModel.authenticatedImageLoader
+
+    val gridState = rememberLazyGridState()
+    val albumsGridState = rememberLazyGridState()
+    val lifted by rememberToolbarLift(
+        if (state.tab == GPhotosGalleryTab.ALBUMS && !state.isAlbumDrilldown) albumsGridState else gridState
+    )
+
+    var tabsVisible by remember { mutableStateOf(true) }
+    var scrollDelta by remember { mutableFloatStateOf(0f) }
+    val tabScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -8f) {
+                    scrollDelta += available.y
+                    if (scrollDelta < -42f) {
+                        tabsVisible = false
+                        scrollDelta = 0f
+                    }
+                } else if (available.y > 8f) {
+                    scrollDelta += available.y
+                    if (scrollDelta > 42f) {
+                        tabsVisible = true
+                        scrollDelta = 0f
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    var showAccountMenu by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    if (state.isAlbumDrilldown) {
+        BackHandler { galleryViewModel.closeAlbum() }
+    } else if (state.selectionMode) {
+        BackHandler { galleryViewModel.clearSelection() }
+    } else if (state.searchOpen) {
+        BackHandler { galleryViewModel.toggleSearchBar(false) }
+    }
+
+    // Load next page automatically when scrolling near bottom
+    val shouldLoadMore by remember(state.visibleItems.size, state.albums.size, state.tab, state.activeAlbum) {
+        derivedStateOf {
+            val gs = if (state.tab == GPhotosGalleryTab.ALBUMS && !state.isAlbumDrilldown) {
+                albumsGridState
+            } else {
+                gridState
+            }
+            val total = gs.layoutInfo.totalItemsCount
+            val lastVisible = gs.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && lastVisible >= total - 12
+        }
+    }
+    LaunchedEffect(shouldLoadMore, state.nextPageId, state.albumsNextPageId, state.loading, state.loadingMore) {
+        if (shouldLoadMore && !state.loading && !state.loadingMore) {
+            galleryViewModel.loadMore()
+        }
+    }
+
+    GlassScaffold(
+        modifier = modifier,
+        topBar = {
+            Column {
+                if (state.selectionMode) {
+                    TopAppBar(
+                        colors = liftedTopAppBarColors(lifted),
+                        navigationIcon = {
+                            GlassToolbarItem {
+                                IconButton(
+                                    onClick = galleryViewModel::clearSelection,
+                                    modifier = Modifier.colorOsSpringPress(0.90f)
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear selection")
+                                }
+                            }
+                        },
+                        title = {
+                            GlassToolbarTitle {
+                                Text("${state.selection.size} selected")
+                            }
+                        },
+                        actions = {
+                            val selectedItems = remember(state.selection, state.visibleItems) {
+                                state.visibleItems.filter { it.mediaKey in state.selection }
+                            }
+                            GlassToolbarItem {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { galleryViewModel.toggleFavorite(selectedItems) },
+                                        modifier = Modifier.colorOsSpringPress(0.90f)
+                                    ) {
+                                        Icon(Icons.Outlined.FavoriteBorder, contentDescription = "Favorite")
+                                    }
+                                    if (state.inTrash) {
+                                        IconButton(
+                                            onClick = { galleryViewModel.restoreFromTrash(selectedItems) },
+                                            modifier = Modifier.colorOsSpringPress(0.90f)
+                                        ) {
+                                            Icon(Icons.Rounded.RestoreFromTrash, contentDescription = "Restore")
+                                        }
+                                    } else {
+                                        IconButton(
+                                            onClick = { galleryViewModel.moveToTrash(selectedItems) },
+                                            modifier = Modifier.colorOsSpringPress(0.90f)
+                                        ) {
+                                            Icon(Icons.Outlined.Delete, contentDescription = "Move to trash")
+                                        }
+                                    }
+                                    Box {
+                                        IconButton(
+                                            onClick = { showOverflowMenu = true },
+                                            modifier = Modifier.colorOsSpringPress(0.90f)
+                                        ) {
+                                            Icon(Icons.Rounded.MoreVert, contentDescription = "More actions")
+                                        }
+                                        GlassDropdownMenu(
+                                            expanded = showOverflowMenu,
+                                            onDismissRequest = { showOverflowMenu = false }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("Select all") },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    galleryViewModel.selectAllVisible()
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(if (state.explore == GPhotosExploreSection.ARCHIVE) "Unarchive" else "Archive")
+                                                },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    galleryViewModel.toggleArchive(
+                                                        selectedItems,
+                                                        archived = state.explore != GPhotosExploreSection.ARCHIVE
+                                                    )
+                                                }
+                                            )
+                                            if (selectedItems.size == 1) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Save to device") },
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        galleryViewModel.downloadOrShareItem(selectedItems.first(), shareAfter = false)
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Share") },
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        galleryViewModel.downloadOrShareItem(selectedItems.first(), shareAfter = true)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    )
+                } else {
+                    TopAppBar(
+                        colors = liftedTopAppBarColors(lifted),
+                        navigationIcon = {
+                            if (state.isAlbumDrilldown) {
+                                GlassToolbarItem {
+                                    IconButton(
+                                        onClick = galleryViewModel::closeAlbum,
+                                        modifier = Modifier.colorOsSpringPress(0.90f)
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = "Back"
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        title = {
+                            GlassToolbarTitle {
+                                Text(
+                                    text = state.activeAlbum?.title
+                                        ?: state.submittedQuery?.let { "\"$it\"" }
+                                        ?: "Gallery",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        },
+                        actions = {
+                            GlassToolbarItem {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { galleryViewModel.toggleSearchBar(!state.searchOpen) },
+                                        modifier = Modifier.colorOsSpringPress(0.90f)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (state.searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                                            contentDescription = "Search Google Photos"
+                                        )
+                                    }
+                                    if (accounts.isNotEmpty() && selectedAccount != null) {
+                                        Box {
+                                            IconButton(
+                                                onClick = { showAccountMenu = true },
+                                                modifier = Modifier.colorOsSpringPress(0.90f)
+                                            ) {
+                                                AccountAvatar(account = selectedAccount!!, size = 26.dp)
+                                            }
+                                            GlassDropdownMenu(
+                                                expanded = showAccountMenu,
+                                                onDismissRequest = { showAccountMenu = false }
+                                            ) {
+                                                accounts.forEach { acc ->
+                                                    val active = acc.email.equals(selectedAccount?.email, ignoreCase = true)
+                                                    val display = acc.displayName?.takeIf { it.isNotBlank() && it != "null" }
+                                                        ?: acc.email.substringBefore("@")
+                                                    DropdownMenuItem(
+                                                        leadingIcon = { AccountAvatar(account = acc, size = 28.dp) },
+                                                        text = {
+                                                            Column {
+                                                                Text(
+                                                                    display,
+                                                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                                Text(
+                                                                    acc.email,
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                            }
+                                                        },
+                                                        trailingIcon = if (active) {
+                                                            { Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                                                        } else null,
+                                                        onClick = {
+                                                            showAccountMenu = false
+                                                            galleryViewModel.selectAccount(acc.email)
+                                                        }
+                                                    )
+                                                }
+                                                HorizontalDivider()
+                                                DropdownMenuItem(
+                                                    leadingIcon = { Icon(Icons.Rounded.AccountCircle, contentDescription = null) },
+                                                    text = { Text("Manage accounts") },
+                                                    onClick = {
+                                                        showAccountMenu = false
+                                                        onOpenAccounts()
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Box {
+                                        IconButton(
+                                            onClick = { showOverflowMenu = true },
+                                            modifier = Modifier.colorOsSpringPress(0.90f)
+                                        ) {
+                                            Icon(Icons.Rounded.MoreVert, contentDescription = "More")
+                                        }
+                                        GlassDropdownMenu(
+                                            expanded = showOverflowMenu,
+                                            onDismissRequest = { showOverflowMenu = false }
+                                        ) {
+                                            DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
+                                                text = { Text("Refresh") },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    galleryViewModel.reload(forceRefresh = true)
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Rounded.CloudDone, contentDescription = null) },
+                                                text = { Text("Storage quota") },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    galleryViewModel.openQuotaDialog()
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Grid size: ${state.gridColumns} columns") },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    val next = if (state.gridColumns >= 5) 2 else state.gridColumns + 1
+                                                    galleryViewModel.setGridColumns(next)
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Reconnect Google Photos session") },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    galleryViewModel.reconnectWebSession()
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    )
+                }
+
+                // Inline Search Bar & Explore Topics
+                AnimatedVisibility(visible = state.searchOpen) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = state.searchQuery,
+                            onValueChange = galleryViewModel::updateSearchInput,
+                            placeholder = { Text("Search Google Photos (people, places, things...)") },
+                            singleLine = true,
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (state.searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { galleryViewModel.selectExplore(GPhotosExploreSection.LIBRARY) }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                                    }
+                                }
+                            },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    keyboard?.hide()
+                                    galleryViewModel.submitSearch()
+                                }
+                            ),
+                            shape = RoundedCornerShape(24.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = ColorOsStyle.cardContainerColor(),
+                                unfocusedContainerColor = ColorOsStyle.subtleCardColor()
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                if (!state.isAlbumDrilldown) {
+                    AnimatedVisibility(
+                        visible = tabsVisible || state.searchOpen,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column {
+                            val tabEntries = GPhotosGalleryTab.entries
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                SlidingGlassSegmentBar(
+                                    labels = tabEntries.map { it.label },
+                                    selectedIndex = tabEntries.indexOf(state.tab).coerceAtLeast(0),
+                                    onSelectIndex = { idx -> galleryViewModel.setTab(tabEntries[idx]) }
+                                )
+                            }
+
+                            if (state.tab != GPhotosGalleryTab.ALBUMS) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    GPhotosExploreSection.entries.forEach { section ->
+                                        val isSelected = if (section.searchQuery != null) {
+                                            state.submittedQuery == section.searchQuery
+                                        } else {
+                                            state.submittedQuery == null && state.explore == section
+                                        }
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = { galleryViewModel.selectExplore(section) },
+                                            label = { Text(section.label, maxLines = 1) },
+                                            modifier = Modifier.colorOsSpringPress(0.94f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        val contentTop = padding.calculateTopPadding()
+        val contentBottom = 96.dp + padding.calculateBottomPadding()
+
+        if (selectedAccount == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = contentTop, bottom = contentBottom),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(24.dp)
+                ) {
+                    EmptyState(
+                        icon = Icons.Rounded.AccountCircle,
+                        title = "No Google Account Connected",
+                        description = "Sign in to a Google account to explore and search your Google Photos library."
+                    )
+                    Button(
+                        onClick = onOpenAccounts,
+                        modifier = Modifier.colorOsSpringPress(0.95f)
+                    ) {
+                        Text("Open Accounts")
+                    }
+                }
+            }
+            return@GlassScaffold
+        }
+
+        val webAuthEmail = state.needsWebAuthEmail
+        if (webAuthEmail != null && state.rawItems.isEmpty() && state.albums.isEmpty()) {
+            var showWebLoginDialog by remember { mutableStateOf(false) }
+            if (showWebLoginDialog) {
+                GooglePhotosWebSessionDialog(
+                    accountEmail = webAuthEmail,
+                    onDismiss = { showWebLoginDialog = false },
+                    onCookiesCaptured = { cookies ->
+                        showWebLoginDialog = false
+                        galleryViewModel.onWebCookiesCaptured(webAuthEmail, cookies)
+                    }
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = contentTop, bottom = contentBottom, start = 24.dp, end = 24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = ColorOsStyle.cardContainerColor(),
+                    border = ColorOsStyle.glassBorder(emphasized = true)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.PhotoLibrary,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(40.dp)
+                        )
+                        Text(
+                            text = "Connect Google Photos Web Access",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Confirm Google Photos session for $webAuthEmail once so G-photos can load your library, search, and albums.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = { showWebLoginDialog = true },
+                                modifier = Modifier.colorOsSpringPress(0.95f)
+                            ) {
+                                Text("Connect Session")
+                            }
+                            if (accounts.size > 1) {
+                                androidx.compose.material3.OutlinedButton(
+                                    onClick = { showAccountMenu = true },
+                                    modifier = Modifier.colorOsSpringPress(0.95f)
+                                ) {
+                                    Text("Switch Account")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return@GlassScaffold
+        }
+
+        // Manual reconnect dialog if triggered from overflow menu even with existing items
+        state.needsWebAuthEmail?.takeIf { state.rawItems.isNotEmpty() || state.albums.isNotEmpty() }?.let { email ->
+            GooglePhotosWebSessionDialog(
+                accountEmail = email,
+                onDismiss = galleryViewModel::dismissWebAuthPrompt,
+                onCookiesCaptured = { cookies -> galleryViewModel.onWebCookiesCaptured(email, cookies) }
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(tabScrollConnection)
+        ) {
+            AnimatedContent(
+                targetState = state.tab,
+                transitionSpec = {
+                    val forward = GPhotosGalleryTab.entries.indexOf(targetState) >= GPhotosGalleryTab.entries.indexOf(initialState)
+                    (slideInHorizontally(tween(240)) { w ->
+                        val o = (w * 0.14f).toInt().coerceAtLeast(24)
+                        if (forward) o else -o
+                    } + scaleIn(initialScale = 0.965f, animationSpec = tween(240)) + fadeIn(tween(180)))
+                        .togetherWith(
+                            slideOutHorizontally(tween(170)) { w ->
+                                val o = (w * 0.12f).toInt().coerceAtLeast(20)
+                                if (forward) -o else o
+                            } + scaleOut(targetScale = 0.965f, animationSpec = tween(170)) + fadeOut(tween(170))
+                        )
+                },
+                label = "gphotosGalleryTabTransition"
+            ) { activeTab ->
+                PullToRefreshBox(
+                    isRefreshing = state.refreshing,
+                    onRefresh = { galleryViewModel.reload(forceRefresh = true) },
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    if (activeTab == GPhotosGalleryTab.ALBUMS && !state.isAlbumDrilldown) {
+                        when {
+                            state.loading && state.albums.isEmpty() -> {
+                                CollectionSkeleton(
+                                    columns = 2,
+                                    contentPadding = PaddingValues(
+                                        start = 12.dp,
+                                        end = 12.dp,
+                                        top = 12.dp + contentTop,
+                                        bottom = 12.dp + contentBottom
+                                    ),
+                                    horizontalSpacing = 10.dp,
+                                    verticalSpacing = 10.dp,
+                                    item = { brush -> AlbumCardSkeleton(brush) }
+                                )
+                            }
+
+                            state.error != null && state.albums.isEmpty() -> {
+                                ErrorState(
+                                    message = state.error ?: "Unable to load albums",
+                                    onRetry = { galleryViewModel.reload(forceRefresh = true) },
+                                    modifier = Modifier.padding(top = contentTop, bottom = contentBottom)
+                                )
+                            }
+
+                            state.albums.isEmpty() -> {
+                                EmptyState(
+                                    icon = Icons.Outlined.PhotoLibrary,
+                                    title = "No albums found",
+                                    description = "Albums created in Google Photos will appear here.",
+                                    modifier = Modifier.padding(top = contentTop, bottom = contentBottom)
+                                )
+                            }
+
+                            else -> {
+                                LazyVerticalGrid(
+                                    state = albumsGridState,
+                                    columns = GridCells.Fixed(2),
+                                    contentPadding = PaddingValues(
+                                        start = 12.dp,
+                                        end = 12.dp,
+                                        top = 12.dp + contentTop,
+                                        bottom = 12.dp + contentBottom
+                                    ),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    itemsIndexed(
+                                        items = state.albums,
+                                        key = { _, a -> a.mediaKey }
+                                    ) { _, album ->
+                                        GPhotosAlbumCard(
+                                            album = album,
+                                            imageLoader = imageLoader,
+                                            onClick = { galleryViewModel.openAlbum(album) }
+                                        )
+                                    }
+                                    if (state.loadingMore) {
+                                        item(span = { GridItemSpan(maxLineSpan) }) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 12.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                LiquidGlassProgressBar(modifier = Modifier.fillMaxWidth(0.5f))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        val visibleItems = state.visibleItems
+                        val rows = remember(visibleItems) { groupItemsByDay(visibleItems) }
+
+                        when {
+                            state.loading && visibleItems.isEmpty() -> {
+                                val brush = rememberShimmerBrush()
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(state.gridColumns),
+                                    contentPadding = PaddingValues(
+                                        start = 12.dp,
+                                        end = 12.dp,
+                                        top = 12.dp + contentTop,
+                                        bottom = 12.dp + contentBottom
+                                    ),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    items(18) {
+                                        GridItemSkeleton(brush, compact = true)
+                                    }
+                                }
+                            }
+
+                            state.error != null && visibleItems.isEmpty() -> {
+                                ErrorState(
+                                    message = state.error ?: "Unable to load Google Photos",
+                                    onRetry = { galleryViewModel.reload(forceRefresh = true) },
+                                    modifier = Modifier.padding(top = contentTop, bottom = contentBottom)
+                                )
+                            }
+
+                            visibleItems.isEmpty() -> {
+                                EmptyState(
+                                    icon = Icons.Outlined.PhotoLibrary,
+                                    title = if (state.submittedQuery != null) "No matches for \"${state.submittedQuery}\"" else "No photos or videos",
+                                    description = "Try another Explore filter or search term in Google Photos.",
+                                    modifier = Modifier.padding(top = contentTop, bottom = contentBottom)
+                                )
+                            }
+
+                            else -> {
+                                LazyVerticalGrid(
+                                    state = gridState,
+                                    columns = GridCells.Fixed(state.gridColumns),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .pinchZoom(
+                                            onZoomIn = galleryViewModel::zoomIn,
+                                            onZoomOut = galleryViewModel::zoomOut
+                                        ),
+                                    contentPadding = PaddingValues(
+                                        start = 12.dp,
+                                        end = 12.dp,
+                                        top = 12.dp + contentTop,
+                                        bottom = 12.dp + contentBottom
+                                    ),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    itemsIndexed(
+                                        items = rows,
+                                        key = { _, row -> row.key },
+                                        contentType = { _, row -> if (row is WebGalleryRow.DayHeader) 0 else 1 },
+                                        span = { _, row ->
+                                            if (row is WebGalleryRow.DayHeader) GridItemSpan(maxLineSpan) else GridItemSpan(1)
+                                        }
+                                    ) { _, row ->
+                                        when (row) {
+                                            is WebGalleryRow.DayHeader -> GPhotosDayHeader(row.dayStartMillis)
+                                            is WebGalleryRow.Media -> GPhotosGridTile(
+                                                item = row.item,
+                                                selected = row.item.mediaKey in state.selection,
+                                                selectionMode = state.selectionMode,
+                                                imageLoader = imageLoader,
+                                                onClick = {
+                                                    if (state.selectionMode) {
+                                                        galleryViewModel.toggleSelection(row.item.mediaKey)
+                                                    } else {
+                                                        galleryViewModel.openViewer(row.mediaIndex)
+                                                    }
+                                                },
+                                                onLongClick = { galleryViewModel.toggleSelection(row.item.mediaKey) }
+                                            )
+                                        }
+                                    }
+                                    if (state.loadingMore) {
+                                        item(span = { GridItemSpan(maxLineSpan) }) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 12.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                LiquidGlassProgressBar(modifier = Modifier.fillMaxWidth(0.45f))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (state.showQuotaDialog) {
+        GlassAlertDialog(
+            onDismissRequest = galleryViewModel::closeQuotaDialog,
+            title = { Text("Google Account Storage") },
+            text = {
+                val q = state.quota
+                if (q == null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Loading storage details for ${selectedAccount?.email.orEmpty()}...")
+                        LiquidGlassProgressBar(modifier = Modifier.fillMaxWidth())
+                    }
+                } else {
+                    val fraction = (q.totalUsedBytes.toFloat() / q.totalAvailableBytes.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "${Formatters.bytes(q.totalUsedBytes)} used of ${Formatters.bytes(q.totalAvailableBytes)}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        LiquidGlassProgressBar(
+                            progress = { fraction },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            "Google Photos: ${Formatters.bytes(q.usedByPhotosBytes)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = galleryViewModel::closeQuotaDialog) { Text("Close") }
+            }
+        )
+    }
+
+    state.busyActionMessage?.let { msg ->
+        BlockingProgressDialog(message = msg)
+    }
+
+    val viewerIdx = state.viewerIndex
+    val viewerItems = state.visibleItems
+    if (viewerIdx != null && viewerIdx in viewerItems.indices) {
+        GPhotosFullscreenViewer(
+            items = viewerItems,
+            initialIndex = viewerIdx,
+            account = selectedAccount,
+            imageLoader = imageLoader,
+            onResolveVideoUrl = galleryViewModel::resolveVideoPlayableUrl,
+            inTrash = state.inTrash,
+            itemDetails = state.itemDetails,
+            loadingDetails = state.loadingDetails,
+            onPageChanged = galleryViewModel::setViewerIndex,
+            onRequestDetails = galleryViewModel::loadDetailsFor,
+            onDismissDetails = galleryViewModel::clearDetails,
+            onToggleFavorite = { item -> galleryViewModel.toggleFavorite(listOf(item)) },
+            onToggleArchive = { item -> galleryViewModel.toggleArchive(listOf(item), !item.isArchived) },
+            onSave = { item -> galleryViewModel.downloadOrShareItem(item, shareAfter = false) },
+            onShare = { item -> galleryViewModel.downloadOrShareItem(item, shareAfter = true) },
+            onTrashOrRestore = { item ->
+                if (state.inTrash) galleryViewModel.restoreFromTrash(listOf(item))
+                else galleryViewModel.moveToTrash(listOf(item))
+            },
+            onDismiss = galleryViewModel::closeViewer
+        )
+    }
+}
+
+private fun groupItemsByDay(items: List<GooglePhotosWebItem>): List<WebGalleryRow> {
+    if (items.isEmpty()) return emptyList()
+    val rows = ArrayList<WebGalleryRow>(items.size + 16)
+    var lastDay = Long.MIN_VALUE
+    items.forEachIndexed { index, item ->
+        val day = Formatters.dayStart(item.timestampMs.takeIf { it > 0L } ?: item.creationTimestampMs)
+        if (day != lastDay) {
+            lastDay = day
+            rows.add(WebGalleryRow.DayHeader(day))
+        }
+        rows.add(WebGalleryRow.Media(item, index))
+    }
+    return rows
+}
+
+@Composable
+private fun GPhotosDayHeader(dayStartMillis: Long) {
+    Text(
+        text = when (val bucket = Formatters.dayBucket(dayStartMillis)) {
+            DayBucket.Today -> "Today"
+            DayBucket.Yesterday -> "Yesterday"
+            is DayBucket.DaysAgo -> "${bucket.days} days ago"
+            is DayBucket.Absolute -> bucket.text
+        },
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .semantics { heading() }
+            .padding(start = 4.dp, top = 12.dp, bottom = 4.dp)
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GPhotosGridTile(
+    item: GooglePhotosWebItem,
+    selected: Boolean,
+    selectionMode: Boolean,
+    imageLoader: ImageLoader,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    Box(
+        modifier = Modifier
+            .aspectRatio(1f)
+            .colorOsSpringPress(0.95f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                }
+            )
+    ) {
+        AsyncImage(
+            model = item.gridThumbUrl(480),
+            imageLoader = imageLoader,
+            contentDescription = item.descriptionShort,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        if (item.isVideo && item.durationMs != null) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color.Black.copy(alpha = 0.62f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = Formatters.duration(item.durationMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+        if (item.isFavorite) {
+            Icon(
+                imageVector = Icons.Rounded.Favorite,
+                contentDescription = null,
+                tint = Color(0xFFFF4D6D),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .size(16.dp)
+            )
+        }
+        if (selectionMode || selected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GPhotosAlbumCard(
+    album: GooglePhotosWebAlbum,
+    imageLoader: ImageLoader,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = ColorOsStyle.cardContainerColor(),
+        border = ColorOsStyle.glassBorder(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .colorOsSpringPress(0.96f)
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1.1f)
+                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            ) {
+                if (album.thumbUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = album.coverThumbUrl(520),
+                        imageLoader = imageLoader,
+                        contentDescription = album.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = album.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = buildString {
+                        append("${album.itemCount} items")
+                        if (album.isShared) append(" · Shared")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GPhotosFullscreenViewer(
+    items: List<GooglePhotosWebItem>,
+    initialIndex: Int,
+    account: GoogleAccount?,
+    imageLoader: ImageLoader,
+    onResolveVideoUrl: suspend (GooglePhotosWebItem) -> String?,
+    inTrash: Boolean,
+    itemDetails: GooglePhotosItemDetails?,
+    loadingDetails: Boolean,
+    onPageChanged: (Int) -> Unit,
+    onRequestDetails: (GooglePhotosWebItem) -> Unit,
+    onDismissDetails: () -> Unit,
+    onToggleFavorite: (GooglePhotosWebItem) -> Unit,
+    onToggleArchive: (GooglePhotosWebItem) -> Unit,
+    onSave: (GooglePhotosWebItem) -> Unit,
+    onShare: (GooglePhotosWebItem) -> Unit,
+    onTrashOrRestore: (GooglePhotosWebItem) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        val pagerState = rememberPagerState(initialPage = initialIndex) { items.size }
+        val scope = rememberCoroutineScope()
+        val haptic = LocalHapticFeedback.current
+        var chromeVisible by remember { mutableStateOf(true) }
+        var showOverflow by remember { mutableStateOf(false) }
+        var showInfoSheet by remember { mutableStateOf(false) }
+
+        LaunchedEffect(pagerState.currentPage) {
+            onPageChanged(pagerState.currentPage)
+        }
+
+        val currentItem = items.getOrNull(pagerState.currentPage) ?: items.first()
+        val backdrop: GlassBackdrop? = if (LocalLiquidGlass.current) rememberGlassBackdrop() else null
+        val liquidGlass = LocalLiquidGlass.current
+
+        val openInfo: () -> Unit = {
+            showInfoSheet = true
+            onRequestDetails(currentItem)
+        }
+
+        CompositionLocalProviderHost(backdrop) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .glassSource(backdrop),
+                    key = { idx -> items[idx].mediaKey }
+                ) { page ->
+                    val item = items[page]
+                    if (item.isVideo) {
+                        var streamUrl by remember(item.mediaKey, account?.email) { mutableStateOf<String?>(null) }
+                        var loadFailed by remember(item.mediaKey, account?.email) { mutableStateOf(false) }
+                        var retryNonce by remember { mutableIntStateOf(0) }
+                        LaunchedEffect(item.mediaKey, account?.email, retryNonce) {
+                            loadFailed = false
+                            streamUrl = onResolveVideoUrl(item)
+                            if (streamUrl == null) loadFailed = true
+                        }
+                        val exoPlayerSlot = LocalGPhotosVideoPlayer.current
+                        val url = streamUrl
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable { chromeVisible = !chromeVisible },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when {
+                                url != null && exoPlayerSlot != null -> {
+                                    exoPlayerSlot(
+                                        url,
+                                        item.previewImageUrl(1280),
+                                        imageLoader,
+                                        page == pagerState.currentPage,
+                                        { chromeVisible = !chromeVisible },
+                                        Modifier.fillMaxSize()
+                                    )
+                                }
+                                url != null -> {
+                                    AndroidView(
+                                        modifier = Modifier.fillMaxSize(),
+                                        factory = { ctx ->
+                                            VideoView(ctx).apply {
+                                                val controller = MediaController(ctx)
+                                                controller.setAnchorView(this)
+                                                setMediaController(controller)
+                                                setOnErrorListener { _, _, _ ->
+                                                    loadFailed = true
+                                                    true
+                                                }
+                                                setOnPreparedListener { mp ->
+                                                    mp.isLooping = false
+                                                    if (page == pagerState.currentPage) start()
+                                                }
+                                                setVideoURI(url.toUri())
+                                            }
+                                        },
+                                        update = { vv ->
+                                            if (page != pagerState.currentPage && vv.isPlaying) {
+                                                vv.pause()
+                                            }
+                                        }
+                                    )
+                                }
+                                loadFailed -> {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text("Unable to load video stream", color = Color.White)
+                                        Button(onClick = { retryNonce++ }) { Text("Retry") }
+                                    }
+                                }
+                                else -> {
+                                    AsyncImage(
+                                        model = item.previewImageUrl(1280),
+                                        imageLoader = imageLoader,
+                                        contentDescription = item.descriptionShort,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    CircularProgressIndicator(color = Color.White)
+                                }
+                            }
+                        }
+                    } else {
+                        ZoomableGPhotosImage(
+                            url = item.previewImageUrl(1920),
+                            contentDescription = item.descriptionShort,
+                            imageLoader = imageLoader,
+                            onTap = { chromeVisible = !chromeVisible },
+                            onSwipeUp = openInfo
+                        )
+                    }
+                }
+
+                // Top Bar overlay (stacked Date + Time, Back, Overflow)
+                AnimatedVisibility(
+                    visible = chromeVisible,
+                    enter = slideInVertically { -it } + fadeIn(),
+                    exit = slideOutVertically { -it } + fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GlassCircleButton(backdrop = backdrop, liquidGlass = liquidGlass, onClick = onDismiss) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (backdrop != null && liquidGlass) Color.Transparent else Color.Black.copy(alpha = 0.45f),
+                            border = ColorOsStyle.glassBorder(emphasized = liquidGlass),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .let { m ->
+                                    if (backdrop != null && liquidGlass) {
+                                        m.liquidGlass(backdrop, GlassStyles.toolbarButton())
+                                    } else m
+                                }
+                        ) {
+                            val ts = currentItem.timestampMs.takeIf { it > 0L } ?: currentItem.creationTimestampMs
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = Formatters.date(ts),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ts)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.78f)
+                                )
+                            }
+                        }
+                        Box {
+                            GlassCircleButton(
+                                backdrop = backdrop,
+                                liquidGlass = liquidGlass,
+                                onClick = { showOverflow = true }
+                            ) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "Actions", tint = Color.White)
+                            }
+                            GlassDropdownMenu(
+                                expanded = showOverflow,
+                                onDismissRequest = { showOverflow = false }
+                            ) {
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                                    text = { Text("Save to device") },
+                                    onClick = {
+                                        showOverflow = false
+                                        onSave(currentItem)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = {
+                                        Icon(
+                                            if (currentItem.isArchived) Icons.Rounded.Unarchive else Icons.Outlined.Archive,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    text = { Text(if (currentItem.isArchived) "Unarchive" else "Archive") },
+                                    onClick = {
+                                        showOverflow = false
+                                        onToggleArchive(currentItem)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Filmstrip + 3-piece Glass Action Dock (matching TeleDrive Photo Viewer)
+                AnimatedVisibility(
+                    visible = chromeVisible,
+                    enter = slideInVertically { it } + fadeIn(),
+                    exit = slideOutVertically { it } + fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(bottom = 14.dp)
+                ) {
+                    val stripState = rememberLazyListState()
+                    LaunchedEffect(pagerState.currentPage) {
+                        stripState.animateScrollToItem(pagerState.currentPage, scrollOffset = -260)
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        if (items.size > 1) {
+                            LazyRow(
+                                state = stripState,
+                                contentPadding = PaddingValues(horizontal = 24.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                itemsIndexed(items, key = { _, it -> it.mediaKey }) { idx, it ->
+                                    val selected = idx == pagerState.currentPage
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(horizontal = if (selected) 8.dp else 0.dp)
+                                            .size(width = if (selected) 46.dp else 38.dp, height = if (selected) 46.dp else 44.dp)
+                                            .colorOsSpringPress(0.90f, pullStrength = 0.85f)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .then(
+                                                if (selected) {
+                                                    Modifier.border(
+                                                        BorderStroke(1.5.dp, Color.White.copy(alpha = 0.92f)),
+                                                        RoundedCornerShape(6.dp)
+                                                    )
+                                                } else Modifier
+                                            )
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                scope.launch { pagerState.animateScrollToPage(idx) }
+                                            }
+                                    ) {
+                                        AsyncImage(
+                                            model = it.gridThumbUrl(180),
+                                            imageLoader = imageLoader,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            GlassCircleButton(
+                                backdrop = backdrop,
+                                liquidGlass = liquidGlass,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onShare(currentItem)
+                                }
+                            ) {
+                                Icon(Icons.Rounded.Share, contentDescription = "Share", tint = Color.White, modifier = Modifier.size(22.dp))
+                            }
+
+                            Surface(
+                                shape = CircleShape,
+                                color = if (backdrop != null && liquidGlass) Color.Transparent else Color.Black.copy(alpha = 0.65f),
+                                contentColor = Color.White,
+                                border = ColorOsStyle.glassBorder(emphasized = liquidGlass),
+                                modifier = Modifier
+                                    .height(52.dp)
+                                    .clip(CircleShape)
+                                    .let { m ->
+                                        if (backdrop != null && liquidGlass) {
+                                            m.liquidGlass(backdrop, GlassStyles.bar(null, MaterialTheme.colorScheme.surfaceContainerHigh))
+                                        } else m
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onToggleFavorite(currentItem)
+                                        },
+                                        modifier = Modifier.colorOsSpringPress(0.88f)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (currentItem.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                            contentDescription = "Favorite",
+                                            tint = if (currentItem.isFavorite) Color(0xFFFF4D6D) else Color.White,
+                                            modifier = Modifier.size(23.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSave(currentItem)
+                                        },
+                                        modifier = Modifier.colorOsSpringPress(0.88f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Download,
+                                            contentDescription = "Save to device",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onTrashOrRestore(currentItem)
+                                        },
+                                        modifier = Modifier.colorOsSpringPress(0.88f)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (inTrash) Icons.Rounded.RestoreFromTrash else Icons.Outlined.Delete,
+                                            contentDescription = if (inTrash) "Restore" else "Move to trash",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            GlassCircleButton(
+                                backdrop = backdrop,
+                                liquidGlass = liquidGlass,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    openInfo()
+                                }
+                            ) {
+                                Icon(Icons.Outlined.Info, contentDescription = "Details", tint = Color.White, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showInfoSheet) {
+            GlassModalBottomSheet(
+                onDismissRequest = {
+                    showInfoSheet = false
+                    onDismissDetails()
+                }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = itemDetails?.fileName ?: "Google Photos Item",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (loadingDetails && itemDetails == null) {
+                        LiquidGlassProgressBar(modifier = Modifier.fillMaxWidth())
+                    }
+                    val ts = itemDetails?.timestampMs ?: currentItem.timestampMs
+                    GPhotosInfoRow("Taken", Formatters.dateTime(ts))
+                    val w = itemDetails?.width ?: currentItem.width
+                    val h = itemDetails?.height ?: currentItem.height
+                    if (w > 0 && h > 0) GPhotosInfoRow("Resolution", "$w × $h")
+                    itemDetails?.sizeBytes?.let { GPhotosInfoRow("Size", Formatters.bytes(it)) }
+                    (itemDetails?.durationMs ?: currentItem.durationMs)?.let { GPhotosInfoRow("Duration", Formatters.duration(it)) }
+                    itemDetails?.cameraInfo?.let { GPhotosInfoRow("Camera", it) }
+                    (itemDetails?.locationName ?: currentItem.geoLocationName)?.let { GPhotosInfoRow("Location", it) }
+                    (itemDetails?.description ?: currentItem.descriptionShort)?.let { GPhotosInfoRow("Description", it) }
+                    itemDetails?.albumTitles?.takeIf { it.isNotEmpty() }?.let {
+                        GPhotosInfoRow("Albums", it.joinToString(", "))
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GPhotosInfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(16.dp))
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun GlassCircleButton(
+    backdrop: GlassBackdrop?,
+    liquidGlass: Boolean,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (backdrop != null && liquidGlass) Color.Transparent else Color.Black.copy(alpha = 0.55f),
+        contentColor = Color.White,
+        border = ColorOsStyle.glassBorder(emphasized = liquidGlass),
+        modifier = Modifier
+            .size(52.dp)
+            .colorOsSpringPress(0.90f, pullStrength = 1.15f)
+            .clip(CircleShape)
+            .let { m ->
+                if (backdrop != null && liquidGlass) {
+                    m.liquidGlass(backdrop, GlassStyles.bar(null, MaterialTheme.colorScheme.surfaceContainerHigh))
+                } else m
+            }
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun ZoomableGPhotosImage(
+    url: String,
+    contentDescription: String?,
+    imageLoader: ImageLoader,
+    onTap: () -> Unit,
+    onSwipeUp: () -> Unit
+) {
+    var scale by remember(url) { mutableFloatStateOf(1f) }
+    var offset by remember(url) { mutableStateOf(Offset.Zero) }
+    val stretchEnabled = LocalStretchEffect.current
+    val scope = rememberCoroutineScope()
+    val pullY = remember { Animatable(0f) }
+    val haptic = LocalHapticFeedback.current
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                if (scale > 1.01f) {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                } else if (pullY.value != 0f) {
+                    translationY = pullY.value * 0.42f
+                    val stretch = 1f + abs(pullY.value) / 2400f
+                    scaleY = stretch.coerceAtMost(1.045f)
+                    scaleX = (1f - (stretch - 1f) * 0.35f).coerceAtLeast(0.975f)
+                }
+            }
+            .pointerInput(url) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        if (scale > 1.05f) {
+                            scale = 1f
+                            offset = Offset.Zero
+                        } else {
+                            scale = 2.4f
+                        }
+                    },
+                    onTap = { onTap() }
+                )
+            }
+            .pointerInput(url) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    val nextScale = (scale * zoom).coerceIn(1f, 5f)
+                    if (nextScale > 1.02f) {
+                        scale = nextScale
+                        offset += pan
+                    } else {
+                        scale = 1f
+                        offset = Offset.Zero
+                    }
+                }
+            }
+            .pointerInput(url, stretchEnabled) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val startPos = down.position
+                    var fired = false
+                    var multiTouch = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        val active = event.changes.filter { it.pressed }
+                        if (active.size > 1) multiTouch = true
+                        if (active.isEmpty()) break
+                        val cur = active.firstOrNull { it.id == down.id } ?: active.first()
+                        val dy = cur.position.y - startPos.y
+                        val dx = cur.position.x - startPos.x
+                        if (stretchEnabled && !multiTouch && scale <= 1.03f && abs(dy) > abs(dx) * 1.15f) {
+                            val clamped = tanh(dy / 180f) * 72f
+                            scope.launch { pullY.snapTo(clamped) }
+                        }
+                        if (!fired && !multiTouch && scale <= 1.03f && dy < -95f && abs(dy) > abs(dx) * 1.4f) {
+                            fired = true
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSwipeUp()
+                        }
+                    }
+                    if (pullY.value != 0f) {
+                        scope.launch {
+                            pullY.animateTo(0f, spring(dampingRatio = 0.50f, stiffness = 420f))
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        AsyncImage(
+            model = url,
+            imageLoader = imageLoader,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+@Composable
+private fun CompositionLocalProviderHost(
+    backdrop: GlassBackdrop?,
+    content: @Composable () -> Unit
+) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalGlassBackdrop provides backdrop,
+        LocalGlassMenuBackdrop provides backdrop
+    ) {
+        content()
+    }
+}
