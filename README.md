@@ -55,7 +55,7 @@ Dual-workspace Android cloud backup & media suite combining **TeleDrive** (encry
     </td>
     <td align="center" width="25%">
       <img src=".github/screenshots/02_appearance_theme.jpg" alt="Theme & App Icon Presets" /><br/>
-      <sub><b>2. Look &amp; Theme</b></sub>
+       <sub><b>2. both live upload </b></sub>
     </td>
     <td align="center" width="25%">
       <img src=".github/screenshots/03_appearance_glass.jpg" alt="Liquid Glass & Motion Settings" /><br/>
@@ -77,11 +77,11 @@ Dual-workspace Android cloud backup & media suite combining **TeleDrive** (encry
     </td>
     <td align="center" width="25%">
       <img src=".github/screenshots/07_rename_glass_dialog.jpg" alt="Blurred Rename Dialog" /><br/>
-      <sub><b>7. Rename Glass Dialog</b></sub>
+      <sub><b>7. look and theme </b></sub>
     </td>
     <td align="center" width="25%">
       <img src=".github/screenshots/08_gphotos_workspace.jpg" alt="G-photos Workspace" /><br/>
-      <sub><b>8. G-photos Workspace</b></sub>
+      <sub><b>8. G-photos home </b></sub>
     </td>
   </tr>
   <tr>
@@ -91,7 +91,7 @@ Dual-workspace Android cloud backup & media suite combining **TeleDrive** (encry
     </td>
     <td align="center" width="25%">
       <img src=".github/screenshots/10_live_island_gphotos.jpg" alt="Live Island G-photos Active" /><br/>
-      <sub><b>10. Live Island (G-photos)</b></sub>
+      <sub><b>10. Live upload status </b></sub>
     </td>
     <td align="center" width="25%">
       <img src=".github/screenshots/11_gphotos_uploading.jpg" alt="G-photos Active Upload & Queue" /><br/>
@@ -99,7 +99,7 @@ Dual-workspace Android cloud backup & media suite combining **TeleDrive** (encry
     </td>
     <td align="center" width="25%">
       <img src=".github/screenshots/12_live_island_dual_upload.jpg" alt="Parallel Dual Upload Live Island" /><br/>
-      <sub><b>12. Parallel Dual Live Island</b></sub>
+      <sub><b>12. Rename window </b></sub>
     </td>
   </tr>
   <tr>
