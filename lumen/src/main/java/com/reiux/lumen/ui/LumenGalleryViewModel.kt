@@ -12,10 +12,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil3.ImageLoader
 import coil3.decode.DataSource
+import coil3.disk.DiskCache
 import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
+import coil3.memory.MemoryCache
 import coil3.request.Options
+import coil3.request.crossfade
+import okio.Path.Companion.toOkioPath
 import com.reiux.lumen.LumenEngine
 import com.reiux.lumen.data.model.GoogleAccount
 import com.reiux.lumen.data.network.GooglePhotosItemDetails
@@ -114,6 +118,18 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     val uiState: StateFlow<GPhotosGalleryUiState> = _uiState.asStateFlow()
 
     val authenticatedImageLoader: ImageLoader = ImageLoader.Builder(application)
+        .memoryCache {
+            MemoryCache.Builder()
+                .maxSizePercent(application, 0.18)
+                .build()
+        }
+        .diskCache {
+            DiskCache.Builder()
+                .directory(File(application.cacheDir, "lumen_gphotos_image_cache").toOkioPath())
+                .maxSizeBytes(120L * 1024L * 1024L)
+                .build()
+        }
+        .crossfade(true)
         .components {
             add(AuthenticatedPhotosFetcher.Factory(webClient) { selectedAccount.value?.email })
         }
@@ -127,18 +143,27 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         super.onCleared()
     }
 
-    suspend fun resolveVideoPlayableUrl(item: GooglePhotosWebItem): String? {
+    suspend fun resolveVideoPlayableUrl(
+        item: GooglePhotosWebItem,
+        forceRefresh: Boolean = false
+    ): String? {
         val account = selectedAccount.value ?: accountRepo.accounts.value.firstOrNull()
             ?: return item.streamVideoFallbackUrl().takeIf { it.isNotBlank() }
         val cacheKey = "${account.email.lowercase()}:${item.mediaKey}"
-        videoProxyUrlCache[cacheKey]?.let { return it }
+        if (forceRefresh) {
+            videoProxyUrlCache.remove(cacheKey)
+        } else {
+            videoProxyUrlCache[cacheKey]?.let { return it }
+        }
         return runCatching {
-            webClient.prepareLocalVideoStreamUrl(account, item).also { proxyUrl ->
-                videoProxyUrlCache[cacheKey] = proxyUrl
-            }
+            val direct = webClient.resolveDirectVideoUrl(account, item, forceRefresh = forceRefresh)
+            val resolved = direct ?: webClient.prepareLocalVideoStreamUrl(account, item)
+            videoProxyUrlCache[cacheKey] = resolved
+            resolved
         }.getOrElse {
-            LumenLogger.w("LumenGalleryVM") { "Video proxy prep failed: ${it.message}" }
-            item.streamVideoFallbackUrl().takeIf { u -> u.isNotBlank() }
+            LumenLogger.w("LumenGalleryVM") { "Video stream resolution failed: ${it.message}" }
+            runCatching { webClient.prepareLocalVideoStreamUrl(account, item) }.getOrNull()
+                ?: item.streamVideoFallbackUrl().takeIf { u -> u.isNotBlank() }
         }
     }
 

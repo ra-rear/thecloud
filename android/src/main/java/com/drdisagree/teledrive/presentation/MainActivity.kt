@@ -41,7 +41,9 @@ import com.drdisagree.teledrive.presentation.platform.ProvideTvFocus
 import com.reiux.lumen.LumenEngine
 import com.reiux.lumen.LumenWorkspaceHost
 import com.reiux.lumen.ui.screens.LocalGPhotosVideoPlayer
+import com.reiux.lumen.ui.screens.LocalGPhotosZoomableImage
 import com.drdisagree.teledrive.presentation.preview.GPhotosExoVideoPlayer
+import com.drdisagree.teledrive.presentation.preview.ZoomableImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -290,13 +292,29 @@ class MainActivity : ComponentActivity() {
                         },
                         lumenContent = {
                             CompositionLocalProvider(
-                                LocalGPhotosVideoPlayer provides { streamUrl, thumbUrl, imageLoader, isActive, onTap, mod ->
+                                LocalGPhotosVideoPlayer provides { streamUrl, accountEmail, thumbUrl, imageLoader, isActive, onTap, onRetryStream, mod ->
+                                    val client = remember(accountEmail) {
+                                        accountEmail?.let { lumenEngine.photosWebClient.httpClientFor(it) }
+                                    }
                                     GPhotosExoVideoPlayer(
                                         streamUrl = streamUrl,
+                                        okHttpClient = client,
                                         thumbnailUrl = thumbUrl,
                                         imageLoader = imageLoader,
                                         isActivePage = isActive,
                                         onTap = onTap,
+                                        onRetryStream = onRetryStream,
+                                        modifier = mod
+                                    )
+                                },
+                                LocalGPhotosZoomableImage provides { url, desc, imgLoader, onTap, onSwipeUp, onZoomedChanged, mod ->
+                                    ZoomableImage(
+                                        model = url,
+                                        contentDescription = desc,
+                                        imageLoader = imgLoader,
+                                        onTap = onTap,
+                                        onSwipeUp = onSwipeUp,
+                                        onZoomedChanged = onZoomedChanged,
                                         modifier = mod
                                     )
                                 }

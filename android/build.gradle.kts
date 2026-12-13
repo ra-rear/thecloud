@@ -91,6 +91,10 @@ android {
         compose = true
         buildConfig = true
     }
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
     packaging {
         jniLibs {
             useLegacyPackaging = false
@@ -113,6 +117,7 @@ android {
                 "META-INF/proguard/**",
                 "META-INF/DEPENDENCIES",
                 "META-INF/INDEX.LIST",
+                "META-INF/com/android/build/gradle/app-metadata.properties",
                 "**/*.proto",
                 "google/protobuf/*.proto",
                 "kotlin/**/*.kotlin_builtins",
@@ -189,6 +194,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.video)
     implementation(libs.telephoto.zoomable.coil)
+    implementation(libs.okhttp)
 
     implementation(libs.androidx.documentfile)
     implementation(libs.androidx.exifinterface)

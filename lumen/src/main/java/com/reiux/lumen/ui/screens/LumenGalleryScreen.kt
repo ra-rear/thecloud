@@ -63,6 +63,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -184,7 +185,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.tanh
 
-val LocalGPhotosVideoPlayer = staticCompositionLocalOf<(@Composable (streamUrl: String, thumbnailUrl: String, imageLoader: ImageLoader, isActivePage: Boolean, onTap: () -> Unit, modifier: Modifier) -> Unit)?> { null }
+val LocalGPhotosVideoPlayer = staticCompositionLocalOf<(@Composable (streamUrl: String, accountEmail: String?, thumbnailUrl: String, imageLoader: ImageLoader, isActivePage: Boolean, onTap: () -> Unit, onRetryStream: () -> Unit, modifier: Modifier) -> Unit)?> { null }
+val LocalGPhotosZoomableImage = staticCompositionLocalOf<(@Composable (url: String, contentDescription: String?, imageLoader: ImageLoader, onTap: () -> Unit, onSwipeUp: () -> Unit, onZoomedChanged: (Boolean) -> Unit, modifier: Modifier) -> Unit)?> { null }
 
 private sealed interface WebGalleryRow {
     val key: String
@@ -289,7 +291,12 @@ fun LumenGalleryScreen(
                         },
                         title = {
                             GlassToolbarTitle {
-                                Text("${state.selection.size} selected")
+                                Text(
+                                    text = "${state.selection.size} selected",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         },
                         actions = {
@@ -299,25 +306,10 @@ fun LumenGalleryScreen(
                             GlassToolbarItem {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(
-                                        onClick = { galleryViewModel.toggleFavorite(selectedItems) },
+                                        onClick = galleryViewModel::selectAllVisible,
                                         modifier = Modifier.colorOsSpringPress(0.90f)
                                     ) {
-                                        Icon(Icons.Outlined.FavoriteBorder, contentDescription = "Favorite")
-                                    }
-                                    if (state.inTrash) {
-                                        IconButton(
-                                            onClick = { galleryViewModel.restoreFromTrash(selectedItems) },
-                                            modifier = Modifier.colorOsSpringPress(0.90f)
-                                        ) {
-                                            Icon(Icons.Rounded.RestoreFromTrash, contentDescription = "Restore")
-                                        }
-                                    } else {
-                                        IconButton(
-                                            onClick = { galleryViewModel.moveToTrash(selectedItems) },
-                                            modifier = Modifier.colorOsSpringPress(0.90f)
-                                        ) {
-                                            Icon(Icons.Outlined.Delete, contentDescription = "Move to trash")
-                                        }
+                                        Icon(Icons.Filled.SelectAll, contentDescription = "Select all")
                                     }
                                     Box {
                                         IconButton(
@@ -331,13 +323,15 @@ fun LumenGalleryScreen(
                                             onDismissRequest = { showOverflowMenu = false }
                                         ) {
                                             DropdownMenuItem(
-                                                text = { Text("Select all") },
+                                                leadingIcon = { Icon(Icons.Outlined.FavoriteBorder, contentDescription = null) },
+                                                text = { Text("Favorite") },
                                                 onClick = {
                                                     showOverflowMenu = false
-                                                    galleryViewModel.selectAllVisible()
+                                                    galleryViewModel.toggleFavorite(selectedItems)
                                                 }
                                             )
                                             DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Outlined.Archive, contentDescription = null) },
                                                 text = {
                                                     Text(if (state.explore == GPhotosExploreSection.ARCHIVE) "Unarchive" else "Archive")
                                                 },
@@ -351,6 +345,7 @@ fun LumenGalleryScreen(
                                             )
                                             if (selectedItems.size == 1) {
                                                 DropdownMenuItem(
+                                                    leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
                                                     text = { Text("Save to device") },
                                                     onClick = {
                                                         showOverflowMenu = false
@@ -358,10 +353,30 @@ fun LumenGalleryScreen(
                                                     }
                                                 )
                                                 DropdownMenuItem(
+                                                    leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
                                                     text = { Text("Share") },
                                                     onClick = {
                                                         showOverflowMenu = false
                                                         galleryViewModel.downloadOrShareItem(selectedItems.first(), shareAfter = true)
+                                                    }
+                                                )
+                                            }
+                                            if (state.inTrash) {
+                                                DropdownMenuItem(
+                                                    leadingIcon = { Icon(Icons.Rounded.RestoreFromTrash, contentDescription = null) },
+                                                    text = { Text("Restore") },
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        galleryViewModel.restoreFromTrash(selectedItems)
+                                                    }
+                                                )
+                                            } else {
+                                                DropdownMenuItem(
+                                                    leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                                                    text = { Text("Move to trash") },
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        galleryViewModel.moveToTrash(selectedItems)
                                                     }
                                                 )
                                             }
@@ -970,7 +985,7 @@ fun LumenGalleryScreen(
             initialIndex = viewerIdx,
             account = selectedAccount,
             imageLoader = imageLoader,
-            onResolveVideoUrl = galleryViewModel::resolveVideoPlayableUrl,
+            onResolveVideoUrl = { item, force -> galleryViewModel.resolveVideoPlayableUrl(item, force) },
             inTrash = state.inTrash,
             itemDetails = state.itemDetails,
             loadingDetails = state.loadingDetails,
@@ -1179,7 +1194,7 @@ private fun GPhotosFullscreenViewer(
     initialIndex: Int,
     account: GoogleAccount?,
     imageLoader: ImageLoader,
-    onResolveVideoUrl: suspend (GooglePhotosWebItem) -> String?,
+    onResolveVideoUrl: suspend (GooglePhotosWebItem, Boolean) -> String?,
     inTrash: Boolean,
     itemDetails: GooglePhotosItemDetails?,
     loadingDetails: Boolean,
@@ -1208,8 +1223,10 @@ private fun GPhotosFullscreenViewer(
         var chromeVisible by remember { mutableStateOf(true) }
         var showOverflow by remember { mutableStateOf(false) }
         var showInfoSheet by remember { mutableStateOf(false) }
+        var isCurrentPageZoomed by remember { mutableStateOf(false) }
 
         LaunchedEffect(pagerState.currentPage) {
+            isCurrentPageZoomed = false
             onPageChanged(pagerState.currentPage)
         }
 
@@ -1230,6 +1247,8 @@ private fun GPhotosFullscreenViewer(
             ) {
                 HorizontalPager(
                     state = pagerState,
+                    userScrollEnabled = !isCurrentPageZoomed,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier
                         .fillMaxSize()
                         .glassSource(backdrop),
@@ -1242,7 +1261,8 @@ private fun GPhotosFullscreenViewer(
                         var retryNonce by remember { mutableIntStateOf(0) }
                         LaunchedEffect(item.mediaKey, account?.email, retryNonce) {
                             loadFailed = false
-                            streamUrl = onResolveVideoUrl(item)
+                            streamUrl = null
+                            streamUrl = onResolveVideoUrl(item, retryNonce > 0)
                             if (streamUrl == null) loadFailed = true
                         }
                         val exoPlayerSlot = LocalGPhotosVideoPlayer.current
@@ -1257,10 +1277,12 @@ private fun GPhotosFullscreenViewer(
                                 url != null && exoPlayerSlot != null -> {
                                     exoPlayerSlot(
                                         url,
+                                        account?.email,
                                         item.previewImageUrl(1280),
                                         imageLoader,
                                         page == pagerState.currentPage,
                                         { chromeVisible = !chromeVisible },
+                                        { retryNonce++ },
                                         Modifier.fillMaxSize()
                                     )
                                 }
@@ -1312,13 +1334,31 @@ private fun GPhotosFullscreenViewer(
                             }
                         }
                     } else {
-                        ZoomableGPhotosImage(
-                            url = item.previewImageUrl(1920),
-                            contentDescription = item.descriptionShort,
-                            imageLoader = imageLoader,
-                            onTap = { chromeVisible = !chromeVisible },
-                            onSwipeUp = openInfo
-                        )
+                        val sharedZoomSlot = LocalGPhotosZoomableImage.current
+                        if (sharedZoomSlot != null) {
+                            sharedZoomSlot(
+                                item.previewImageUrl(1920),
+                                item.descriptionShort,
+                                imageLoader,
+                                { chromeVisible = !chromeVisible },
+                                openInfo,
+                                { zoomed ->
+                                    if (pagerState.currentPage == page) isCurrentPageZoomed = zoomed
+                                },
+                                Modifier.fillMaxSize()
+                            )
+                        } else {
+                            ZoomableGPhotosImage(
+                                url = item.previewImageUrl(1920),
+                                contentDescription = item.descriptionShort,
+                                imageLoader = imageLoader,
+                                onTap = { chromeVisible = !chromeVisible },
+                                onSwipeUp = openInfo,
+                                onZoomedChanged = { zoomed ->
+                                    if (pagerState.currentPage == page) isCurrentPageZoomed = zoomed
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -1659,7 +1699,8 @@ private fun ZoomableGPhotosImage(
     contentDescription: String?,
     imageLoader: ImageLoader,
     onTap: () -> Unit,
-    onSwipeUp: () -> Unit
+    onSwipeUp: () -> Unit,
+    onZoomedChanged: (Boolean) -> Unit = {}
 ) {
     var scale by remember(url) { mutableFloatStateOf(1f) }
     var offset by remember(url) { mutableStateOf(Offset.Zero) }
@@ -1668,6 +1709,10 @@ private fun ZoomableGPhotosImage(
     val pullY = remember { Animatable(0f) }
     val haptic = LocalHapticFeedback.current
 
+    LaunchedEffect(scale) {
+        onZoomedChanged(scale > 1.02f)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1675,8 +1720,10 @@ private fun ZoomableGPhotosImage(
                 if (scale > 1.01f) {
                     scaleX = scale
                     scaleY = scale
-                    translationX = offset.x
-                    translationY = offset.y
+                    val maxX = (size.width * (scale - 1f)) / 2f
+                    val maxY = (size.height * (scale - 1f)) / 2f
+                    translationX = offset.x.coerceIn(-maxX, maxX)
+                    translationY = offset.y.coerceIn(-maxY, maxY)
                 } else if (pullY.value != 0f) {
                     translationY = pullY.value * 0.42f
                     val stretch = 1f + abs(pullY.value) / 2400f
@@ -1691,7 +1738,7 @@ private fun ZoomableGPhotosImage(
                             scale = 1f
                             offset = Offset.Zero
                         } else {
-                            scale = 2.4f
+                            scale = 2.5f
                         }
                     },
                     onTap = { onTap() }
@@ -1701,8 +1748,13 @@ private fun ZoomableGPhotosImage(
                 detectTransformGestures { _, pan, zoom, _ ->
                     val nextScale = (scale * zoom).coerceIn(1f, 5f)
                     if (nextScale > 1.02f) {
+                        val maxX = (size.width * (nextScale - 1f)) / 2f
+                        val maxY = (size.height * (nextScale - 1f)) / 2f
                         scale = nextScale
-                        offset += pan
+                        offset = Offset(
+                            x = (offset.x + pan.x).coerceIn(-maxX, maxX),
+                            y = (offset.y + pan.y).coerceIn(-maxY, maxY)
+                        )
                     } else {
                         scale = 1f
                         offset = Offset.Zero

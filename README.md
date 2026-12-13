@@ -7,7 +7,7 @@
 Dual-workspace Android cloud backup & media suite combining **TeleDrive** (encrypted private Telegram channel storage) and **G-photos** (Lumen Google Photos uploader) with Liquid Glass UI, smooth spring physics, and Live Alert progress.
 
 [![Android](https://img.shields.io/badge/Android-10%20to%2017-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#about)
-[![Version](https://img.shields.io/badge/Release-thecloud%20v2.5.0-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
+[![Version](https://img.shields.io/badge/Release-thecloud%20v2.6.0-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Compose%20Multiplatform-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://www.jetbrains.com/compose-multiplatform/)
 [![License](https://img.shields.io/badge/license-Apache%202.0-6750A4?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
@@ -18,13 +18,21 @@ Dual-workspace Android cloud backup & media suite combining **TeleDrive** (encry
 
 ## Contents
 
-- [About](#about) · [What's New in thecloud v2.5.0](#whats-new-in-thecloud-v250) · [Screenshots](#screenshots) · [Credits & Acknowledgments](#credits--acknowledgments) · [License](#license)
+- [About](#about) · [What's New in thecloud v2.6.0](#whats-new-in-thecloud-v260) · [Screenshots](#screenshots) · [Credits & Acknowledgments](#credits--acknowledgments) · [License](#license)
 
 ---
 
 ## About
 
 **The Cloud** (`com.thecloud`) supports **Android 10 to 17** and unifies **TeleDrive** (Telegram private-channel storage) and **G-photos** (Lumen Google Photos backup) inside one lightweight, smooth Android application. Both workspaces operate independently in parallel so active uploads in TeleDrive and G-photos run concurrently without interfering with one another.
+
+## What's New in thecloud v2.6.0
+
+- **Fixed G-photos Video Playback & Working Retry:** Replaced cleartext loopback playback with a direct HTTPS Media3 `GooglePhotosOkHttpDataSource` (carrying per-account Google Photos session cookies across redirects and verifying `video/*` streams via `VrseUb` + page fallbacks), added loopback network security config, and wired Retry to force-refresh sessions and reload streams cleanly.
+- **Universal Liquid Glass Bottom Nav Bar Across All G-photos Tabs:** Removed bottom clipping in G-photos `Backup`, `Folders`, and `Settings` tabs so scrollable content flows edge-to-edge under the translucent Liquid Glass bottom bar everywhere.
+- **Upgraded Media Zoom & Swipe-Lock:** Unified G-photos Gallery photo zooming onto TeleDrive's hardware sub-sampling `ZoomableImage` (`telephoto`), with `HorizontalPager` swipe locked while zoomed in until completely zoomed back to `1x`.
+- **Clean Symmetric Selection Top Bar in G-photos Gallery:** Fixed single-line `"N selected"` title alignment and moved **Favorite** and **Move to trash / Restore** into the 3-dot overflow menu alongside `Archive`, `Save`, and `Share`.
+- **About & Size/Performance Polish:** Updated TDLib credit icon to a heart icon matching TeleDrive and Lumen, added bounded Coil memory/disk caching (`120 MiB`) for smoother G-photos scrolling, removed unused preset card code (`PalettePresetCard`), and stripped APK dependency metadata.
 
 ## What's New in thecloud v2.5.0
 

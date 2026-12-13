@@ -70,6 +70,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.BaseDataSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -96,9 +100,15 @@ import androidx.compose.runtime.key
 import com.drdisagree.teledrive.R
 import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
+import java.io.EOFException
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
@@ -647,26 +657,159 @@ private fun createPlayerView(context: Context, textureSurface: Boolean): PlayerV
         PlayerView(context)
     }
 
+@UnstableApi
+private class GooglePhotosOkHttpDataSource(
+    private val client: OkHttpClient
+) : BaseDataSource(/* isNetwork = */ true) {
+
+    private var dataSpec: DataSpec? = null
+    private var response: Response? = null
+    private var byteStream: InputStream? = null
+    private var bytesRemaining: Long = C.LENGTH_UNSET.toLong()
+    private var opened = false
+
+    override fun open(dataSpec: DataSpec): Long {
+        this.dataSpec = dataSpec
+        val uri = dataSpec.uri
+        transferInitializing(dataSpec)
+
+        val reqBuilder = Request.Builder()
+            .url(uri.toString())
+            .header("User-Agent", GOOGLE_PHOTOS_UA)
+            .header("Referer", "https://photos.google.com/")
+
+        val start = dataSpec.position
+        val len = dataSpec.length
+        if (start > 0L || len != C.LENGTH_UNSET.toLong()) {
+            val end = if (len != C.LENGTH_UNSET.toLong()) (start + len - 1L).toString() else ""
+            reqBuilder.header("Range", "bytes=$start-$end")
+        }
+
+        val resp = try {
+            client.newCall(reqBuilder.build()).execute()
+        } catch (e: IOException) {
+            throw HttpDataSource.HttpDataSourceException.createForIOException(
+                e,
+                dataSpec,
+                HttpDataSource.HttpDataSourceException.TYPE_OPEN
+            )
+        }
+        response = resp
+        if (!resp.isSuccessful) {
+            val code = resp.code
+            resp.close()
+            response = null
+            throw HttpDataSource.InvalidResponseCodeException(
+                code,
+                resp.message,
+                null,
+                emptyMap(),
+                dataSpec,
+                ByteArray(0)
+            )
+        }
+        val body = resp.body ?: run {
+            resp.close()
+            response = null
+            throw HttpDataSource.HttpDataSourceException(
+                "Empty video response body",
+                dataSpec,
+                PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                HttpDataSource.HttpDataSourceException.TYPE_OPEN
+            )
+        }
+        byteStream = body.byteStream()
+        val contentLength = body.contentLength()
+        bytesRemaining = when {
+            len != C.LENGTH_UNSET.toLong() -> len
+            contentLength >= 0L -> contentLength
+            else -> C.LENGTH_UNSET.toLong()
+        }
+        opened = true
+        transferStarted(dataSpec)
+        return bytesRemaining
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
+        val stream = byteStream ?: return C.RESULT_END_OF_INPUT
+        val toRead = if (bytesRemaining != C.LENGTH_UNSET.toLong()) {
+            minOf(length.toLong(), bytesRemaining).toInt()
+        } else length
+        val read = try {
+            stream.read(buffer, offset, toRead)
+        } catch (e: IOException) {
+            throw HttpDataSource.HttpDataSourceException.createForIOException(
+                e,
+                dataSpec!!,
+                HttpDataSource.HttpDataSourceException.TYPE_READ
+            )
+        }
+        if (read == -1) {
+            if (bytesRemaining != C.LENGTH_UNSET.toLong() && bytesRemaining > 0L) {
+                throw HttpDataSource.HttpDataSourceException.createForIOException(
+                    EOFException(),
+                    dataSpec!!,
+                    HttpDataSource.HttpDataSourceException.TYPE_READ
+                )
+            }
+            return C.RESULT_END_OF_INPUT
+        }
+        if (bytesRemaining != C.LENGTH_UNSET.toLong()) {
+            bytesRemaining -= read.toLong()
+        }
+        bytesTransferred(read)
+        return read
+    }
+
+    override fun getUri(): Uri? = response?.request?.url?.toString()?.let(Uri::parse) ?: dataSpec?.uri
+
+    override fun close() {
+        dataSpec = null
+        runCatching { byteStream?.close() }
+        byteStream = null
+        runCatching { response?.close() }
+        response = null
+        if (opened) {
+            opened = false
+            transferEnded()
+        }
+    }
+
+    private companion object {
+        const val GOOGLE_PHOTOS_UA =
+            "Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    }
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 fun GPhotosExoVideoPlayer(
     streamUrl: String,
+    okHttpClient: OkHttpClient?,
     thumbnailUrl: String,
     imageLoader: coil3.ImageLoader,
     isActivePage: Boolean,
     onTap: () -> Unit,
+    onRetryStream: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var errorMessage by remember(streamUrl) { mutableStateOf<String?>(null) }
     var isPlaying by remember(streamUrl) { mutableStateOf(false) }
     var isBuffering by remember(streamUrl) { mutableStateOf(true) }
-    var retryNonce by remember { mutableIntStateOf(0) }
+    var localRetryNonce by remember { mutableIntStateOf(0) }
 
-    val player = remember(streamUrl, retryNonce) {
+    val player = remember(streamUrl, okHttpClient, localRetryNonce) {
         val renderers = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-        ExoPlayer.Builder(context, renderers).build().apply {
+        val builder = ExoPlayer.Builder(context, renderers)
+        if (okHttpClient != null && streamUrl.startsWith("https://", ignoreCase = true)) {
+            val dsFactory = DataSource.Factory { GooglePhotosOkHttpDataSource(okHttpClient) }
+            builder.setMediaSourceFactory(ProgressiveMediaSource.Factory(dsFactory))
+        }
+        builder.build().apply {
             setMediaItem(MediaItem.fromUri(streamUrl))
             prepare()
         }
@@ -683,8 +826,8 @@ fun GPhotosExoVideoPlayer(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                SafeLog.w(TAG, "G-photos ExoPlayer failed", error)
-                errorMessage = error.localizedMessage ?: "Can't play this video"
+                SafeLog.w(TAG, "G-photos ExoPlayer failed: ${error.errorCodeName}", error)
+                errorMessage = "Can't play this video (${error.errorCodeName})"
                 isBuffering = false
             }
         }
@@ -748,7 +891,9 @@ fun GPhotosExoVideoPlayer(
                     Text(msg, color = ComposeColor.White, textAlign = TextAlign.Center)
                     Button(onClick = {
                         errorMessage = null
-                        retryNonce++
+                        isBuffering = true
+                        localRetryNonce++
+                        onRetryStream()
                     }) {
                         Text("Retry")
                     }
