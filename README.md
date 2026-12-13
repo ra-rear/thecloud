@@ -36,6 +36,29 @@ Dual-workspace Android cloud backup & media suite combining **TeleDrive** (encry
 - **Size & Stability Optimizations:** English-only resources, R8 shrinking (`arm64-v8a`), fixed G-photos backup-completion crash & stuck notification island, preset built-in launcher icon styles, and stripped unused easter-egg/mock/update-check code.
 
 
+## Screenshot
+<img width="1080" height="2264" alt="IMG_20261213_111259" src="https://github.com/user-attachments/assets/a4880bc0-5d7e-4008-abdd-f17639b33d46" />
+<img width="1080" height="2256" alt="IMG_20261213_111149" src="https://github.com/user-attachments/assets/b4d3d99e-7714-4113-80c8-1ae0bd8deb1f" />
+<img width="1080" height="2244" alt="IMG_20261213_111409" src="https://github.com/user-attachments/assets/b96ac8a8-b43e-4804-a9c0-fb84657d06e2" />
+<img width="1080" height="2264" alt="IMG_20261213_111352" src="https://github.com/user-attachments/assets/c2c051b7-03ab-4fbf-a2dc-60081a2399ff" />
+<img width="1080" height="2268" alt="IMG_20261213_111521" src="https://github.com/user-attachments/assets/0333dbc2-e77a-4681-9dc8-8544dad33411" />
+<img width="1080" height="2264" alt="IMG_20261213_111352" src="https://github.com/user-attachments/assets/e1026f40-e9ba-4ff1-a678-18f5ccec9844" />
+<img width="1080" height="2244" alt="IMG_20261213_111409" src="https://github.com/user-attachments/assets/73e38935-7390-47a0-a92e-6bbf4100e7b7" />
+<img width="1080" height="2240" alt="IMG_20261213_111315" src="https://github.com/user-attachments/assets/bc985661-55be-4d15-8a11-c056eae46e97" />
+<img width="1080" height="2268" alt="IMG_20261213_111721" src="https://github.com/user-attachments/assets/1563f208-c473-4b8c-ba38-08c06b8ce043" />
+<img width="1080" height="2246" alt="IMG_20261213_111732" src="https://github.com/user-attachments/assets/e5d6cf6d-f44b-409d-b52c-41700da8c31a" />
+<img width="1080" height="2377" alt="Screenshot_2026-12-13-11-08-39-44_b783bf344239542886fee7b48fa4b892" src="https://github.com/user-attachments/assets/14ecbaf3-823a-42fe-9d44-19a49934e9dd" />
+
+
+
+
+
+
+
+
+
+
+
 
 ## License & Credits
 
