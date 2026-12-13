@@ -1,10 +1,10 @@
 ﻿<div align="center">
 
-<img src="android/src/main/res/drawable/ic_thecloud_fg.xml" width="120" alt="The Cloud icon">
+<img src=".github/thecloud_icon.svg" width="112" alt="The Cloud icon">
 
 # The Cloud
 
-Dual-workspace Android cloud backup & media suite combining **TeleDrive** (encrypted private Telegram channel storage) and **G-photos** (Lumen Google Photos uploader) with Liquid Glass UI, smooth spring physics, and Live Alert progress.
+Explore your full Google Photos library and back up privately to Telegram in one fast, Liquid Glass Android app.
 
 [![Android](https://img.shields.io/badge/Android-10%20to%2017-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#about)
 [![Version](https://img.shields.io/badge/Release-thecloud%20v2.6.0-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
@@ -24,7 +24,7 @@ Dual-workspace Android cloud backup & media suite combining **TeleDrive** (encry
 
 ## About
 
-**The Cloud** (`com.thecloud`) supports **Android 10 to 17** and unifies **TeleDrive** (Telegram private-channel storage) and **G-photos** (Lumen Google Photos backup) inside one lightweight, smooth Android application. Both workspaces operate independently in parallel so active uploads in TeleDrive and G-photos run concurrently without interfering with one another.
+**The Cloud** (`com.thecloud`) supports **Android 10 to 17** and unifies **TeleDrive** (encrypted private Telegram channel storage) and **G-photos** inside one lightweight, smooth app. You can **explore your full Google Photos library right inside The Cloud**—browse timelines, search photos, open albums, favorites, archive & trash, stream videos, and back up to Telegram or Google Photos in parallel.
 
 ## What's New in thecloud v2.6.0
 
@@ -120,9 +120,13 @@ Dual-workspace Android cloud backup & media suite combining **TeleDrive** (encry
     </td>
   </tr>
   <tr>
-    <td align="center" colspan="4">
-      <img src=".github/screenshots/13_live_alert_notification.jpg" width="24%" alt="Live Alert Notification" /><br/>
+    <td align="center" colspan="2">
+      <img src=".github/screenshots/13_live_alert_notification.jpg" width="48%" alt="Live Alert Notification" /><br/>
       <sub><b>13. System Live Alert Notification</b></sub>
+    </td>
+    <td align="center" colspan="2">
+      <img src=".github/screenshots/14_gphotos_gallery.jpg" width="48%" alt="G-photos Gallery Explorer" /><br/>
+      <sub><b>14. G-photos Gallery</b></sub>
     </td>
   </tr>
 </table>
