@@ -4,7 +4,7 @@
 
 # The Cloud
 
-Explore your full Google Photos library and back up privately to in one fast, Liquid Glass Android app.
+Explore your full Google Photos & Teledrive library and back up privately to in one fast, Liquid Glass Android app.
 
 [![Android](https://img.shields.io/badge/Android-10%20to%2017-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#about)
 [![Version](https://img.shields.io/badge/Release-thecloud%20v2.6.0-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
