@@ -16,18 +16,20 @@ class LazyIndexLocator {
 
     fun indexAt(state: LazyGridState, root: Offset): Int? {
         val local = root - origin
+        val contentY = local.y - state.layoutInfo.beforeContentPadding
         return state.layoutInfo.visibleItemsInfo.fastFirstOrNull { item ->
             local.x >= item.offset.x &&
                     local.x <= item.offset.x + item.size.width &&
-                    local.y >= item.offset.y &&
-                    local.y <= item.offset.y + item.size.height
+                    contentY >= item.offset.y &&
+                    contentY <= item.offset.y + item.size.height
         }?.index
     }
 
     fun indexAt(state: LazyListState, root: Offset): Int? {
         val local = root - origin
+        val contentY = local.y - state.layoutInfo.beforeContentPadding
         return state.layoutInfo.visibleItemsInfo.fastFirstOrNull { item ->
-            local.y >= item.offset && local.y <= item.offset + item.size
+            contentY >= item.offset && contentY <= item.offset + item.size
         }?.index
     }
 }

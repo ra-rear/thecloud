@@ -40,13 +40,26 @@ fun rememberDragSelect(
     scrollPerFrame: Dp = SCROLL_PER_FRAME
 ): Modifier = dragSelect(
     scrollable = gridState,
+    topInsetPx = { gridState.layoutInfo.beforeContentPadding },
+    bottomInsetPx = { gridState.layoutInfo.afterContentPadding },
     indexAt = { offset ->
-        gridState.layoutInfo.visibleItemsInfo.fastFirstOrNull { item ->
+        val info = gridState.layoutInfo
+        // Compose LazyGridItemInfo.offset is relative to content start (shifted by beforeContentPadding)
+        val contentY = offset.y - info.beforeContentPadding
+        val visible = info.visibleItemsInfo
+        visible.fastFirstOrNull { item ->
             offset.x >= item.offset.x &&
-                    offset.x <= item.offset.x + item.size.width &&
-                    offset.y >= item.offset.y &&
-                    offset.y <= item.offset.y + item.size.height
-        }?.index
+                offset.x <= item.offset.x + item.size.width &&
+                contentY >= item.offset.y &&
+                contentY <= item.offset.y + item.size.height
+        }?.index ?: visible
+            .filter { item ->
+                contentY >= item.offset.y - 8f && contentY <= item.offset.y + item.size.height + 8f
+            }
+            .minByOrNull { item ->
+                val centerX = item.offset.x + item.size.width / 2f
+                kotlin.math.abs(offset.x - centerX)
+            }?.index
     },
     onStart = onStart,
     onRange = onRange,
@@ -65,9 +78,13 @@ fun rememberDragSelect(
     scrollPerFrame: Dp = SCROLL_PER_FRAME
 ): Modifier = dragSelect(
     scrollable = listState,
+    topInsetPx = { listState.layoutInfo.beforeContentPadding },
+    bottomInsetPx = { listState.layoutInfo.afterContentPadding },
     indexAt = { offset ->
-        listState.layoutInfo.visibleItemsInfo.fastFirstOrNull { item ->
-            offset.y >= item.offset && offset.y <= item.offset + item.size
+        val info = listState.layoutInfo
+        val contentY = offset.y - info.beforeContentPadding
+        info.visibleItemsInfo.fastFirstOrNull { item ->
+            contentY >= item.offset && contentY <= item.offset + item.size
         }?.index
     },
     onStart = onStart,
@@ -80,6 +97,8 @@ fun rememberDragSelect(
 @Composable
 private fun dragSelect(
     scrollable: ScrollableState,
+    topInsetPx: () -> Int,
+    bottomInsetPx: () -> Int,
     indexAt: (Offset) -> Int?,
     onStart: () -> Unit,
     onRange: (IntRange) -> Unit,
@@ -93,6 +112,8 @@ private fun dragSelect(
     var autoScroll by remember { mutableFloatStateOf(0f) }
     val scrolling = autoScroll != 0f
 
+    val currentTopInset by rememberUpdatedState(topInsetPx)
+    val currentBottomInset by rememberUpdatedState(bottomInsetPx)
     val currentIndexAt by rememberUpdatedState(indexAt)
     val currentOnStart by rememberUpdatedState(onStart)
     val currentOnRange by rememberUpdatedState(onRange)
@@ -112,6 +133,9 @@ private fun dragSelect(
 
             var anchor = currentIndexAt(down.position)
             currentOnStart()
+            if (anchor != null) {
+                currentOnRange(anchor..anchor)
+            }
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change = event.changes.fastFirstOrNull { it.id == down.id } ?: break
@@ -122,7 +146,14 @@ private fun dragSelect(
                     val start = anchor ?: current.also { anchor = it }
                     currentOnRange(minOf(start, current)..maxOf(start, current))
                 }
-                autoScroll = edgeScroll(change.position.y, size.height, edgePx, maxScrollPx)
+                autoScroll = edgeScroll(
+                    y = change.position.y,
+                    topInset = currentTopInset(),
+                    bottomInset = currentBottomInset(),
+                    viewportHeight = size.height,
+                    edgePx = edgePx,
+                    maxScrollPx = maxScrollPx
+                )
             }
             autoScroll = 0f
             currentOnEnd()
@@ -136,7 +167,7 @@ private fun dragSelect(
  */
 private suspend fun AwaitPointerEventScope.awaitLongPress(down: PointerInputChange): Boolean =
     try {
-        withTimeout(viewConfiguration.longPressTimeoutMillis) {
+        withTimeout(viewConfiguration.longPressTimeoutMillis + 16L) {
             var held = true
             while (held) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -150,14 +181,22 @@ private suspend fun AwaitPointerEventScope.awaitLongPress(down: PointerInputChan
         true
     }
 
-private fun edgeScroll(y: Float, viewportHeight: Int, edgePx: Float, maxScrollPx: Float): Float =
-    when {
-        y < edgePx -> -((edgePx - y) / edgePx).coerceIn(0f, 1f) * maxScrollPx
-        y > viewportHeight - edgePx ->
-            ((y - (viewportHeight - edgePx)) / edgePx).coerceIn(0f, 1f) * maxScrollPx
-
+private fun edgeScroll(
+    y: Float,
+    topInset: Int,
+    bottomInset: Int,
+    viewportHeight: Int,
+    edgePx: Float,
+    maxScrollPx: Float
+): Float {
+    val topTrigger = topInset + edgePx * 0.65f
+    val bottomTrigger = (viewportHeight - bottomInset) - edgePx * 0.65f
+    return when {
+        y < topTrigger -> -((topTrigger - y) / edgePx).coerceIn(0f, 1f) * maxScrollPx
+        y > bottomTrigger -> ((y - bottomTrigger) / edgePx).coerceIn(0f, 1f) * maxScrollPx
         else -> 0f
     }
+}
 
 private val EDGE_SIZE = 88.dp
 private val SCROLL_PER_FRAME = 10.dp

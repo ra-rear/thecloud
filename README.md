@@ -7,7 +7,7 @@
 Explore your full Google Photos & Teledrive library and back up privately to in one fast, Liquid Glass Android app.
 
 [![Android](https://img.shields.io/badge/Android-10%20to%2017-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#about)
-[![Version](https://img.shields.io/badge/Release-thecloud%20v2.7.0-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
+[![Version](https://img.shields.io/badge/Release-thecloud%20v2.8.0-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Compose%20Multiplatform-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://www.jetbrains.com/compose-multiplatform/)
 [![License](https://img.shields.io/badge/license-Apache%202.0-6750A4?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
@@ -18,13 +18,20 @@ Explore your full Google Photos & Teledrive library and back up privately to in 
 
 ## Contents
 
-- [About](#about) · [What's New in thecloud v2.7.0](#whats-new-in-thecloud-v270) · [Screenshots](#screenshots) · [Credits & Acknowledgments](#credits--acknowledgments) · [License](#license)
+- [About](#about) · [What's New in thecloud v2.8.0](#whats-new-in-thecloud-v280) · [Screenshots](#screenshots) · [Credits & Acknowledgments](#credits--acknowledgments) · [License](#license)
 
 ---
 
 ## About
 
 **The Cloud** (`com.thecloud`) supports **Android 10 to 17** and unifies **TeleDrive** (encrypted private Telegram channel storage) and **G-photos** inside one lightweight, smooth app. You can **explore your full Google Photos library right inside The Cloud**—browse timelines, search photos, open albums, favorites, archive & trash, stream videos, and back up to Telegram or Google Photos in parallel.
+
+## What's New in thecloud v2.8.0
+
+- **Live Memories & Highlights from Google Photos:** Memories and Highlights at the top of G-photos Gallery now sync directly with your Google Photos account, automatically adding new memories and removing expired ones.
+- **New People & Pets Tab in G-photos:** Browse photos grouped by faces and pets inside G-photos Gallery, open any person's full collection, and add names, rename labels, remove names, or hide faces from memories.
+- **Clean Memories Menu:** Opening any Memory or Highlight now keeps a clean menu with only **Save to device**, **Share**, and **Go to photo**.
+- **Fixed Drag-to-Select Top Rows:** Pressing and dragging to select multiple photos now selects the very first rows properly in both TeleDrive Gallery and G-photos Gallery without skipping rows.
 
 ## What's New in thecloud v2.7.0
 
