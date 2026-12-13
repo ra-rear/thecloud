@@ -30,6 +30,16 @@
 -renamesourcefileattribute SourceFile
 -assumenosideeffects class kotlin.jvm.internal.Intrinsics {
     static void checkNotNullParameter(...);
+    static void checkNotNullExpressionValue(...);
+    static void checkExpressionValueIsNotNull(...);
+}
+-assumenosideeffects class androidx.compose.runtime.ComposerKt {
+    void sourceInformation(...);
+    void sourceInformationMarkerStart(...);
+    void sourceInformationMarkerEnd(...);
+    boolean isTraceInProgress();
+    void traceEventStart(...);
+    void traceEventEnd();
 }
 -assumenosideeffects class com.reiux.lumen.util.LumenLogger {
     void v(...);

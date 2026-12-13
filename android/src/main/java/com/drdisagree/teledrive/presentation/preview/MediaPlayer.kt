@@ -106,6 +106,7 @@ import java.io.IOException
 import java.io.InputStream
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -786,33 +787,82 @@ private class GooglePhotosOkHttpDataSource(
 @OptIn(UnstableApi::class)
 @Composable
 fun GPhotosExoVideoPlayer(
-    streamUrl: String,
+    streamUrls: List<String>,
     okHttpClient: OkHttpClient?,
     thumbnailUrl: String,
     imageLoader: coil3.ImageLoader,
     isActivePage: Boolean,
-    onTap: () -> Unit,
+    chromeVisible: Boolean,
+    onChromeVisibleChange: (Boolean) -> Unit,
+    availableQualities: List<String>,
+    selectedQuality: String,
+    onSelectQuality: (String) -> Unit,
     onRetryStream: () -> Unit = {},
+    onResolveFallbackUrls: (suspend () -> List<String>)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var errorMessage by remember(streamUrl) { mutableStateOf<String?>(null) }
-    var isPlaying by remember(streamUrl) { mutableStateOf(false) }
-    var isBuffering by remember(streamUrl) { mutableStateOf(true) }
+    val activity = LocalActivity.current
+    val glass = LocalLiquidGlass.current
+    var errorMessage by remember(streamUrls.firstOrNull()) { mutableStateOf<String?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var isBuffering by remember { mutableStateOf(true) }
+    var sized by remember { mutableStateOf(false) }
+    var candidateIndex by remember(streamUrls) { mutableIntStateOf(0) }
+    var deepCandidates by remember(streamUrls) { mutableStateOf<List<String>>(emptyList()) }
+    var deepAttempted by remember(streamUrls) { mutableStateOf(false) }
     var localRetryNonce by remember { mutableIntStateOf(0) }
 
-    val player = remember(streamUrl, okHttpClient, localRetryNonce) {
+    var resizeMode by remember { mutableStateOf(PlayerResizeMode.FIT) }
+    var locked by remember { mutableStateOf(false) }
+    var lockHintVisible by remember { mutableStateOf(false) }
+    var interactionTick by remember { mutableIntStateOf(0) }
+    var savedPositionMs by remember { mutableStateOf(0L) }
+    val session = remember { PlayerSession() }
+    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+
+    val effectiveList = remember(streamUrls, deepCandidates) {
+        (streamUrls + deepCandidates).filter { it.isNotBlank() }.distinct()
+    }
+    val activeUrl = effectiveList.getOrNull(candidateIndex).orEmpty()
+
+    val pipController = koinInject<PipController>()
+    val inPipMode by pipController.inPipMode.collectAsStateWithLifecycle()
+    val pipAvailable by pipController.available.collectAsStateWithLifecycle()
+
+    val player = remember(okHttpClient, localRetryNonce) {
         val renderers = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        // Tune LoadControl for fast first-frame start matching Google Photos web & app
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 8_000,
+                /* maxBufferMs = */ 35_000,
+                /* bufferForPlaybackMs = */ 550,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_500
+            )
+            .build()
         val builder = ExoPlayer.Builder(context, renderers)
-        if (okHttpClient != null && streamUrl.startsWith("https://", ignoreCase = true)) {
+            .setLoadControl(loadControl)
+        if (okHttpClient != null) {
             val dsFactory = DataSource.Factory { GooglePhotosOkHttpDataSource(okHttpClient) }
             builder.setMediaSourceFactory(ProgressiveMediaSource.Factory(dsFactory))
         }
-        builder.build().apply {
-            setMediaItem(MediaItem.fromUri(streamUrl))
-            prepare()
+        builder.build()
+    }
+
+    LaunchedEffect(player, activeUrl) {
+        if (activeUrl.isBlank()) return@LaunchedEffect
+        val resumeAt = savedPositionMs.coerceAtLeast(player.currentPosition.coerceAtLeast(0L))
+        if (resumeAt > 0L) savedPositionMs = resumeAt
+        errorMessage = null
+        isBuffering = true
+        player.setMediaItem(MediaItem.fromUri(activeUrl))
+        if (resumeAt > 0L) {
+            player.seekTo(resumeAt)
         }
+        player.setPlaybackSpeed(session.speed)
+        player.prepare()
     }
 
     DisposableEffect(player) {
@@ -825,7 +875,46 @@ fun GPhotosExoVideoPlayer(
                 isPlaying = playing
             }
 
+            override fun onRenderedFirstFrame() {
+                sized = true
+                isBuffering = false
+                if (savedPositionMs > 0L && kotlin.math.abs(player.currentPosition - savedPositionMs) > 1_200L) {
+                    player.seekTo(savedPositionMs)
+                }
+                savedPositionMs = 0L
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    sized = true
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
+                if (player.currentPosition > 0L) {
+                    savedPositionMs = player.currentPosition
+                }
+                val nextIdx = candidateIndex + 1
+                if (nextIdx < effectiveList.size) {
+                    candidateIndex = nextIdx
+                    return
+                }
+                if (!deepAttempted && onResolveFallbackUrls != null) {
+                    deepAttempted = true
+                    coroutineScope.launch {
+                        val extra = runCatching { onResolveFallbackUrls() }.getOrDefault(emptyList())
+                            .filter { it !in effectiveList }
+                        if (extra.isNotEmpty()) {
+                            deepCandidates = extra
+                            candidateIndex = effectiveList.size
+                        } else {
+                            SafeLog.w(TAG, "G-photos ExoPlayer failed: ${error.errorCodeName}", error)
+                            errorMessage = "Can't play this video (${error.errorCodeName})"
+                            isBuffering = false
+                        }
+                    }
+                    return
+                }
                 SafeLog.w(TAG, "G-photos ExoPlayer failed: ${error.errorCodeName}", error)
                 errorMessage = "Can't play this video (${error.errorCodeName})"
                 isBuffering = false
@@ -845,8 +934,33 @@ fun GPhotosExoVideoPlayer(
         }
     }
 
+    LaunchedEffect(chromeVisible, isPlaying, interactionTick, isActivePage, locked) {
+        if (!chromeVisible || !isPlaying || !isActivePage || locked) return@LaunchedEffect
+        delay(CONTROLLER_TIMEOUT_MS.milliseconds)
+        onChromeVisibleChange(false)
+    }
+
+    LaunchedEffect(locked, lockHintVisible) {
+        if (!locked) {
+            lockHintVisible = false
+            return@LaunchedEffect
+        }
+        if (!lockHintVisible) return@LaunchedEffect
+        delay(CONTROLLER_TIMEOUT_MS.milliseconds)
+        lockHintVisible = false
+    }
+
+    DisposableEffect(activity, isPlaying, isActivePage) {
+        val window = activity?.window
+        val holding = isPlaying && isActivePage
+        if (holding) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            if (holding) window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        if (!isPlaying && thumbnailUrl.isNotBlank()) {
+        if ((!sized || !isPlaying) && thumbnailUrl.isNotBlank() && !sized) {
             AsyncImage(
                 model = thumbnailUrl,
                 imageLoader = imageLoader,
@@ -855,29 +969,103 @@ fun GPhotosExoVideoPlayer(
                 modifier = Modifier.fillMaxSize()
             )
         }
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                createPlayerView(ctx, textureSurface = true).apply {
-                    this.player = player
-                    useController = true
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    setBackgroundColor(Color.TRANSPARENT)
-                    setShowNextButton(false)
-                    setShowPreviousButton(false)
-                    setControllerVisibilityListener(
-                        PlayerView.ControllerVisibilityListener { _ -> }
-                    )
-                    setOnClickListener { onTap() }
+        key(glass) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    createPlayerView(ctx, glass).apply {
+                        this.player = player
+                        useController = false
+                        setBackgroundColor(Color.TRANSPARENT)
+                        setShutterBackgroundColor(Color.TRANSPARENT)
+                    }
+                },
+                update = { view ->
+                    if (view.player !== player) view.player = player
+                    view.resizeMode = when (resizeMode) {
+                        PlayerResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        PlayerResizeMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        PlayerResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                    }
                 }
+            )
+        }
+
+        if (!inPipMode) {
+            PlayerGestureArea(
+                onTap = {
+                    if (locked) {
+                        lockHintVisible = !lockHintVisible
+                    } else {
+                        onChromeVisibleChange(!chromeVisible)
+                    }
+                },
+                onAdjustStart = {
+                    if (chromeVisible) onChromeVisibleChange(false)
+                },
+                dragEnabled = !locked,
+                chromeVisible = chromeVisible,
+                modifier = Modifier.matchParentSize()
+            )
+        }
+
+        PlayerControls(
+            player = player,
+            session = session,
+            visible = chromeVisible && !locked && !inPipMode && errorMessage == null,
+            audioOnly = false,
+            resizeMode = resizeMode,
+            onCycleResizeMode = { resizeMode = resizeMode.next() },
+            onInteraction = { interactionTick++ },
+            onEnterPip = activity
+                ?.takeIf { pipAvailable }
+                ?.let { host -> { pipController.enter(host) } },
+            onLock = {
+                locked = true
+                lockHintVisible = true
+                onChromeVisibleChange(false)
             },
-            update = { view ->
-                if (view.player !== player) view.player = player
+            qualities = availableQualities,
+            selectedQuality = selectedQuality,
+            onSelectQuality = { q ->
+                savedPositionMs = player.currentPosition.coerceAtLeast(0L)
+                onSelectQuality(q)
             }
         )
-        if (isBuffering && errorMessage == null) {
+
+        if (locked) {
+            AnimatedVisibility(
+                visible = lockHintVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 32.dp)
+            ) {
+                FilledIconButton(
+                    onClick = {
+                        locked = false
+                        onChromeVisibleChange(true)
+                    },
+                    modifier = Modifier.colorOsSpringPress(0.90f, pullStrength = 1.0f),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = ComposeColor.Black.copy(alpha = LOCK_ALPHA),
+                        contentColor = ComposeColor.White
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.LockOpen,
+                        contentDescription = "Unlock controls"
+                    )
+                }
+            }
+        }
+
+        if (isBuffering && errorMessage == null && !chromeVisible) {
             androidx.compose.material3.CircularProgressIndicator(color = ComposeColor.White)
         }
+
         errorMessage?.let { msg ->
             Surface(
                 color = ComposeColor.Black.copy(alpha = 0.72f),
@@ -892,6 +1080,9 @@ fun GPhotosExoVideoPlayer(
                     Button(onClick = {
                         errorMessage = null
                         isBuffering = true
+                        candidateIndex = 0
+                        deepAttempted = false
+                        deepCandidates = emptyList()
                         localRetryNonce++
                         onRetryStream()
                     }) {

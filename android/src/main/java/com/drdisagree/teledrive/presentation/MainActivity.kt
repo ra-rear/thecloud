@@ -292,18 +292,23 @@ class MainActivity : ComponentActivity() {
                         },
                         lumenContent = {
                             CompositionLocalProvider(
-                                LocalGPhotosVideoPlayer provides { streamUrl, accountEmail, thumbUrl, imageLoader, isActive, onTap, onRetryStream, mod ->
-                                    val client = remember(accountEmail) {
-                                        accountEmail?.let { lumenEngine.photosWebClient.httpClientFor(it) }
+                                LocalGPhotosVideoPlayer provides { req, mod ->
+                                    val client = remember(req.accountEmail) {
+                                        req.accountEmail?.let { lumenEngine.photosWebClient.httpClientFor(it) }
                                     }
                                     GPhotosExoVideoPlayer(
-                                        streamUrl = streamUrl,
+                                        streamUrls = req.streamUrls,
                                         okHttpClient = client,
-                                        thumbnailUrl = thumbUrl,
-                                        imageLoader = imageLoader,
-                                        isActivePage = isActive,
-                                        onTap = onTap,
-                                        onRetryStream = onRetryStream,
+                                        thumbnailUrl = req.thumbnailUrl,
+                                        imageLoader = req.imageLoader,
+                                        isActivePage = req.isActivePage,
+                                        chromeVisible = req.chromeVisible,
+                                        onChromeVisibleChange = req.onChromeVisibleChange,
+                                        availableQualities = req.availableQualities,
+                                        selectedQuality = req.selectedQuality,
+                                        onSelectQuality = req.onSelectQuality,
+                                        onRetryStream = req.onRetryStream,
+                                        onResolveFallbackUrls = req.onResolveFallbackUrls,
                                         modifier = mod
                                     )
                                 },
