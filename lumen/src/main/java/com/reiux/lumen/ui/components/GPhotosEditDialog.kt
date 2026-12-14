@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,10 +43,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.RotateLeft
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
@@ -59,6 +62,7 @@ import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -144,6 +148,15 @@ private data class MarkupStroke(
     val points: List<Offset>,
     val color: Color,
     val widthFraction: Float
+)
+
+/** Snapshot used by undo/redo for the non-destructive edits. */
+private data class EditorSnapshot(
+    val adjust: AdjustState,
+    val filterIndex: Int,
+    val blur: Float,
+    val colourFocus: Float,
+    val strokes: List<MarkupStroke>
 )
 
 /** Every adjustment shown by Google Photos, plus the vignette overlay. */
@@ -386,8 +399,51 @@ fun GPhotosEditDialog(
     var brushWidth by remember { mutableFloatStateOf(0.02f) }
 
     var showSaveSheet by remember { mutableStateOf(false) }
+    var showQualitySheet by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var deriving by remember { mutableStateOf(false) }
+    var comparing by remember { mutableStateOf(false) }
+
+    var sizeScale by remember { mutableFloatStateOf(1f) }
+    var customSize by remember { mutableStateOf(false) }
+    var customScale by remember { mutableFloatStateOf(1f) }
+    var jpegQuality by remember { mutableIntStateOf(97) }
+
+    val undoStack = remember { mutableStateListOf<EditorSnapshot>() }
+    val redoStack = remember { mutableStateListOf<EditorSnapshot>() }
+    var continuousKey by remember { mutableStateOf<String?>(null) }
+
+    fun currentSnapshot() = EditorSnapshot(adjust, filterIndex, blurStrength, colourFocus, strokes.toList())
+
+    fun recordChange(key: String? = null) {
+        if (key != null && key == continuousKey) return
+        continuousKey = key
+        undoStack.add(currentSnapshot())
+        if (undoStack.size > 25) undoStack.removeAt(0)
+        redoStack.clear()
+    }
+
+    fun restoreSnapshot(snapshot: EditorSnapshot) {
+        adjust = snapshot.adjust
+        filterIndex = snapshot.filterIndex
+        blurStrength = snapshot.blur
+        colourFocus = snapshot.colourFocus
+        strokes.clear()
+        strokes.addAll(snapshot.strokes)
+        continuousKey = null
+    }
+
+    fun undo() {
+        val snapshot = undoStack.removeLastOrNull() ?: return
+        redoStack.add(currentSnapshot())
+        restoreSnapshot(snapshot)
+    }
+
+    fun redo() {
+        val snapshot = redoStack.removeLastOrNull() ?: return
+        undoStack.add(currentSnapshot())
+        restoreSnapshot(snapshot)
+    }
 
     LaunchedEffect(item.mediaKey) {
         loading = true
@@ -477,6 +533,8 @@ fun GPhotosEditDialog(
         val blur = blurStrength
         val focus = colourFocus
         val markup = strokes.toList()
+        val exportScale = if (customSize) customScale else sizeScale
+        val exportQuality = jpegQuality
         showSaveSheet = false
         saving = true
         scope.launch {
@@ -484,12 +542,22 @@ fun GPhotosEditDialog(
                 withContext(Dispatchers.Default) {
                     val rendered = renderFinalBitmap(base, values, gray, vignetteStrength, blur, focus, markup)
                     withContext(Dispatchers.IO) {
+                        val exportBitmap = if (exportScale < 0.999f) {
+                            Bitmap.createScaledBitmap(
+                                rendered,
+                                (rendered.width * exportScale).roundToInt().coerceAtLeast(1),
+                                (rendered.height * exportScale).roundToInt().coerceAtLeast(1),
+                                true
+                            ).also { if (it !== rendered) rendered.recycle() }
+                        } else {
+                            rendered
+                        }
                         val dir = File(context.cacheDir, "gphotos_edits").apply { mkdirs() }
                         val out = File(dir, "edited_${item.mediaKey.takeLast(10)}_${System.currentTimeMillis()}.jpg")
                         out.outputStream().use { stream ->
-                            rendered.compress(Bitmap.CompressFormat.JPEG, 97, stream)
+                            exportBitmap.compress(Bitmap.CompressFormat.JPEG, exportQuality, stream)
                         }
-                        rendered.recycle()
+                        exportBitmap.recycle()
                         out
                     }
                 }
@@ -543,13 +611,23 @@ fun GPhotosEditDialog(
                             Text("Cancel", color = Color.White)
                         }
                     }
-                    Text(
-                        text = "Edit",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                    TextButton(
+                        onClick = { showQualitySheet = true },
                         modifier = Modifier.align(Alignment.Center)
-                    )
+                    ) {
+                        Text(
+                            text = "Quality",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EditorAccent
+                        )
+                        Icon(
+                            Icons.Rounded.UnfoldMore,
+                            contentDescription = null,
+                            tint = EditorAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -596,6 +674,8 @@ fun GPhotosEditDialog(
                         loading -> CircularProgressIndicator(color = Color.White)
                         bitmap != null -> EditorPreview(
                             bitmap = bitmap,
+                            original = original,
+                            comparing = comparing,
                             colorFilter = colorFilter,
                             grayValues = grayValues,
                             vignette = adjust.vignette,
@@ -603,8 +683,9 @@ fun GPhotosEditDialog(
                             blurStrength = blurStrength,
                             colourFocus = colourFocus,
                             strokes = strokes,
-                            markupEnabled = tab == GPhotosEditorTab.MARKUP,
+                            markupEnabled = tab == GPhotosEditorTab.MARKUP && !comparing,
                             onStrokeStart = { point ->
+                                recordChange()
                                 strokes.add(MarkupStroke(listOf(point), brushColor, brushWidth))
                             },
                             onStrokePoint = { point ->
@@ -653,6 +734,7 @@ fun GPhotosEditDialog(
                             when (tab) {
                                 GPhotosEditorTab.SUGGESTIONS -> SuggestionsPanel(
                                     onApply = { preset ->
+                                        recordChange()
                                         adjust = preset.adjust
                                         filterIndex = preset.filterIndex
                                     }
@@ -682,27 +764,41 @@ fun GPhotosEditDialog(
                                     onBlur = { blurStrength = it },
                                     colourFocus = colourFocus,
                                     onColourFocus = { colourFocus = it },
+                                    onRecord = { key -> recordChange(key) },
+                                    onFinish = { continuousKey = null },
                                     onEnhance = {
+                                        recordChange()
                                         adjust = SUGGESTION_PRESETS.first().adjust
                                         filterIndex = 0
                                     }
                                 )
                                 GPhotosEditorTab.ADJUST -> AdjustPanel(
                                     adjust = adjust,
+                                    onRecord = { key -> recordChange(key) },
+                                    onFinish = { continuousKey = null },
                                     onChange = { adjust = it }
                                 )
                                 GPhotosEditorTab.FILTERS -> FiltersPanel(
                                     thumb = thumbImage,
                                     selectedIndex = filterIndex,
-                                    onSelect = { filterIndex = it }
+                                    onSelect = { index ->
+                                        recordChange()
+                                        filterIndex = index
+                                    }
                                 )
                                 GPhotosEditorTab.MARKUP -> MarkupPanel(
                                     brushColor = brushColor,
                                     onColor = { brushColor = it },
                                     brushWidth = brushWidth,
                                     onWidth = { brushWidth = it },
-                                    onUndo = { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) },
-                                    onClear = { strokes.clear() }
+                                    onUndo = {
+                                        recordChange()
+                                        if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex)
+                                    },
+                                    onClear = {
+                                        recordChange()
+                                        strokes.clear()
+                                    }
                                 )
                             }
                         }
@@ -710,32 +806,77 @@ fun GPhotosEditDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            GPhotosEditorTab.entries.forEach { entry ->
-                                val selected = tab == entry
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { tab = entry }
-                                        .padding(vertical = 6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = entry.icon,
-                                        contentDescription = entry.label,
-                                        tint = if (selected) EditorAccent else Color.White.copy(alpha = 0.55f),
-                                        modifier = Modifier.size(23.dp)
+                            IconButton(onClick = ::undo, enabled = undoStack.isNotEmpty()) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.Undo,
+                                    contentDescription = "Undo",
+                                    tint = if (undoStack.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.3f)
+                                )
+                            }
+                            IconButton(onClick = ::redo, enabled = redoStack.isNotEmpty()) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.Redo,
+                                    contentDescription = "Redo",
+                                    tint = if (redoStack.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.3f)
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            IconButton(
+                                onClick = {},
+                                modifier = Modifier.pointerInput(Unit) {
+                                    detectTapGestures(
+                                        onPress = {
+                                            comparing = true
+                                            tryAwaitRelease()
+                                            comparing = false
+                                        }
                                     )
-                                    Spacer(Modifier.height(3.dp))
-                                    Text(
-                                        text = entry.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) EditorAccent else Color.White.copy(alpha = 0.55f),
-                                        maxLines = 1
-                                    )
+                                }
+                            ) {
+                                Icon(Icons.Rounded.Compare, contentDescription = "Compare with original", tint = Color.White)
+                            }
+                        }
+
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.06f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                GPhotosEditorTab.entries.forEach { entry ->
+                                    val selected = tab == entry
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { tab = entry }
+                                            .padding(vertical = 6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = entry.icon,
+                                            contentDescription = entry.label,
+                                            tint = if (selected) EditorAccent else Color.White.copy(alpha = 0.55f),
+                                            modifier = Modifier.size(23.dp)
+                                        )
+                                        Spacer(Modifier.height(3.dp))
+                                        Text(
+                                            text = entry.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) EditorAccent else Color.White.copy(alpha = 0.55f),
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -788,6 +929,117 @@ fun GPhotosEditDialog(
                         title = "Both",
                         subtitle = "Google Photos cloud and this device",
                         onClick = { saveAs(GPhotosEditSaveTarget.BOTH) }
+                    )
+                }
+            }
+        }
+        if (showQualitySheet) {
+            val effectiveScale = if (customSize) customScale else sizeScale
+            val dimensions = working?.let {
+                "${(it.width * effectiveScale).roundToInt()} × ${(it.height * effectiveScale).roundToInt()}"
+            } ?: ""
+            val estimatedKb = working?.let {
+                val pixels = (it.width * effectiveScale).toDouble() * (it.height * effectiveScale).toDouble()
+                (pixels * (jpegQuality / 100.0) * 0.25 / 1024).toLong()
+            } ?: 0L
+            GlassModalBottomSheet(onDismissRequest = { showQualitySheet = false }) {
+                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Image size", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = dimensions,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val sizeOptions = listOf(
+                            "Small" to 0.25f,
+                            "Medium" to 0.5f,
+                            "Large" to 0.75f,
+                            "Original" to 1f
+                        )
+                        items(sizeOptions) { (label, scale) ->
+                            FilterChip(
+                                selected = !customSize && sizeScale == scale,
+                                onClick = {
+                                    customSize = false
+                                    sizeScale = scale
+                                },
+                                label = { Text(label) }
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = customSize,
+                                onClick = { customSize = true },
+                                label = { Text("Custom") }
+                            )
+                        }
+                    }
+                    if (customSize) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Slider(
+                                value = customScale,
+                                onValueChange = { customScale = it },
+                                valueRange = 0.1f..1f,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${(customScale * 100).roundToInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.width(48.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Image quality",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 24.dp)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val qualityOptions = listOf(
+                            "Lowest" to 60,
+                            "Low" to 70,
+                            "Medium" to 80,
+                            "High" to 90,
+                            "Best" to 97
+                        )
+                        items(qualityOptions) { (label, quality) ->
+                            FilterChip(
+                                selected = jpegQuality == quality,
+                                onClick = { jpegQuality = quality },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Estimated file size: " + if (estimatedKb < 1024) {
+                            "$estimatedKb KB"
+                        } else {
+                            String.format(java.util.Locale.US, "%.1f MB", estimatedKb / 1024.0)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 24.dp)
                     )
                 }
             }
@@ -922,6 +1174,8 @@ private fun ToolsPanel(
     onBlur: (Float) -> Unit,
     colourFocus: Float,
     onColourFocus: (Float) -> Unit,
+    onRecord: (String) -> Unit,
+    onFinish: () -> Unit,
     onEnhance: () -> Unit
 ) {
     Column(
@@ -933,11 +1187,25 @@ private fun ToolsPanel(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Blur", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.width(90.dp))
-            Slider(value = blurStrength, onValueChange = onBlur, valueRange = 0f..1f, colors = editorSliderColors(), modifier = Modifier.weight(1f))
+            Slider(
+                value = blurStrength,
+                onValueChange = { onRecord("blur"); onBlur(it) },
+                onValueChangeFinished = onFinish,
+                valueRange = 0f..1f,
+                colors = editorSliderColors(),
+                modifier = Modifier.weight(1f)
+            )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Colour focus", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.width(90.dp))
-            Slider(value = colourFocus, onValueChange = onColourFocus, valueRange = 0f..1f, colors = editorSliderColors(), modifier = Modifier.weight(1f))
+            Slider(
+                value = colourFocus,
+                onValueChange = { onRecord("focus"); onColourFocus(it) },
+                onValueChangeFinished = onFinish,
+                valueRange = 0f..1f,
+                colors = editorSliderColors(),
+                modifier = Modifier.weight(1f)
+            )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(
@@ -958,6 +1226,8 @@ private fun ToolsPanel(
 @Composable
 private fun AdjustPanel(
     adjust: AdjustState,
+    onRecord: (String) -> Unit,
+    onFinish: () -> Unit,
     onChange: (AdjustState) -> Unit
 ) {
     Column(
@@ -968,20 +1238,20 @@ private fun AdjustPanel(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(1.dp)
     ) {
-        AdjustSlider("HDR effect", adjust.hdr) { onChange(adjust.copy(hdr = it)) }
-        AdjustSlider("Brightness", adjust.brightness) { onChange(adjust.copy(brightness = it)) }
-        AdjustSlider("Contrast", adjust.contrast) { onChange(adjust.copy(contrast = it)) }
-        AdjustSlider("White point", adjust.whitePoint) { onChange(adjust.copy(whitePoint = it)) }
-        AdjustSlider("Highlights", adjust.highlights) { onChange(adjust.copy(highlights = it)) }
-        AdjustSlider("Shadow", adjust.shadows) { onChange(adjust.copy(shadows = it)) }
-        AdjustSlider("Black point", adjust.blackPoint) { onChange(adjust.copy(blackPoint = it)) }
-        AdjustSlider("Saturation", adjust.saturation) { onChange(adjust.copy(saturation = it)) }
-        AdjustSlider("Warmth", adjust.warmth) { onChange(adjust.copy(warmth = it)) }
-        AdjustSlider("Tint", adjust.tint) { onChange(adjust.copy(tint = it)) }
-        AdjustSlider("Skin tone", adjust.skinTone) { onChange(adjust.copy(skinTone = it)) }
-        AdjustSlider("Blue tone", adjust.blueTone) { onChange(adjust.copy(blueTone = it)) }
-        AdjustSlider("Pop", adjust.pop) { onChange(adjust.copy(pop = it)) }
-        AdjustSlider("Vignette", adjust.vignette, rangeStart = 0f, rangeEnd = 1f) { onChange(adjust.copy(vignette = it)) }
+        AdjustSlider("HDR effect", adjust.hdr, onRecord, onFinish) { onChange(adjust.copy(hdr = it)) }
+        AdjustSlider("Brightness", adjust.brightness, onRecord, onFinish) { onChange(adjust.copy(brightness = it)) }
+        AdjustSlider("Contrast", adjust.contrast, onRecord, onFinish) { onChange(adjust.copy(contrast = it)) }
+        AdjustSlider("White point", adjust.whitePoint, onRecord, onFinish) { onChange(adjust.copy(whitePoint = it)) }
+        AdjustSlider("Highlights", adjust.highlights, onRecord, onFinish) { onChange(adjust.copy(highlights = it)) }
+        AdjustSlider("Shadow", adjust.shadows, onRecord, onFinish) { onChange(adjust.copy(shadows = it)) }
+        AdjustSlider("Black point", adjust.blackPoint, onRecord, onFinish) { onChange(adjust.copy(blackPoint = it)) }
+        AdjustSlider("Saturation", adjust.saturation, onRecord, onFinish) { onChange(adjust.copy(saturation = it)) }
+        AdjustSlider("Warmth", adjust.warmth, onRecord, onFinish) { onChange(adjust.copy(warmth = it)) }
+        AdjustSlider("Tint", adjust.tint, onRecord, onFinish) { onChange(adjust.copy(tint = it)) }
+        AdjustSlider("Skin tone", adjust.skinTone, onRecord, onFinish) { onChange(adjust.copy(skinTone = it)) }
+        AdjustSlider("Blue tone", adjust.blueTone, onRecord, onFinish) { onChange(adjust.copy(blueTone = it)) }
+        AdjustSlider("Pop", adjust.pop, onRecord, onFinish) { onChange(adjust.copy(pop = it)) }
+        AdjustSlider("Vignette", adjust.vignette, onRecord, onFinish, rangeStart = 0f, rangeEnd = 1f) { onChange(adjust.copy(vignette = it)) }
     }
 }
 
@@ -989,6 +1259,8 @@ private fun AdjustPanel(
 private fun AdjustSlider(
     label: String,
     value: Float,
+    onRecord: (String) -> Unit,
+    onFinish: () -> Unit,
     rangeStart: Float = -1f,
     rangeEnd: Float = 1f,
     onValueChange: (Float) -> Unit
@@ -1002,7 +1274,8 @@ private fun AdjustSlider(
         )
         Slider(
             value = value,
-            onValueChange = onValueChange,
+            onValueChange = { onRecord("adjust:$label"); onValueChange(it) },
+            onValueChangeFinished = onFinish,
             valueRange = rangeStart..rangeEnd,
             colors = editorSliderColors(),
             modifier = Modifier.weight(1f)
@@ -1211,6 +1484,8 @@ private fun EditSaveOption(
 @Composable
 private fun EditorPreview(
     bitmap: Bitmap,
+    original: Bitmap?,
+    comparing: Boolean,
     colorFilter: ColorFilter,
     grayValues: FloatArray,
     vignette: Float,
@@ -1224,6 +1499,7 @@ private fun EditorPreview(
     modifier: Modifier = Modifier
 ) {
     val imageBitmap: ImageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
+    val originalImage: ImageBitmap? = remember(original) { original?.asImageBitmap() }
     val currentStart by rememberUpdatedState(onStrokeStart)
     val currentPoint by rememberUpdatedState(onStrokePoint)
 
@@ -1243,6 +1519,17 @@ private fun EditorPreview(
             )
         }
     ) {
+        if (comparing && originalImage != null) {
+            val compareRect = fitRect(size, original ?: bitmap)
+            drawImage(
+                image = originalImage,
+                srcOffset = IntOffset.Zero,
+                srcSize = IntSize(originalImage.width, originalImage.height),
+                dstOffset = IntOffset(compareRect.left.roundToInt(), compareRect.top.roundToInt()),
+                dstSize = IntSize(compareRect.width.roundToInt(), compareRect.height.roundToInt())
+            )
+            return@Canvas
+        }
         val rect = fitRect(size, bitmap)
         val srcRect = android.graphics.Rect(0, 0, bitmap.width, bitmap.height)
         val dstRect = RectF(rect.left, rect.top, rect.right, rect.bottom)
