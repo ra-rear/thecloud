@@ -25,6 +25,8 @@ import okio.Path.Companion.toOkioPath
 import com.reiux.lumen.LumenEngine
 import com.reiux.lumen.data.model.GoogleAccount
 import com.reiux.lumen.data.network.GPhotosVideoQuality
+import com.reiux.lumen.data.network.GoogleAuthClient
+import com.reiux.lumen.data.network.GooglePhotosClient
 import com.reiux.lumen.data.network.GooglePhotosItemDetails
 import com.reiux.lumen.data.network.GooglePhotosQuota
 import com.reiux.lumen.data.network.GooglePhotosWebAlbum
@@ -34,6 +36,7 @@ import com.reiux.lumen.data.network.WebLibrarySource
 import com.reiux.lumen.data.network.WebSessionAuthRequiredException
 import com.reiux.lumen.util.LumenLogger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -95,6 +98,9 @@ data class GPhotosGalleryUiState(
     val itemDetails: GooglePhotosItemDetails? = null,
     val loadingDetails: Boolean = false,
     val busyActionMessage: String? = null,
+    val albumPickerLoading: Boolean = false,
+    val albumPickerError: String? = null,
+    val albumActionError: String? = null,
     val preferredVideoQuality: GPhotosVideoQuality = GPhotosVideoQuality.AUTO
 ) {
     val visibleItems: List<GooglePhotosWebItem>
@@ -117,6 +123,8 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     private val engine = LumenEngine.get(application)
     private val accountRepo = engine.accountRepository
     val webClient: GooglePhotosWebClient = engine.photosWebClient
+    private val photosClient = GooglePhotosClient()
+    private val authClient = GoogleAuthClient()
     private val galleryPrefs: SharedPreferences =
         application.getSharedPreferences("lumen_gphotos_gallery_prefs", Context.MODE_PRIVATE)
 
@@ -136,13 +144,13 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     val authenticatedImageLoader: ImageLoader = ImageLoader.Builder(application)
         .memoryCache {
             MemoryCache.Builder()
-                .maxSizePercent(application, 0.14)
+                .maxSizePercent(application, 0.10)
                 .build()
         }
         .diskCache {
             DiskCache.Builder()
                 .directory(File(application.cacheDir, "lumen_gphotos_image_cache").toOkioPath())
-                .maxSizeBytes(64L * 1024L * 1024L)
+                .maxSizeBytes(32L * 1024L * 1024L)
                 .build()
         }
         .crossfade(true)
@@ -374,6 +382,144 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
 
     fun setGridColumns(cols: Int) {
         _uiState.update { it.copy(gridColumns = cols.coerceIn(2, 5)) }
+    }
+
+    fun loadAlbumDestinations() {
+        val account = selectedAccount.value ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(albumPickerLoading = true, albumPickerError = null) }
+            try {
+                val albums = mutableListOf<GooglePhotosWebAlbum>()
+                var pageId: String? = null
+                val seenPages = mutableSetOf<String>()
+                while (true) {
+                    val page = webClient.getAlbums(account, pageId)
+                    albums += page.albums
+                    val nextPageId = page.nextPageId ?: break
+                    if (!seenPages.add(nextPageId)) break
+                    pageId = nextPageId
+                }
+                if (selectedAccount.value?.email.equals(account.email, ignoreCase = true)) {
+                    _uiState.update {
+                        it.copy(
+                            albums = albums.distinctBy { album -> album.mediaKey },
+                            albumPickerLoading = false,
+                            albumPickerError = null
+                        )
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LumenLogger.w("GPhotosGallery") { "Album destination load failed: ${error.message}" }
+                _uiState.update {
+                    it.copy(
+                        albumPickerLoading = false,
+                        albumPickerError = error.message ?: "Unable to load Google Photos albums."
+                    )
+                }
+            }
+        }
+    }
+
+    fun addSelectionToAlbum(album: GooglePhotosWebAlbum) {
+        val account = selectedAccount.value ?: return
+        val selectedItems = _uiState.value.rawItems.filter { it.mediaKey in _uiState.value.selection }
+        if (selectedItems.isEmpty()) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    busyActionMessage = "Adding photos to ${album.title}…",
+                    albumActionError = null
+                )
+            }
+            try {
+                val token = authClient.getBearerToken(account)
+                selectedItems.map { it.mediaKey }.distinct().chunked(50).forEach { batch ->
+                    photosClient.addMediaToAlbum(token, album.mediaKey, batch)
+                }
+                _uiState.update {
+                    it.copy(
+                        selection = emptySet(),
+                        busyActionMessage = null,
+                        albums = it.albums.map { current ->
+                            if (current.mediaKey == album.mediaKey) {
+                                current.copy(itemCount = current.itemCount + selectedItems.size)
+                            } else current
+                        }
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LumenLogger.w("GPhotosGallery") { "Adding photos to album failed: ${error.message}" }
+                _uiState.update {
+                    it.copy(
+                        busyActionMessage = null,
+                        albumActionError = error.message ?: "Unable to add photos to this album."
+                    )
+                }
+            }
+        }
+    }
+
+    fun createAlbumWithSelection(title: String) {
+        val cleanTitle = title.trim()
+        val account = selectedAccount.value ?: return
+        val selectedItems = _uiState.value.rawItems.filter { it.mediaKey in _uiState.value.selection }
+        if (cleanTitle.isBlank() || selectedItems.isEmpty()) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    busyActionMessage = "Creating album…",
+                    albumActionError = null
+                )
+            }
+            try {
+                val token = authClient.getBearerToken(account)
+                val selectedMediaKeys = selectedItems.map { it.mediaKey }.distinct()
+                val albumKey = photosClient.createAlbum(
+                    bearerToken = token,
+                    albumName = cleanTitle,
+                    initialMediaKey = selectedMediaKeys.first()
+                )
+                selectedMediaKeys.drop(1).chunked(50).forEach { batch ->
+                    photosClient.addMediaToAlbum(token, albumKey, batch)
+                }
+                val createdAlbum = GooglePhotosWebAlbum(
+                    mediaKey = albumKey,
+                    title = cleanTitle,
+                    thumbUrl = selectedItems.first().thumbUrl,
+                    itemCount = selectedMediaKeys.size,
+                    isShared = false
+                )
+                _uiState.update {
+                    it.copy(
+                        albums = listOf(createdAlbum) + it.albums.filterNot { current ->
+                            current.mediaKey == albumKey
+                        },
+                        selection = emptySet(),
+                        busyActionMessage = null
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LumenLogger.w("GPhotosGallery") { "Creating album failed: ${error.message}" }
+                _uiState.update {
+                    it.copy(
+                        busyActionMessage = null,
+                        albumActionError = error.message ?: "Unable to create the album."
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissAlbumActionError() {
+        _uiState.update { it.copy(albumActionError = null) }
     }
 
     fun onWebCookiesCaptured(email: String, cookiesByUrl: Map<String, String>) {

@@ -785,6 +785,8 @@
     <string name="settings_custom_app_name_hint">Shown in app headers and switcher</string>
     <string name="settings_custom_app_name_reset">Reset to default</string>
     <string name="settings_customize_look">Look &amp; theme</string>
+    <string name="settings_app_ui_scale">App interface size</string>
+    <string name="settings_app_ui_scale_summary">Adjust the size of text and controls in The Cloud only.</string>
     <string name="settings_customize_effects">Effects &amp; glass</string>
     <string name="settings_customize_nav">Navigation bar</string>
     <string name="settings_customize_nav_summary">Style, size, transparency, blur, lens, glow, labels, stretch</string>

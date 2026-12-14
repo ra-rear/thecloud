@@ -64,6 +64,8 @@ import com.drdisagree.teledrive.resources.settings_custom_app_name
 import com.drdisagree.teledrive.resources.settings_custom_app_name_default
 import com.drdisagree.teledrive.resources.settings_customize_effects
 import com.drdisagree.teledrive.resources.settings_customize_look
+import com.drdisagree.teledrive.resources.settings_app_ui_scale
+import com.drdisagree.teledrive.resources.settings_app_ui_scale_summary
 import com.drdisagree.teledrive.resources.settings_glass_blur
 import com.drdisagree.teledrive.resources.settings_glass_intensity
 import com.drdisagree.teledrive.resources.settings_group_content
@@ -163,6 +165,17 @@ fun RedesignedAppearanceSection(
                     stringResource(Res.string.settings_custom_app_name_default)
                 },
                 onClick = { showCustomNameDialog = true }
+            )
+        }
+        add {
+            SettingsSliderRow(
+                title = stringResource(Res.string.settings_app_ui_scale),
+                subtitle = stringResource(Res.string.settings_app_ui_scale_summary),
+                value = prefs.appUiScalePercent,
+                range = 80..120,
+                discrete = true,
+                valueLabel = { "$it%" },
+                onChange = { value -> viewModel.update { it.copy(appUiScalePercent = value) } }
             )
         }
         if (iconOptions != null) {

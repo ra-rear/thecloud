@@ -105,6 +105,7 @@ import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -224,6 +225,14 @@ fun TeleDriveApp(
 
     val targetLocaleList = remember { LocaleList(Locale("en")) }
     val configuration = platformConfiguration()
+    val systemDensity = LocalDensity.current
+    val appDensity = remember(systemDensity, state.appUiScalePercent) {
+        val scale = state.appUiScalePercent.coerceIn(80, 120) / 100f
+        Density(
+            density = systemDensity.density * scale,
+            fontScale = systemDensity.fontScale * scale
+        )
+    }
     remember(configuration) {
         java.util.Locale.setDefault(java.util.Locale.ENGLISH)
         true
@@ -293,6 +302,7 @@ fun TeleDriveApp(
     ) {
         CompositionLocalProvider(
             (LocalLocaleList as ProvidableCompositionLocal<LocaleList>) provides targetLocaleList,
+            LocalDensity provides appDensity,
             LocalCompactLayout provides false,
             LocalLiquidGlass provides liquidGlass,
             LocalColorOsMode provides state.colorOsMode,

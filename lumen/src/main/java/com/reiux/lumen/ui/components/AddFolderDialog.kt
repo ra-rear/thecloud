@@ -74,8 +74,6 @@ fun AddFolderDialog(
     accounts: List<GoogleAccount> = emptyList(),
     activeAccount: GoogleAccount? = null,
     remoteAlbums: List<com.reiux.lumen.data.network.GoogleAlbum>,
-    onAddAlbum: (keyOrUrl: String, nickname: String, targetEmail: String?) -> com.reiux.lumen.data.network.GoogleAlbum = { k, n, e -> com.reiux.lumen.data.network.GoogleAlbum(k, n, e) },
-    onOpenAlbumManager: () -> Unit = {},
     onDismiss: () -> Unit,
     onAddFolder: (BackupFolder) -> Unit
 ) {
@@ -286,12 +284,7 @@ fun AddFolderDialog(
                             savedAlbums = accountAlbums,
                             accounts = accounts,
                             activeAccount = selectedAccount,
-                            folderDisplayName = displayName.ifBlank { "Folder" },
-                            onAddAlbum = onAddAlbum,
-                            onOpenAlbumManager = {
-                                onDismiss()
-                                onOpenAlbumManager()
-                            }
+                            folderDisplayName = displayName.ifBlank { "Folder" }
                         )
 
                         Spacer(modifier = Modifier.height(14.dp))
@@ -433,12 +426,7 @@ fun AddFolderDialog(
                         savedAlbums = accountAlbums,
                         accounts = accounts,
                         activeAccount = selectedAccount,
-                        folderDisplayName = displayName.ifBlank { "Folder" },
-                        onAddAlbum = onAddAlbum,
-                        onOpenAlbumManager = {
-                            onDismiss()
-                            onOpenAlbumManager()
-                        }
+                        folderDisplayName = displayName.ifBlank { "Folder" }
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))

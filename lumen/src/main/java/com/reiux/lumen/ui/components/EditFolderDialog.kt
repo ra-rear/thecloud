@@ -53,8 +53,6 @@ fun EditFolderDialog(
     accounts: List<GoogleAccount> = emptyList(),
     activeAccount: GoogleAccount? = null,
     remoteAlbums: List<com.reiux.lumen.data.network.GoogleAlbum>,
-    onAddAlbum: (keyOrUrl: String, nickname: String, targetEmail: String?) -> com.reiux.lumen.data.network.GoogleAlbum = { k, n, e -> com.reiux.lumen.data.network.GoogleAlbum(k, n, e) },
-    onOpenAlbumManager: () -> Unit = {},
     onSyncToAlbum: ((BackupFolder) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSaveFolder: (BackupFolder) -> Unit
@@ -150,12 +148,7 @@ fun EditFolderDialog(
                     savedAlbums = accountAlbums,
                     accounts = accounts,
                     activeAccount = selectedAccount,
-                    folderDisplayName = displayName.ifBlank { folder.displayName },
-                    onAddAlbum = onAddAlbum,
-                    onOpenAlbumManager = {
-                        onDismiss()
-                        onOpenAlbumManager()
-                    }
+                    folderDisplayName = displayName.ifBlank { folder.displayName }
                 )
 
                 if (onSyncToAlbum != null && folder.enabled && albumChoice !is AlbumChoice.None) {
