@@ -663,13 +663,20 @@ private fun WorkspaceTopSwitcherBar(
     liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit) -> Unit)?
 ) {
     val haptic = LocalHapticFeedback.current
-    val pulseTransition = rememberInfiniteTransition(label = "wsUploadPulse")
-    val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
-        label = "pulseAlpha"
-    )
+    // The upload dot only exists while a workspace is uploading; when nothing is running the
+    // transition is skipped so the top bar stops asking for a frame on every vsync.
+    val hasActiveUpload = teledriveActiveUpload || lumenActiveUpload
+    val pulseAlpha = if (hasActiveUpload) {
+        val transition = rememberInfiniteTransition(label = "wsUploadPulse")
+        transition.animateFloat(
+            initialValue = 0.4f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
+            label = "pulseAlpha"
+        )
+    } else {
+        null
+    }
     val animHeight by animateDpAsState(
         targetValue = heightDp.coerceIn(30, 56).dp,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
@@ -807,7 +814,9 @@ private fun WorkspaceTopSwitcherBar(
                                                     .size(6.dp)
                                                     .clip(CircleShape)
                                                     .background(
-                                                        MaterialTheme.colorScheme.primary.copy(alpha = pulseAlpha)
+                                                        MaterialTheme.colorScheme.primary.copy(
+                                                            alpha = pulseAlpha?.value ?: 0.4f
+                                                        )
                                                     )
                                             )
                                         }
@@ -845,13 +854,18 @@ private fun TopCornerSyncButton(
     onClick: () -> Unit
 ) {
     val size = barSize.coerceIn(36.dp, 44.dp)
-    val spinTransition = rememberInfiniteTransition(label = "syncSpin")
-    val angle by spinTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing)),
-        label = "syncAngle"
-    )
+    // Only spin while a sync is actually running; an idle button should not hold a frame loop.
+    val spinAngle = if (isSyncing) {
+        val spinTransition = rememberInfiniteTransition(label = "syncSpin")
+        spinTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing)),
+            label = "syncAngle"
+        )
+    } else {
+        null
+    }
     val highlighted = isEnabled || isSyncing
     val liquidGlass = LocalColorOsMode.current
     val activeFill = MaterialTheme.colorScheme.primaryContainer.copy(
@@ -899,7 +913,7 @@ private fun TopCornerSyncButton(
                 tint = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .size(20.dp)
-                    .then(if (isSyncing) Modifier.rotate(angle) else Modifier)
+                    .then(if (isSyncing) Modifier.rotate(spinAngle?.value ?: 0f) else Modifier)
             )
         }
     }
