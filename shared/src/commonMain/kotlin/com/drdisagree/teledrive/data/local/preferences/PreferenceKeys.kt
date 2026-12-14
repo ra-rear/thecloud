@@ -47,6 +47,7 @@ object PreferenceKeys {
     val COLOR_OS_MODE = booleanPreferencesKey("color_os_mode")
     val STRETCH_EFFECT = booleanPreferencesKey("stretch_effect")
     val OVERSCROLL_STRETCH = booleanPreferencesKey("overscroll_stretch")
+    val APP_UI_SCALE_PERCENT = intPreferencesKey("app_ui_scale_percent")
     val CUSTOM_APP_NAME = stringPreferencesKey("custom_app_name")
     val WORKSPACE_BAR_WIDTH_PERCENT = intPreferencesKey("workspace_bar_width_percent")
     val WORKSPACE_BAR_HEIGHT_DP = intPreferencesKey("workspace_bar_height_dp")

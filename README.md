@@ -28,9 +28,12 @@ Explore your full Google Photos & Teledrive library and back up privately to in 
 
 ## What's New in thecloud v2.8.0
 
-- **Live Memories & Highlights from Google Photos:** Memories and Highlights at the top of G-photos Gallery now sync directly with your Google Photos account, automatically adding new memories and removing expired ones.
-- **New People & Pets Tab in G-photos:** Browse photos grouped by faces and pets inside G-photos Gallery, open any person's full collection, and add names, rename labels, remove names, or hide faces from memories.
-- **Clean Memories Menu:** Opening any Memory or Highlight now keeps a clean menu with only **Save to device**, **Share**, and **Go to photo**.
+- **G-photos Gallery stability:** Removed Highlights, Memories, and People sections because Google Photos does not consistently expose reliable data for them. They may return if stable account data becomes available.
+- **App size and resource use:** Kept release code/resource shrinking and ABI-specific APKs enabled, and reduced the in-app Google Photos image cache footprint.
+- **Google Photos album destinations:** Album choices now load from the selected account. Selected gallery photos can be added to an existing album or a newly created one, replacing the manual Album Manager workflow.
+- **Gallery interaction and video startup:** Restored press feedback on TeleDrive gallery thumbnails and reduced video playback startup buffering.
+- **Adjustable interface size:** Added an app-only size slider so text and controls can be scaled without changing Android's system display density.
+- **About screen:** Reduced the identity card and removed redundant platform, license, release, and download links.
 - **Fixed Drag-to-Select Top Rows:** Pressing and dragging to select multiple photos now selects the very first rows properly in both TeleDrive Gallery and G-photos Gallery without skipping rows.
 
 ## What's New in thecloud v2.7.0

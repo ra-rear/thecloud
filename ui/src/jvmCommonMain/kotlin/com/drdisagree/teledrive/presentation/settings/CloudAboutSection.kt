@@ -310,17 +310,17 @@ fun CloudAboutSection(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(56.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
@@ -328,13 +328,13 @@ fun CloudAboutSection(
                             imageVector = Icons.Rounded.Cloud,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(28.dp)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = appName,
-                            style = MaterialTheme.typography.headlineSmall,
+                            style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -352,8 +352,6 @@ fun CloudAboutSection(
                 ) {
                     AboutBadge(text = "v$appVersion", emphasized = true)
                     AboutBadge(text = CloudRepoLinks.PACKAGE_ID)
-                    AboutBadge(text = "Android 10–17")
-                    AboutBadge(text = "Apache-2.0")
                 }
             }
         }
@@ -491,11 +489,6 @@ fun CloudAboutSection(
                             ) {
                                 Text("Changelog")
                             }
-                            FilledTonalButton(
-                                onClick = { uriHandler.openUri(available.releaseUrl) }
-                            ) {
-                                Text("Release")
-                            }
                         }
                     }
                 }
@@ -550,30 +543,6 @@ fun CloudAboutSection(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                )
-            }
-            add {
-                SettingsClickRow(
-                    title = "Releases & Downloads",
-                    subtitle = CloudRepoLinks.RELEASES_PAGE_URL,
-                    icon = Icons.Rounded.Download,
-                    onClick = { uriHandler.openUri(CloudRepoLinks.RELEASES_PAGE_URL) },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                )
-            }
-            add {
-                SettingsClickRow(
-                    title = "Open Source License",
-                    subtitle = "Apache License 2.0",
-                    icon = Icons.Rounded.Gavel,
-                    onClick = { uriHandler.openUri(CloudRepoLinks.REPO_URL) }
                 )
             }
         }

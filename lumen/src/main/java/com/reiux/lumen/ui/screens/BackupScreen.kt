@@ -168,8 +168,6 @@ fun BackupScreen(
     onStartBackup: () -> Unit,
     onUploadFiles: (List<Uri>) -> Unit,
     onUploadFilesWithAlbumTarget: (List<Uri>, GoogleAccount?, com.reiux.lumen.data.model.AlbumTargetMode, String?, String?) -> Unit = { _, _, _, _, _ -> },
-    onAddAlbum: (keyOrUrl: String, nickname: String, targetEmail: String?) -> com.reiux.lumen.data.network.GoogleAlbum = { k, n, e -> com.reiux.lumen.data.network.GoogleAlbum(k, n, e) },
-    onOpenAlbumManager: () -> Unit = {},
     onPauseBackup: () -> Unit = {},
     onResumeBackup: () -> Unit = {},
     onCancelBackup: () -> Unit = {},
@@ -195,7 +193,6 @@ fun BackupScreen(
     onNavigateToAccounts: () -> Unit,
     accountBlock: AccountBlock? = null,
     onClearBlock: () -> Unit = {},
-    isAlbumsScreenOpen: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -335,7 +332,7 @@ fun BackupScreen(
     }
     val actualIsOffline = !isOnline
 
-    if (pendingPickedUris != null && !isAlbumsScreenOpen) {
+    if (pendingPickedUris != null) {
         com.reiux.lumen.ui.components.ManualUploadDestinationDialog(
             itemCount = pendingPickedUris.size,
             fileNames = pendingPickedFileNames,
@@ -343,8 +340,6 @@ fun BackupScreen(
             activeAccount = selectedAccount,
             remoteAlbums = remoteAlbums,
             isOnline = !actualIsOffline,
-            onAddAlbum = onAddAlbum,
-            onOpenAlbumManager = onOpenAlbumManager,
             onConfirm = { albumMode, customName, customNickname ->
                 onUploadFilesWithAlbumTarget(pendingPickedUris, selectedAccount, albumMode, customName, customNickname)
                 pendingPickedUriStrings = null
@@ -478,7 +473,6 @@ fun BackupScreen(
                                     hasMissingAlbum = hasMissingAlbum,
                                     missingAlbum = missingAlbum,
                                     isOffline = actualIsOffline,
-                                    onOpenAlbums = onOpenAlbumManager,
                                     scanState = scanState,
                                     accountBlock = null,
                                     selectedAccount = selectedAccount,
@@ -548,7 +542,6 @@ fun BackupScreen(
                                 hasMissingAlbum = hasMissingAlbum,
                                 missingAlbum = missingAlbum,
                                 isOffline = actualIsOffline,
-                                onOpenAlbums = onOpenAlbumManager,
                                 scanState = scanState,
                                 accountBlock = null,
                                 selectedAccount = selectedAccount,
@@ -638,7 +631,6 @@ fun BackupScreen(
                     hasMissingAlbum = hasMissingAlbum,
                     missingAlbum = missingAlbum,
                     isOffline = actualIsOffline,
-                    onOpenAlbums = onOpenAlbumManager,
                     scanState = scanState,
                     accountBlock = accountBlock,
                     selectedAccount = selectedAccount,
@@ -722,7 +714,6 @@ fun BackupScreen(
                     hasMissingAlbum = hasMissingAlbum,
                     missingAlbum = missingAlbum,
                     isOffline = actualIsOffline,
-                    onOpenAlbums = onOpenAlbumManager,
                     scanState = scanState,
                     accountBlock = accountBlock,
                     selectedAccount = selectedAccount,
@@ -1471,7 +1462,6 @@ private fun HeroBackupCard(
     hasMissingAlbum: Boolean = false,
     missingAlbum: com.reiux.lumen.data.network.GoogleAlbum? = null,
     isOffline: Boolean = false,
-    onOpenAlbums: () -> Unit = {},
     scanState: ScanState = ScanState.Idle,
     accountBlock: AccountBlock? = null,
     selectedAccount: GoogleAccount?,
@@ -1756,20 +1746,15 @@ private fun HeroBackupCard(
             Spacer(modifier = Modifier.height(18.dp))
 
             if (hasMissingAlbum) {
-                // Missing album state: single Open Album Manager button replacing the 3 action buttons
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    ExpressiveButton(
-                        onClick = onOpenAlbums,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.FolderCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.btn_open_album_manager))
-                    }
+                    Text(
+                        text = stringResource(R.string.backup_missing_album_destination_notice),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             } else if (isPaused) {
                 // Paused state: Prominent primary Resume + side-by-side Cancel + paired Pick Photos & Choose from Files

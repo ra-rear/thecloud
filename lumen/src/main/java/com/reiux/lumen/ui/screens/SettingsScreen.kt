@@ -118,7 +118,6 @@ fun SettingsScreen(
     onUpdateNotifications: (Boolean) -> Unit,
     isUploading: Boolean = false,
     onUpdateAutoBackup: (Boolean) -> Unit = {},
-    onOpenAlbumManager: () -> Unit = {},
     onUpdateDeleteAfterBackup: (Boolean) -> Unit = {},
     onUpdateAutoSyncAlbums: (Boolean) -> Unit = {},
     accountsCount: Int = 0,
