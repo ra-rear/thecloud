@@ -91,7 +91,6 @@ import com.reiux.lumen.ui.components.LocalFoldPosture
 import com.reiux.lumen.ui.components.NavDestination
 import com.reiux.lumen.ui.components.PredictiveBackScreenContainer
 import com.reiux.lumen.ui.screens.AccountsScreen
-import com.reiux.lumen.ui.screens.AlbumsScreen
 import com.reiux.lumen.ui.screens.BackupScreen
 import com.reiux.lumen.ui.screens.DeviceFoldersScreen
 import com.reiux.lumen.ui.screens.FoldersScreen
@@ -229,7 +228,6 @@ fun LumenWorkspaceHost(
                 LocalBlurEffectsEnabled provides (settings.enableBlurEffects || flowCustom.liquidGlass),
                 LocalFoldPosture provides foldPosture
             ) {
-                var showAlbumsScreen by rememberSaveable { mutableStateOf(false) }
                 var showDeviceFoldersScreen by rememberSaveable { mutableStateOf(false) }
                 var showAccountsScreen by rememberSaveable { mutableStateOf(false) }
                 var pendingPickMediaNonce by rememberSaveable { mutableIntStateOf(0) }
@@ -237,7 +235,6 @@ fun LumenWorkspaceHost(
 
                 LaunchedEffect(incomingShareUris, settings.hasCompletedOnboarding) {
                     if (incomingShareUris.isNotEmpty() && settings.hasCompletedOnboarding) {
-                        showAlbumsScreen = false
                         showDeviceFoldersScreen = false
                         showAccountsScreen = false
                         viewModel.selectDestination(NavDestination.BACKUP)
@@ -248,7 +245,6 @@ fun LumenWorkspaceHost(
                     val action = shortcutAction ?: return@LaunchedEffect
                     if (!settings.hasCompletedOnboarding) return@LaunchedEffect
                     viewModel.setPendingShortcutAction(null)
-                    showAlbumsScreen = false
                     showDeviceFoldersScreen = false
                     showAccountsScreen = false
                     viewModel.selectDestination(NavDestination.BACKUP)
@@ -316,8 +312,6 @@ fun LumenWorkspaceHost(
                                     targetAccount = targetAccount
                                 )
                             },
-                            onAddAlbum = { key, nick, email -> viewModel.addAlbum(key, nick, email) },
-                            onOpenAlbumManager = { showAlbumsScreen = true },
                             onPauseBackup = { viewModel.pauseBackup() },
                             onResumeBackup = { viewModel.resumeBackup() },
                             onCancelBackup = { viewModel.cancelBackup() },
@@ -344,7 +338,6 @@ fun LumenWorkspaceHost(
                             onRemoveAccount = { viewModel.removeAccount(it) },
                             onClearAddAccountError = { viewModel.clearAddAccountError() },
                             onClearBlock = { viewModel.clearAccountBlock() },
-                            isAlbumsScreenOpen = showAlbumsScreen,
                             modifier = screenModifier
                         )
 
@@ -360,8 +353,6 @@ fun LumenWorkspaceHost(
                             onSetIncludeSubfolders = { path, email, inc -> viewModel.setIncludeSubfolders(path, email, inc) },
                             onAddFolder = { viewModel.addFolder(it) },
                             onRemoveFolder = { path, email -> viewModel.removeFolder(path, email) },
-                            onAddAlbum = { key, nick, email -> viewModel.addAlbum(key, nick, email) },
-                            onOpenAlbumManager = { showAlbumsScreen = true },
                             onOpenDeviceFolders = { showDeviceFoldersScreen = true },
                             onSyncAllAlbums = { viewModel.syncAllAlbums() },
                             onSyncFolderToAlbum = { folder -> viewModel.syncFolderToAlbum(folder) },
@@ -389,7 +380,6 @@ fun LumenWorkspaceHost(
                             onUpdateNotifications = { viewModel.updateNotifications(it) },
                             onUpdateDeleteAfterBackup = { viewModel.updateDeleteAfterBackup(it) },
                             onUpdateAutoSyncAlbums = { viewModel.updateAutoSyncAlbums(it) },
-                            onOpenAlbumManager = { showAlbumsScreen = true },
                             accountsCount = accounts.size,
                             activeAccountEmail = selectedAccount?.email,
                             onOpenAccounts = { showAccountsScreen = true },
@@ -518,7 +508,7 @@ fun LumenWorkspaceHost(
 
                     AnimatedVisibility(visible = showDeviceFoldersScreen, enter = overlayEnter, exit = overlayExit) {
                         PredictiveBackScreenContainer(
-                            enabled = showDeviceFoldersScreen && !showAlbumsScreen && !showAccountsScreen,
+                            enabled = showDeviceFoldersScreen && !showAccountsScreen,
                             onProgressUpdate = { predictiveBackProgress = it },
                             onDismiss = { predictiveBackProgress = 0f; showDeviceFoldersScreen = false }
                         ) {
@@ -537,28 +527,7 @@ fun LumenWorkspaceHost(
                                 onAssignAlbum = { folder, mode, customName, customNick, email ->
                                     viewModel.assignAlbumToDiscoveredFolder(folder, mode, customName, customNick, email)
                                 },
-                                onAddCustomFolder = { viewModel.addFolder(it) },
-                                onAddAlbum = { key, nick, email -> viewModel.addAlbum(key, nick, email) },
-                                onOpenAlbumManager = { showAlbumsScreen = true }
-                            )
-                        }
-                    }
-
-                    AnimatedVisibility(visible = showAlbumsScreen, enter = overlayEnter, exit = overlayExit) {
-                        PredictiveBackScreenContainer(
-                            enabled = showAlbumsScreen && !showAccountsScreen,
-                            onProgressUpdate = { predictiveBackProgress = it },
-                            onDismiss = { predictiveBackProgress = 0f; showAlbumsScreen = false }
-                        ) {
-                            AlbumsScreen(
-                                albums = remoteAlbums,
-                                accounts = accounts,
-                                activeAccount = selectedAccount,
-                                onBack = { predictiveBackProgress = 0f; showAlbumsScreen = false },
-                                onRemoveAlbum = { album -> viewModel.removeAlbum(album) },
-                                onAddAlbum = { keyOrUrl, nickname, targetEmail ->
-                                    viewModel.addAlbum(keyOrUrl, nickname, targetEmail)
-                                }
+                                onAddCustomFolder = { viewModel.addFolder(it) }
                             )
                         }
                     }

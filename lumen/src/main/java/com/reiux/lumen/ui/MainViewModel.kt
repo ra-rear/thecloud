@@ -109,48 +109,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isFetchingAlbums = MutableStateFlow(false)
     val isFetchingAlbums: StateFlow<Boolean> = _isFetchingAlbums.asStateFlow()
+    private var albumsFetchJob: Job? = null
+    private var albumsFetchGeneration = 0
 
     fun loadAlbums() {
-        viewModelScope.launch {
-            val emails = accounts.value.map { it.email }.toSet().ifEmpty {
-                setOfNotNull(selectedAccount.value?.email)
-            }
-            if (emails.isEmpty()) return@launch
+        val generation = ++albumsFetchGeneration
+        albumsFetchJob?.cancel()
+        albumsFetchJob = viewModelScope.launch {
             _isFetchingAlbums.value = true
             try {
-                val fetched = withContext(Dispatchers.IO) {
-                    settingsRepo.getAllRecentAlbums(emails)
+                val currentAccounts = accounts.value
+                if (currentAccounts.isEmpty()) {
+                    _remoteAlbums.value = emptyList()
+                    return@launch
                 }
-                _remoteAlbums.value = fetched
+                val fetched = mutableListOf<com.reiux.lumen.data.network.GoogleAlbum>()
+                for (account in currentAccounts) {
+                    var pageId: String? = null
+                    val seenPages = mutableSetOf<String>()
+                    while (true) {
+                        val page = try {
+                            app.photosWebClient.getAlbums(account, pageId)
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (e: Exception) {
+                            LumenLogger.w("UI") {
+                                "Failed to fetch Google Photos albums for ${account.email}: ${e.message}"
+                            }
+                            break
+                        }
+                        fetched += page.albums.map { album ->
+                            com.reiux.lumen.data.network.GoogleAlbum(
+                                mediaKey = album.mediaKey,
+                                title = album.title,
+                                accountEmail = account.email
+                            )
+                        }
+                        val nextPageId = page.nextPageId ?: break
+                        if (!seenPages.add(nextPageId)) break
+                        pageId = nextPageId
+                    }
+                }
+                if (generation == albumsFetchGeneration) {
+                    _remoteAlbums.value = fetched.distinctBy { "${it.accountEmail}:${it.mediaKey}" }
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                com.reiux.lumen.util.LumenLogger.w("UI") { "Failed to fetch recent albums: ${e.message}" }
+                LumenLogger.w("UI") { "Failed to fetch Google Photos albums: ${e.message}" }
             } finally {
-                _isFetchingAlbums.value = false
+                if (generation == albumsFetchGeneration) {
+                    _isFetchingAlbums.value = false
+                }
             }
         }
-    }
-
-    fun removeAlbum(album: com.reiux.lumen.data.network.GoogleAlbum) {
-        val targetEmail = album.accountEmail ?: selectedAccount.value?.email ?: return
-        settingsRepo.removeRecentAlbum(targetEmail, album.title)
-        settingsRepo.removeRecentAlbum(targetEmail, album.mediaKey)
-    }
-
-    @JvmOverloads
-    fun addAlbum(
-        keyOrUrl: String,
-        nickname: String?,
-        targetAccountEmail: String? = null,
-        previousAccountEmail: String? = null
-    ): com.reiux.lumen.data.network.GoogleAlbum {
-        val accountEmail = targetAccountEmail ?: selectedAccount.value?.email ?: ""
-        val resolvedKey = com.reiux.lumen.data.network.GooglePhotosClient().resolveAlbumInput(keyOrUrl)
-        val titleToSave = nickname?.ifBlank { null } ?: resolvedKey.ifBlank { keyOrUrl.trim() }
-
-        settingsRepo.saveAlbumMediaKey(accountEmail, titleToSave, resolvedKey, previousAccountEmail)
-        return com.reiux.lumen.data.network.GoogleAlbum(mediaKey = resolvedKey, title = titleToSave, accountEmail = accountEmail)
     }
 
     private val _scrollToAccountForNudge = MutableStateFlow(false)
@@ -186,11 +198,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val selectedAccount: StateFlow<GoogleAccount?> = accountRepo.selectedAccount
 
     init {
-        viewModelScope.launch(Dispatchers.IO) {
-            combine(selectedAccount, accounts) { sel, list -> Pair(sel, list) }.collect { (_, list) ->
-                val emails = list.map { it.email }.toSet()
-                _remoteAlbums.value = settingsRepo.getAllRecentAlbums(emails)
-            }
+        viewModelScope.launch {
+            accounts.collect { loadAlbums() }
         }
         viewModelScope.launch(Dispatchers.IO) {
             accountRepo.accounts.collect { list ->
@@ -209,12 +218,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         settingsRepo.saveFolders(migrated)
                     }
                 }
-            }
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            settingsRepo.recentAlbumsFlow.collect { _ ->
-                val emails = accounts.value.map { it.email }.toSet()
-                _remoteAlbums.value = settingsRepo.getAllRecentAlbums(emails)
             }
         }
     }

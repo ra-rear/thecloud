@@ -37,6 +37,7 @@ data class UserPreferences(
     val colorOsMode: Boolean = true,
     val stretchEffect: Boolean = true,
     val overscrollStretch: Boolean = true,
+    val appUiScalePercent: Int = 100,
     val customAppName: String = "",
     val workspaceBarWidthPercent: Int = 52,
     val workspaceBarHeightDp: Int = 40,

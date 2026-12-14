@@ -177,7 +177,6 @@
     <string name="btn_confirm">Confirm</string>
     <string name="btn_try_again">Try Again</string>
     <string name="btn_continue">Continue</string>
-    <string name="btn_album_manager">Album Manager</string>
     <string name="btn_got_it">Got it</string>
     <string name="btn_guide">Guide</string>
     <string name="btn_view">View</string>
@@ -255,7 +254,6 @@
     <string name="title_album_not_found">Album not found</string>
     <string name="backup_idle_subtitle">Pick photos and videos to upload, or sync your folders.</string>
     <string name="backup_queue_count">%1$d items in queue</string>
-    <string name="btn_open_album_manager">Open Album Manager</string>
     <string name="filter_uploading">Uploading (%1$d)</string>
     <string name="filter_failed">Failed (%1$d)</string>
     <string name="filter_done">Done (%1$d)</string>
@@ -332,8 +330,9 @@
     <string name="backup_status_uploading">Uploading…</string>
     <string name="backup_status_ready">Backup Ready</string>
     <string name="backup_offline_desc">An active internet connection is required to upload photos and videos to Google Photos. Uploads will resume automatically when connected.</string>
-    <string name="backup_missing_album_desc_uncompleted">The album \"%1$s\" in %2$s no longer exists in Google Photos. Uploads to it were stopped. Remove or replace it in Album Manager.</string>
-    <string name="backup_missing_album_desc_completed">Photos were saved to your main Google Photos timeline, but the target album \"%1$s\" in %2$s no longer exists in Google Photos. Remove or replace it in Album Manager.</string>
+    <string name="backup_missing_album_desc_uncompleted">The album \"%1$s\" in %2$s no longer exists in Google Photos. Uploads to it were stopped. Choose a new destination in Folders.</string>
+    <string name="backup_missing_album_desc_completed">Photos were saved to your main Google Photos timeline, but the target album \"%1$s\" in %2$s no longer exists in Google Photos. Choose a new destination in Folders.</string>
+    <string name="backup_missing_album_destination_notice">A configured Google Photos album is unavailable. Choose a new destination in Folders.</string>
     <string name="backup_paused_condition">Backup is paused (%1$s) and will resume automatically when ready.</string>
     <string name="status_backed_up">Backed up</string>
     <string name="status_already_in_photos">Already in Google Photos</string>

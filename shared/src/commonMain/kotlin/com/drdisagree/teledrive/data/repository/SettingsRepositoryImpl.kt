@@ -122,6 +122,7 @@ class SettingsRepositoryImpl(
             colorOsMode = this[PreferenceKeys.LIQUID_GLASS] ?: this[PreferenceKeys.COLOR_OS_MODE] ?: defaults.colorOsMode,
             stretchEffect = this[PreferenceKeys.STRETCH_EFFECT] ?: defaults.stretchEffect,
             overscrollStretch = this[PreferenceKeys.OVERSCROLL_STRETCH] ?: defaults.overscrollStretch,
+            appUiScalePercent = (this[PreferenceKeys.APP_UI_SCALE_PERCENT] ?: defaults.appUiScalePercent).coerceIn(80, 120),
             customAppName = this[PreferenceKeys.CUSTOM_APP_NAME] ?: defaults.customAppName,
             workspaceBarWidthPercent = (this[PreferenceKeys.WORKSPACE_BAR_WIDTH_PERCENT] ?: defaults.workspaceBarWidthPercent).coerceIn(32, 100),
             workspaceBarHeightDp = (this[PreferenceKeys.WORKSPACE_BAR_HEIGHT_DP] ?: defaults.workspaceBarHeightDp).coerceIn(28, 56),
@@ -258,6 +259,7 @@ class SettingsRepositoryImpl(
         this[PreferenceKeys.COLOR_OS_MODE] = prefs.liquidGlass
         this[PreferenceKeys.STRETCH_EFFECT] = prefs.stretchEffect
         this[PreferenceKeys.OVERSCROLL_STRETCH] = prefs.overscrollStretch
+        this[PreferenceKeys.APP_UI_SCALE_PERCENT] = prefs.appUiScalePercent.coerceIn(80, 120)
         this[PreferenceKeys.CUSTOM_APP_NAME] = prefs.customAppName
         this[PreferenceKeys.WORKSPACE_BAR_WIDTH_PERCENT] = prefs.workspaceBarWidthPercent
         this[PreferenceKeys.WORKSPACE_BAR_HEIGHT_DP] = prefs.workspaceBarHeightDp

@@ -132,7 +132,7 @@ fun DialogBlurEffect(
 }
 
 /**
- * Wraps full-screen overlay screens (such as Album Manager and About screen) to provide
+ * Wraps full-screen overlay screens (such as Accounts and About screens) to provide
  * the Android Predictive Back gesture with a centered card-switch animation.
  *
  * During interactive back swipe:

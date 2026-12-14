@@ -115,8 +115,6 @@ fun FoldersScreen(
     onSetIncludeSubfolders: (path: String, accountEmail: String?, includeSubfolders: Boolean) -> Unit,
     onAddFolder: (BackupFolder) -> Unit,
     onRemoveFolder: (path: String, accountEmail: String?) -> Unit,
-    onAddAlbum: (keyOrUrl: String, nickname: String, targetEmail: String?) -> com.reiux.lumen.data.network.GoogleAlbum = { k, n, e -> com.reiux.lumen.data.network.GoogleAlbum(k, n, e) },
-    onOpenAlbumManager: () -> Unit = {},
     onOpenDeviceFolders: () -> Unit = {},
     onSyncAllAlbums: () -> Unit = {},
     onSyncFolderToAlbum: (BackupFolder) -> Unit = {},
@@ -150,8 +148,6 @@ fun FoldersScreen(
             accounts = accounts,
             activeAccount = activeAccount,
             remoteAlbums = remoteAlbums,
-            onAddAlbum = onAddAlbum,
-            onOpenAlbumManager = onOpenAlbumManager,
             onSyncToAlbum = { target ->
                 val willAutoSync = autoSyncAlbums &&
                     target.enabled &&
@@ -260,8 +256,6 @@ fun FoldersScreen(
             accounts = accounts,
             activeAccount = activeAccount,
             remoteAlbums = remoteAlbums,
-            onAddAlbum = onAddAlbum,
-            onOpenAlbumManager = onOpenAlbumManager,
             onDismiss = { showAddDialog = false },
             onAddFolder = { folder ->
                 if (isAllowedBackupFolderPath(folder.path)) {
@@ -388,8 +382,7 @@ fun FoldersScreen(
                                 )
 
                                 FoldersActionControls(
-                                    onAddFolder = onOpenDeviceFolders,
-                                    onOpenAlbumManager = onOpenAlbumManager
+                                    onAddFolder = onOpenDeviceFolders
                                 )
 
                                 if (albumSyncState !is AlbumSyncState.Idle) {
@@ -452,8 +445,7 @@ fun FoldersScreen(
                             )
 
                             FoldersActionControls(
-                                onAddFolder = onOpenDeviceFolders,
-                                onOpenAlbumManager = onOpenAlbumManager
+                                onAddFolder = onOpenDeviceFolders
                             )
 
                             if (albumSyncState !is AlbumSyncState.Idle) {
@@ -557,8 +549,7 @@ fun FoldersScreen(
                     )
 
                     FoldersActionControls(
-                        onAddFolder = onOpenDeviceFolders,
-                        onOpenAlbumManager = onOpenAlbumManager
+                        onAddFolder = onOpenDeviceFolders
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -692,8 +683,7 @@ fun FoldersScreen(
             item {
                 Spacer(modifier = Modifier.height(9.dp))
                 FoldersActionControls(
-                    onAddFolder = onOpenDeviceFolders,
-                    onOpenAlbumManager = onOpenAlbumManager
+                    onAddFolder = onOpenDeviceFolders
                 )
                 Spacer(modifier = Modifier.height(104.dp))
             }
@@ -838,8 +828,7 @@ private fun FoldersHeader(
 
 @Composable
 private fun FoldersActionControls(
-    onAddFolder: () -> Unit,
-    onOpenAlbumManager: () -> Unit
+    onAddFolder: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -847,22 +836,12 @@ private fun FoldersActionControls(
     ) {
         ExpressiveButton(
             onClick = onAddFolder,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
         ) {
             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text(stringResource(R.string.folders_btn_add), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-
-        ExpressiveTonalButton(
-            onClick = onOpenAlbumManager,
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-        ) {
-            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(stringResource(R.string.btn_album_manager), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

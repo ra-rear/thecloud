@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -187,12 +188,10 @@ import com.drdisagree.teledrive.presentation.theme.LocalStretchEffect
 import com.reiux.lumen.data.model.GoogleAccount
 import com.reiux.lumen.data.network.GPhotosVideoQuality
 import com.reiux.lumen.data.network.GooglePhotosItemDetails
-import com.reiux.lumen.data.network.GooglePhotosPersonCluster
 import com.reiux.lumen.data.network.GooglePhotosWebAlbum
 import com.reiux.lumen.data.network.GooglePhotosWebItem
 import com.reiux.lumen.ui.GPhotosExploreSection
 import com.reiux.lumen.ui.GPhotosGalleryTab
-import com.reiux.lumen.ui.GPhotosHighlight
 import com.reiux.lumen.ui.LumenGalleryViewModel
 import com.reiux.lumen.ui.components.AccountAvatar
 import com.reiux.lumen.ui.components.GooglePhotosWebSessionDialog
@@ -247,11 +246,9 @@ fun LumenGalleryScreen(
 
     val gridState = rememberLazyGridState()
     val albumsGridState = rememberLazyGridState()
-    val peopleGridState = rememberLazyGridState()
     val lifted by rememberToolbarLift(
         when {
             state.tab == GPhotosGalleryTab.ALBUMS && !state.isAlbumDrilldown -> albumsGridState
-            state.tab == GPhotosGalleryTab.PEOPLE && !state.isPersonDrilldown -> peopleGridState
             else -> gridState
         }
     )
@@ -281,16 +278,14 @@ fun LumenGalleryScreen(
 
     var showAccountMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showAlbumPicker by remember { mutableStateOf(false) }
+    var showCreateAlbumDialog by remember { mutableStateOf(false) }
+    var newAlbumTitle by remember { mutableStateOf("") }
     var pendingPermanentDelete by remember { mutableStateOf<List<GooglePhotosWebItem>>(emptyList()) }
-    var editingPerson by remember { mutableStateOf<GooglePhotosPersonCluster?>(null) }
-    var editingPersonName by remember { mutableStateOf("") }
-    var confirmHidePerson by remember { mutableStateOf<GooglePhotosPersonCluster?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
 
     if (state.isAlbumDrilldown) {
         BackHandler { galleryViewModel.closeAlbum() }
-    } else if (state.isPersonDrilldown) {
-        BackHandler { galleryViewModel.closePerson() }
     } else if (state.selectionMode) {
         BackHandler { galleryViewModel.clearSelection() }
     } else if (state.searchOpen) {
@@ -302,22 +297,17 @@ fun LumenGalleryScreen(
         state.visibleItems.size,
         state.albums.size,
         state.tab,
-        state.activeAlbum,
-        state.activePerson
+        state.activeAlbum
     ) {
         derivedStateOf {
-            if (state.tab == GPhotosGalleryTab.PEOPLE && !state.isPersonDrilldown) {
-                false
+            val gs = if (state.tab == GPhotosGalleryTab.ALBUMS && !state.isAlbumDrilldown) {
+                albumsGridState
             } else {
-                val gs = if (state.tab == GPhotosGalleryTab.ALBUMS && !state.isAlbumDrilldown) {
-                    albumsGridState
-                } else {
-                    gridState
-                }
-                val total = gs.layoutInfo.totalItemsCount
-                val lastVisible = gs.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                total > 0 && lastVisible >= total - 12
+                gridState
             }
+            val total = gs.layoutInfo.totalItemsCount
+            val lastVisible = gs.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && lastVisible >= total - 12
         }
     }
     LaunchedEffect(shouldLoadMore, state.nextPageId, state.albumsNextPageId, state.loading, state.loadingMore) {
@@ -376,6 +366,19 @@ fun LumenGalleryScreen(
                                             expanded = showOverflowMenu,
                                             onDismissRequest = { showOverflowMenu = false }
                                         ) {
+                                            if (!state.inTrash) {
+                                                DropdownMenuItem(
+                                                    leadingIcon = {
+                                                        Icon(Icons.Outlined.PhotoLibrary, contentDescription = null)
+                                                    },
+                                                    text = { Text("Add to album") },
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        showAlbumPicker = true
+                                                        galleryViewModel.loadAlbumDestinations()
+                                                    }
+                                                )
+                                            }
                                             DropdownMenuItem(
                                                 leadingIcon = { Icon(Icons.Outlined.FavoriteBorder, contentDescription = null) },
                                                 text = { Text("Favorite") },
@@ -474,64 +477,17 @@ fun LumenGalleryScreen(
                                         }
                                     }
                                 }
-                                state.isPersonDrilldown -> {
-                                    GlassToolbarItem {
-                                        IconButton(
-                                            onClick = galleryViewModel::closePerson,
-                                            modifier = Modifier.colorOsSpringPress(0.90f)
-                                        ) {
-                                            Icon(
-                                                Icons.AutoMirrored.Filled.ArrowBack,
-                                                contentDescription = "Back"
-                                            )
-                                        }
-                                    }
-                                }
                             }
                         },
                         title = {
                             GlassToolbarTitle {
-                                val person = state.activePerson
-                                if (person != null) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.clickable {
-                                            editingPerson = person
-                                            editingPersonName = person.name.orEmpty()
-                                        }
-                                    ) {
-                                        PersonFaceThumb(
-                                            faceCropUrl = person.faceCropUrl,
-                                            imageLoader = imageLoader,
-                                            size = 28.dp
-                                        )
-                                        Text(
-                                            text = person.displayName,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            color = if (person.isNamed) {
-                                                MaterialTheme.colorScheme.onSurface
-                                            } else {
-                                                MaterialTheme.colorScheme.primary
-                                            }
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Rounded.Edit,
-                                            contentDescription = "Rename person",
-                                            modifier = Modifier.size(16.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        text = state.activeAlbum?.title
-                                            ?: state.submittedQuery?.let { "\"$it\"" }
-                                            ?: "Gallery",
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Text(
+                                    text = state.activeAlbum?.title
+                                        ?: state.submittedQuery?.let { "\"$it\"" }
+                                        ?: "Gallery",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         },
                         actions = {
@@ -613,36 +569,6 @@ fun LumenGalleryScreen(
                                             expanded = showOverflowMenu,
                                             onDismissRequest = { showOverflowMenu = false }
                                         ) {
-                                            state.activePerson?.let { person ->
-                                                DropdownMenuItem(
-                                                    leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                                                    text = { Text(if (person.isNamed) "Edit name label" else "Add a name") },
-                                                    onClick = {
-                                                        showOverflowMenu = false
-                                                        editingPerson = person
-                                                        editingPersonName = person.name.orEmpty()
-                                                    }
-                                                )
-                                                if (person.isNamed) {
-                                                    DropdownMenuItem(
-                                                        leadingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) },
-                                                        text = { Text("Remove name label") },
-                                                        onClick = {
-                                                            showOverflowMenu = false
-                                                            galleryViewModel.removePersonName(person)
-                                                        }
-                                                    )
-                                                }
-                                                DropdownMenuItem(
-                                                    leadingIcon = { Icon(Icons.Rounded.VisibilityOff, contentDescription = null) },
-                                                    text = { Text("Hide face from memories") },
-                                                    onClick = {
-                                                        showOverflowMenu = false
-                                                        confirmHidePerson = person
-                                                    }
-                                                )
-                                                HorizontalDivider()
-                                            }
                                             DropdownMenuItem(
                                                 leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
                                                 text = { Text("Refresh") },
@@ -741,7 +667,7 @@ fun LumenGalleryScreen(
                                 )
                             }
 
-                            if (state.tab != GPhotosGalleryTab.ALBUMS && state.tab != GPhotosGalleryTab.PEOPLE) {
+                            if (state.tab != GPhotosGalleryTab.ALBUMS) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -977,25 +903,6 @@ fun LumenGalleryScreen(
                                 }
                             }
                         }
-                    } else if (activeTab == GPhotosGalleryTab.PEOPLE && !state.isPersonDrilldown) {
-                        GPhotosPeopleTab(
-                            people = state.people,
-                            loading = state.loading,
-                            error = state.error,
-                            gridState = peopleGridState,
-                            contentTop = contentTop,
-                            contentBottom = contentBottom,
-                            imageLoader = imageLoader,
-                            onRefresh = { galleryViewModel.loadPeople(refresh = true) },
-                            onOpenHideAndShow = { galleryViewModel.setShowHiddenPeopleSheet(true) },
-                            onOpenPerson = galleryViewModel::openPerson,
-                            onRenamePerson = { person ->
-                                editingPerson = person
-                                editingPersonName = person.name.orEmpty()
-                            },
-                            onRemoveName = galleryViewModel::removePersonName,
-                            onHidePerson = { person -> confirmHidePerson = person }
-                        )
                     } else {
                         val visibleItems = state.visibleItems
                         val rows = remember(visibleItems) { groupItemsByDay(visibleItems) }
@@ -1039,15 +946,12 @@ fun LumenGalleryScreen(
                             }
 
                             else -> {
-                                val hasHighlightsHeader = state.showHighlightsStrip
                                 val gridDragSelect = rememberDragSelect(
                                     gridState = gridState,
                                     onStart = galleryViewModel::startRangeSelection,
                                     onRange = { range ->
-                                        val offset = if (hasHighlightsHeader) 1 else 0
                                         val selectedKeys = range.mapNotNull { gridIdx ->
-                                            val rowIdx = gridIdx - offset
-                                            (rows.getOrNull(rowIdx) as? WebGalleryRow.Media)?.item?.mediaKey
+                                            (rows.getOrNull(gridIdx) as? WebGalleryRow.Media)?.item?.mediaKey
                                         }
                                         galleryViewModel.extendRangeSelection(selectedKeys)
                                     },
@@ -1072,19 +976,6 @@ fun LumenGalleryScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    if (hasHighlightsHeader) {
-                                        item(
-                                            key = "__gphotos_highlights__",
-                                            contentType = 2,
-                                            span = { GridItemSpan(maxLineSpan) }
-                                        ) {
-                                            GPhotosHighlightsCarousel(
-                                                highlights = state.highlights,
-                                                imageLoader = imageLoader,
-                                                onOpenHighlight = galleryViewModel::openHighlight
-                                            )
-                                        }
-                                    }
                                     itemsIndexed(
                                         items = rows,
                                         key = { _, row -> row.key },
@@ -1173,6 +1064,105 @@ fun LumenGalleryScreen(
         BlockingProgressDialog(message = msg)
     }
 
+    if (showAlbumPicker) {
+        GlassAlertDialog(
+            onDismissRequest = { showAlbumPicker = false },
+            title = { Text("Add to album") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    when {
+                        state.albumPickerLoading -> CircularProgressIndicator()
+                        state.albumPickerError != null -> Text(state.albumPickerError.orEmpty())
+                        state.albums.isEmpty() -> Text("No Google Photos albums were found.")
+                        else -> state.albums.forEach { album ->
+                            TextButton(
+                                onClick = {
+                                    showAlbumPicker = false
+                                    galleryViewModel.addSelectionToAlbum(album)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = album.title,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAlbumPicker = false }) {
+                    Text("Cancel")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !state.albumPickerLoading,
+                    onClick = {
+                        showAlbumPicker = false
+                        newAlbumTitle = ""
+                        showCreateAlbumDialog = true
+                    }
+                ) {
+                    Text("Create album")
+                }
+            }
+        )
+    }
+
+    if (showCreateAlbumDialog) {
+        GlassAlertDialog(
+            onDismissRequest = { showCreateAlbumDialog = false },
+            title = { Text("Create album") },
+            text = {
+                OutlinedTextField(
+                    value = newAlbumTitle,
+                    onValueChange = { newAlbumTitle = it },
+                    label = { Text("Album name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateAlbumDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = newAlbumTitle.isNotBlank(),
+                    onClick = {
+                        showCreateAlbumDialog = false
+                        galleryViewModel.createAlbumWithSelection(newAlbumTitle)
+                    }
+                ) {
+                    Text("Create")
+                }
+            }
+        )
+    }
+
+    state.albumActionError?.let { message ->
+        GlassAlertDialog(
+            onDismissRequest = galleryViewModel::dismissAlbumActionError,
+            title = { Text("Album action failed") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = galleryViewModel::dismissAlbumActionError) {
+                    Text("OK")
+                }
+            }
+        )
+    }
+
     val viewerIdx = state.viewerIndex
     val viewerItems = state.visibleItems
     if (viewerIdx != null && viewerIdx in viewerItems.indices) {
@@ -1201,133 +1191,6 @@ fun LumenGalleryScreen(
             },
             onPermanentlyDelete = { item -> pendingPermanentDelete = listOf(item) },
             onDismiss = galleryViewModel::closeViewer
-        )
-    }
-
-    state.activeHighlight?.let { highlight ->
-        GPhotosHighlightStoryViewer(
-            highlight = highlight,
-            loadingItems = state.loadingMemoryItems,
-            account = selectedAccount,
-            imageLoader = imageLoader,
-            fastVideoUrlsFor = { item -> galleryViewModel.fastVideoUrlsFor(item) },
-            onResolveFallbackVideoUrls = { item -> galleryViewModel.resolveFallbackVideoUrls(item) },
-            selectedVideoQuality = state.preferredVideoQuality,
-            onSelectVideoQuality = galleryViewModel::setPreferredVideoQuality,
-            onSave = { item -> galleryViewModel.downloadOrShareItem(item, shareAfter = false) },
-            onShare = { item -> galleryViewModel.downloadOrShareItem(item, shareAfter = true) },
-            onGoToPhoto = { item -> galleryViewModel.goToPhotoFromHighlight(item) },
-            onDismiss = galleryViewModel::closeHighlight
-        )
-    }
-
-    editingPerson?.let { person ->
-        GlassAlertDialog(
-            onDismissRequest = { editingPerson = null },
-            title = { Text(if (person.isNamed) "Edit name label" else "Add a name") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        PersonFaceThumb(
-                            faceCropUrl = person.faceCropUrl,
-                            imageLoader = imageLoader,
-                            size = 44.dp
-                        )
-                        Text(
-                            text = "Add or update the name for this person or pet in Google Photos.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    OutlinedTextField(
-                        value = editingPersonName,
-                        onValueChange = { editingPersonName = it },
-                        placeholder = { Text("Enter name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (person.isNamed) {
-                        TextButton(
-                            onClick = {
-                                galleryViewModel.removePersonName(person)
-                                editingPerson = null
-                            }
-                        ) {
-                            Text("Remove name", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                    TextButton(onClick = { editingPerson = null }) {
-                        Text("Cancel")
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        galleryViewModel.renamePerson(person, editingPersonName)
-                        editingPerson = null
-                    },
-                    enabled = editingPersonName.isNotBlank()
-                ) {
-                    Text("Done")
-                }
-            }
-        )
-    }
-
-    confirmHidePerson?.let { person ->
-        GlassAlertDialog(
-            onDismissRequest = { confirmHidePerson = null },
-            title = { Text("Hide face from memories?") },
-            text = {
-                Text(
-                    "${person.name ?: "This person or pet"} will be hidden from Featured Memories and face suggestions in Google Photos."
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmHidePerson = null }) {
-                    Text("Cancel")
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        galleryViewModel.hidePersonFromMemories(person)
-                        confirmHidePerson = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Hide")
-                }
-            }
-        )
-    }
-
-    if (state.showHiddenPeopleSheet) {
-        GPhotosHiddenPeopleSheet(
-            people = state.people,
-            imageLoader = imageLoader,
-            onRename = { person ->
-                galleryViewModel.setShowHiddenPeopleSheet(false)
-                editingPerson = person
-                editingPersonName = person.name.orEmpty()
-            },
-            onHide = { person ->
-                galleryViewModel.setShowHiddenPeopleSheet(false)
-                confirmHidePerson = person
-            },
-            onOpenPerson = { person ->
-                galleryViewModel.setShowHiddenPeopleSheet(false)
-                galleryViewModel.openPerson(person)
-            },
-            onDismiss = { galleryViewModel.setShowHiddenPeopleSheet(false) }
         )
     }
 
@@ -2232,801 +2095,5 @@ private fun CompositionLocalProviderHost(
         LocalGlassMenuBackdrop provides backdrop
     ) {
         content()
-    }
-}
-
-@Composable
-private fun GPhotosHighlightsCarousel(
-    highlights: List<GPhotosHighlight>,
-    imageLoader: ImageLoader,
-    onOpenHighlight: (GPhotosHighlight) -> Unit
-) {
-    if (highlights.isEmpty()) return
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            text = "Memories & Highlights",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(horizontal = 2.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            itemsIndexed(highlights, key = { _, h -> h.id }) { _, highlight ->
-                val coverUrl = highlight.resolvedCoverUrl
-                Surface(
-                    onClick = { onOpenHighlight(highlight) },
-                    shape = RoundedCornerShape(20.dp),
-                    color = ColorOsStyle.cardContainerColor(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    border = ColorOsStyle.glassBorder(emphasized = true),
-                    modifier = Modifier
-                        .size(width = 136.dp, height = 180.dp)
-                        .colorOsSpringPress(0.94f, pullStrength = 0.9f)
-                ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        if (coverUrl.isNotBlank()) {
-                            AsyncImage(
-                                model = coverUrl,
-                                imageLoader = imageLoader,
-                                contentDescription = highlight.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        0.0f to Color.Black.copy(alpha = 0.25f),
-                                        0.45f to Color.Transparent,
-                                        1.0f to Color.Black.copy(alpha = 0.78f)
-                                    )
-                                )
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(10.dp)
-                        ) {
-                            Text(
-                                text = highlight.badge,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = highlight.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = highlight.subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.82f),
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun GPhotosHighlightStoryViewer(
-    highlight: GPhotosHighlight,
-    loadingItems: Boolean,
-    account: GoogleAccount?,
-    imageLoader: ImageLoader,
-    fastVideoUrlsFor: (GooglePhotosWebItem) -> List<String>,
-    onResolveFallbackVideoUrls: suspend (GooglePhotosWebItem) -> List<String>,
-    selectedVideoQuality: GPhotosVideoQuality,
-    onSelectVideoQuality: (String) -> Unit,
-    onSave: (GooglePhotosWebItem) -> Unit,
-    onShare: (GooglePhotosWebItem) -> Unit,
-    onGoToPhoto: (GooglePhotosWebItem) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val slides = highlight.items
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
-        val backdrop: GlassBackdrop? = if (LocalLiquidGlass.current) rememberGlassBackdrop() else null
-        val liquidGlass = LocalLiquidGlass.current
-
-        if (slides.isEmpty()) {
-            CompositionLocalProviderHost(backdrop) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black)
-                ) {
-                    val coverUrl = highlight.resolvedCoverUrl
-                    if (coverUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = coverUrl,
-                            imageLoader = imageLoader,
-                            contentDescription = highlight.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer { alpha = 0.42f }
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 12.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        GlassCircleButton(backdrop = backdrop, liquidGlass = liquidGlass, onClick = onDismiss) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close highlight", tint = Color.White)
-                        }
-                        Column {
-                            Text(
-                                text = highlight.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (loadingItems) "Loading memory..." else "No items available in this memory",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.8f)
-                            )
-                        }
-                    }
-                    if (loadingItems) {
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            modifier = Modifier.align(Alignment.Center)
-                        )
-                    }
-                }
-            }
-            return@Dialog
-        }
-
-        var index by remember(highlight.id) { mutableIntStateOf(0) }
-        var showMenu by remember { mutableStateOf(false) }
-        var paused by remember { mutableStateOf(false) }
-        var videoChromeVisible by remember { mutableStateOf(false) }
-        val storyProgress = remember { Animatable(0f) }
-
-        val currentItem = slides.getOrElse(index) { slides.first() }
-
-        LaunchedEffect(index, paused, showMenu, slides.size, currentItem.mediaKey) {
-            if (paused || showMenu || currentItem.isVideo) return@LaunchedEffect
-            storyProgress.snapTo(0f)
-            storyProgress.animateTo(1f, tween(durationMillis = 5200))
-            if (index < slides.lastIndex) {
-                index++
-            } else {
-                onDismiss()
-            }
-        }
-
-        CompositionLocalProviderHost(backdrop) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-            ) {
-                if (currentItem.isVideo) {
-                    val streamUrls = remember(currentItem.mediaKey, selectedVideoQuality) {
-                        fastVideoUrlsFor(currentItem)
-                    }
-                    val exoPlayerSlot = LocalGPhotosVideoPlayer.current
-                    if (exoPlayerSlot != null && streamUrls.isNotEmpty()) {
-                        exoPlayerSlot(
-                            GPhotosVideoPlayerRequest(
-                                streamUrls = streamUrls,
-                                accountEmail = account?.email,
-                                thumbnailUrl = currentItem.previewImageUrl(1280),
-                                imageLoader = imageLoader,
-                                isActivePage = true,
-                                chromeVisible = videoChromeVisible,
-                                onChromeVisibleChange = { videoChromeVisible = it },
-                                availableQualities = GPhotosVideoQuality.entries.map { it.label },
-                                selectedQuality = selectedVideoQuality.label,
-                                onSelectQuality = onSelectVideoQuality,
-                                onRetryStream = {},
-                                onResolveFallbackUrls = { onResolveFallbackVideoUrls(currentItem) }
-                            ),
-                            Modifier.fillMaxSize()
-                        )
-                    } else {
-                        AsyncImage(
-                            model = currentItem.previewImageUrl(1920),
-                            imageLoader = imageLoader,
-                            contentDescription = highlight.title,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                } else {
-                    AsyncImage(
-                        model = currentItem.previewImageUrl(1920),
-                        imageLoader = imageLoader,
-                        contentDescription = highlight.title,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .pointerInput(index, slides.size) {
-                                detectTapGestures(
-                                    onPress = {
-                                        paused = true
-                                        tryAwaitRelease()
-                                        paused = false
-                                    },
-                                    onTap = { tap ->
-                                        if (tap.x < size.width * 0.34f) {
-                                            if (index > 0) index--
-                                        } else {
-                                            if (index < slides.lastIndex) index++ else onDismiss()
-                                        }
-                                    }
-                                )
-                            }
-                    )
-                }
-
-                // Story Top Progress + Header + 3-Dot Menu
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.65f),
-                                1f to Color.Transparent
-                            )
-                        )
-                        .statusBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        slides.forEachIndexed { slideIdx, _ ->
-                            val frac = when {
-                                slideIdx < index -> 1f
-                                slideIdx == index -> if (currentItem.isVideo) 0.5f else storyProgress.value
-                                else -> 0f
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Color.White.copy(alpha = 0.32f))
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(frac.coerceIn(0f, 1f))
-                                        .height(3.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(Color.White)
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            GlassCircleButton(backdrop = backdrop, liquidGlass = liquidGlass, onClick = onDismiss) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Close highlight", tint = Color.White)
-                            }
-                            Column {
-                                Text(
-                                    text = highlight.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val ts = currentItem.timestampMs.takeIf { it > 0L } ?: currentItem.creationTimestampMs
-                                Text(
-                                    text = "${Formatters.date(ts)} · ${index + 1}/${slides.size}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.8f)
-                                )
-                            }
-                        }
-                        Box {
-                            GlassCircleButton(
-                                backdrop = backdrop,
-                                liquidGlass = liquidGlass,
-                                onClick = { showMenu = true }
-                            ) {
-                                Icon(Icons.Rounded.MoreVert, contentDescription = "Moment actions", tint = Color.White)
-                            }
-                            GlassDropdownMenu(
-                                expanded = showMenu,
-                                onDismissRequest = { showMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-                                    text = { Text("Save to device") },
-                                    onClick = {
-                                        showMenu = false
-                                        onSave(currentItem)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
-                                    text = { Text("Share") },
-                                    onClick = {
-                                        showMenu = false
-                                        onShare(currentItem)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    leadingIcon = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
-                                    text = { Text("Go to photo") },
-                                    onClick = {
-                                        showMenu = false
-                                        onGoToPhoto(currentItem)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PersonFaceThumb(
-    faceCropUrl: String,
-    imageLoader: ImageLoader,
-    size: Dp,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = CircleShape,
-        color = ColorOsStyle.subtleCardColor(),
-        border = ColorOsStyle.glassBorder(emphasized = false),
-        modifier = modifier.size(size)
-    ) {
-        if (faceCropUrl.isNotBlank()) {
-            AsyncImage(
-                model = faceCropUrl,
-                imageLoader = imageLoader,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-            )
-        } else {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                Icon(
-                    imageVector = Icons.Rounded.Face,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(size * 0.55f)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun GPhotosPeopleTab(
-    people: List<GooglePhotosPersonCluster>,
-    loading: Boolean,
-    error: String?,
-    gridState: LazyGridState,
-    contentTop: Dp,
-    contentBottom: Dp,
-    imageLoader: ImageLoader,
-    onRefresh: () -> Unit,
-    onOpenHideAndShow: () -> Unit,
-    onOpenPerson: (GooglePhotosPersonCluster) -> Unit,
-    onRenamePerson: (GooglePhotosPersonCluster) -> Unit,
-    onRemoveName: (GooglePhotosPersonCluster) -> Unit,
-    onHidePerson: (GooglePhotosPersonCluster) -> Unit
-) {
-    when {
-        loading && people.isEmpty() -> {
-            CollectionSkeleton(
-                columns = 4,
-                contentPadding = PaddingValues(
-                    start = 12.dp,
-                    end = 12.dp,
-                    top = 12.dp + contentTop,
-                    bottom = 12.dp + contentBottom
-                ),
-                horizontalSpacing = 12.dp,
-                verticalSpacing = 14.dp,
-                item = { brush ->
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(74.dp)
-                                .clip(CircleShape)
-                                .background(brush)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .width(54.dp)
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(brush)
-                        )
-                    }
-                }
-            )
-        }
-
-        error != null && people.isEmpty() -> {
-            ErrorState(
-                message = error,
-                onRetry = onRefresh,
-                modifier = Modifier.padding(top = contentTop, bottom = contentBottom)
-            )
-        }
-
-        people.isEmpty() -> {
-            EmptyState(
-                icon = Icons.Outlined.Face,
-                title = "No people or pets found",
-                description = "Faces grouped in Google Photos will appear here.",
-                modifier = Modifier.padding(top = contentTop, bottom = contentBottom)
-            )
-        }
-
-        else -> {
-            val visiblePeople = remember(people) { people.filterNot { it.isHidden } }
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Fixed(4),
-                contentPadding = PaddingValues(
-                    start = 12.dp,
-                    end = 12.dp,
-                    top = 10.dp + contentTop,
-                    bottom = 12.dp + contentBottom
-                ),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                item(
-                    key = "__people_header__",
-                    span = { GridItemSpan(maxLineSpan) }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "People & Pets (${visiblePeople.size})",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Surface(
-                                onClick = onOpenHideAndShow,
-                                shape = RoundedCornerShape(50),
-                                color = ColorOsStyle.subtleCardColor(),
-                                border = ColorOsStyle.glassBorder(emphasized = false),
-                                modifier = Modifier.colorOsSpringPress(0.94f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.VisibilityOff,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "Hide & show",
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = onRefresh,
-                                modifier = Modifier.colorOsSpringPress(0.90f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "Refresh people",
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                itemsIndexed(
-                    items = visiblePeople,
-                    key = { _, p -> p.clusterMediaKey }
-                ) { _, person ->
-                    GPhotosPersonCard(
-                        person = person,
-                        imageLoader = imageLoader,
-                        onClick = { onOpenPerson(person) },
-                        onRename = { onRenamePerson(person) },
-                        onRemoveName = { onRemoveName(person) },
-                        onHide = { onHidePerson(person) }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun GPhotosPersonCard(
-    person: GooglePhotosPersonCluster,
-    imageLoader: ImageLoader,
-    onClick: () -> Unit,
-    onRename: () -> Unit,
-    onRemoveName: () -> Unit,
-    onHide: () -> Unit
-) {
-    var showMenu by remember { mutableStateOf(false) }
-    Box {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .colorOsSpringPress(0.94f)
-                .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = { showMenu = true }
-                )
-                .padding(vertical = 4.dp, horizontal = 2.dp)
-        ) {
-            Box {
-                PersonFaceThumb(
-                    faceCropUrl = person.faceCropUrl,
-                    imageLoader = imageLoader,
-                    size = 74.dp
-                )
-                if (person.isMe) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.align(Alignment.BottomEnd)
-                    ) {
-                        Text(
-                            text = "ME",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
-                    }
-                }
-            }
-            Text(
-                text = person.displayName,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (person.isNamed) FontWeight.Medium else FontWeight.SemiBold,
-                color = if (person.isNamed) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-        }
-
-        GlassDropdownMenu(
-            expanded = showMenu,
-            onDismissRequest = { showMenu = false }
-        ) {
-            DropdownMenuItem(
-                leadingIcon = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
-                text = { Text("View photos") },
-                onClick = {
-                    showMenu = false
-                    onClick()
-                }
-            )
-            DropdownMenuItem(
-                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                text = { Text(if (person.isNamed) "Edit name label" else "Add a name") },
-                onClick = {
-                    showMenu = false
-                    onRename()
-                }
-            )
-            if (person.isNamed) {
-                DropdownMenuItem(
-                    leadingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) },
-                    text = { Text("Remove name label") },
-                    onClick = {
-                        showMenu = false
-                        onRemoveName()
-                    }
-                )
-            }
-            DropdownMenuItem(
-                leadingIcon = { Icon(Icons.Rounded.VisibilityOff, contentDescription = null) },
-                text = { Text("Hide face from memories") },
-                onClick = {
-                    showMenu = false
-                    onHide()
-                }
-            )
-        }
-    }
-}
-
-@Composable
-private fun GPhotosHiddenPeopleSheet(
-    people: List<GooglePhotosPersonCluster>,
-    imageLoader: ImageLoader,
-    onRename: (GooglePhotosPersonCluster) -> Unit,
-    onHide: (GooglePhotosPersonCluster) -> Unit,
-    onOpenPerson: (GooglePhotosPersonCluster) -> Unit,
-    onDismiss: () -> Unit
-) {
-    GlassModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "Manage People & Pets",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Tap a person to view photos, add or edit their name label, or hide their face from Featured Memories.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (people.isEmpty()) {
-                Text(
-                    text = "No faces loaded yet.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 12.dp)
-                )
-            } else {
-                people.forEach { person ->
-                    Surface(
-                        onClick = { onOpenPerson(person) },
-                        shape = RoundedCornerShape(14.dp),
-                        color = ColorOsStyle.subtleCardColor(),
-                        border = ColorOsStyle.glassBorder(emphasized = false),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                PersonFaceThumb(
-                                    faceCropUrl = person.faceCropUrl,
-                                    imageLoader = imageLoader,
-                                    size = 40.dp
-                                )
-                                Column {
-                                    Text(
-                                        text = person.displayName,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (person.isMe || person.isHidden) {
-                                        Text(
-                                            text = buildString {
-                                                if (person.isMe) append("Me")
-                                                if (person.isMe && person.isHidden) append(" · ")
-                                                if (person.isHidden) append("Hidden from memories")
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { onRename(person) }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Edit,
-                                        contentDescription = "Edit name label",
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                if (!person.isHidden) {
-                                    IconButton(onClick = { onHide(person) }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.VisibilityOff,
-                                            contentDescription = "Hide face",
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
