@@ -73,6 +73,7 @@ class AppViewModel(
                 workspaceBarHeightDp = prefs.workspaceBarHeightDp,
                 glassIntensityPercent = prefs.glassIntensityPercent,
                 glassBlurPercent = prefs.glassBlurPercent,
+                uiScalePercent = prefs.uiScalePercent,
                 updateCheckEnabled = prefs.updateCheckEnabled,
                 lastUpdateCheckAt = prefs.lastUpdateCheckAt,
                 skippedUpdateVersion = prefs.skippedUpdateVersion

@@ -104,6 +104,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -242,7 +243,16 @@ fun TeleDriveApp(
             workspaceBarWidthPercent = state.workspaceBarWidthPercent,
             workspaceBarHeightDp = state.workspaceBarHeightDp,
             glassIntensityPercent = state.glassIntensityPercent,
-            glassBlurPercent = state.glassBlurPercent
+            glassBlurPercent = state.glassBlurPercent,
+            uiScalePercent = state.uiScalePercent
+        )
+    }
+    val baseDensity = LocalDensity.current
+    val uiScaleFactor = (state.uiScalePercent / 100f).coerceIn(0.70f, 1.25f)
+    val scaledDensity = remember(baseDensity, uiScaleFactor) {
+        Density(
+            density = baseDensity.density * uiScaleFactor,
+            fontScale = baseDensity.fontScale
         )
     }
     var activeWorkspace by rememberSaveable { mutableStateOf(AppWorkspace.TELEDRIVE) }
@@ -293,6 +303,7 @@ fun TeleDriveApp(
     ) {
         CompositionLocalProvider(
             (LocalLocaleList as ProvidableCompositionLocal<LocaleList>) provides targetLocaleList,
+            LocalDensity provides scaledDensity,
             LocalCompactLayout provides false,
             LocalLiquidGlass provides liquidGlass,
             LocalColorOsMode provides state.colorOsMode,

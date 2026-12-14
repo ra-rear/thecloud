@@ -58,6 +58,7 @@ data class UserPreferences(
     val sheetGlassStyle: SheetGlassStyle = SheetGlassStyle.GLASS,
     val glassIntensityPercent: Int = 75,
     val glassBlurPercent: Int = 65,
+    val uiScalePercent: Int = 100,
     val viewMode: ViewMode = ViewMode.GRID,
     val gridSize: Int = 3,
     val galleryViewMode: ViewMode = ViewMode.GRID,

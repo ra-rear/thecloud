@@ -81,6 +81,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
@@ -100,10 +101,12 @@ import androidx.compose.runtime.key
 import com.drdisagree.teledrive.R
 import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
+import java.io.BufferedInputStream
 import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -671,11 +674,12 @@ private class GooglePhotosOkHttpDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         this.dataSpec = dataSpec
-        val uri = dataSpec.uri
+        val origUrl = dataSpec.uri.toString()
+        val effectiveUrl = resolvedRedirectUrls[origUrl] ?: origUrl
         transferInitializing(dataSpec)
 
         val reqBuilder = Request.Builder()
-            .url(uri.toString())
+            .url(effectiveUrl)
             .header("User-Agent", GOOGLE_PHOTOS_UA)
             .header("Referer", "https://photos.google.com/")
 
@@ -689,6 +693,9 @@ private class GooglePhotosOkHttpDataSource(
         val resp = try {
             client.newCall(reqBuilder.build()).execute()
         } catch (e: IOException) {
+            if (effectiveUrl != origUrl) {
+                resolvedRedirectUrls.remove(origUrl)
+            }
             throw HttpDataSource.HttpDataSourceException.createForIOException(
                 e,
                 dataSpec,
@@ -700,6 +707,9 @@ private class GooglePhotosOkHttpDataSource(
             val code = resp.code
             resp.close()
             response = null
+            if (effectiveUrl != origUrl && (code == 403 || code == 404 || code == 410)) {
+                resolvedRedirectUrls.remove(origUrl)
+            }
             throw HttpDataSource.InvalidResponseCodeException(
                 code,
                 resp.message,
@@ -708,6 +718,13 @@ private class GooglePhotosOkHttpDataSource(
                 dataSpec,
                 ByteArray(0)
             )
+        }
+        val finalUrl = resp.request.url.toString()
+        if (finalUrl != origUrl && finalUrl.startsWith("https://")) {
+            if (resolvedRedirectUrls.size >= 64) {
+                resolvedRedirectUrls.clear()
+            }
+            resolvedRedirectUrls[origUrl] = finalUrl
         }
         val body = resp.body ?: run {
             resp.close()
@@ -719,7 +736,7 @@ private class GooglePhotosOkHttpDataSource(
                 HttpDataSource.HttpDataSourceException.TYPE_OPEN
             )
         }
-        byteStream = body.byteStream()
+        byteStream = BufferedInputStream(body.byteStream(), 32 * 1024)
         val contentLength = body.contentLength()
         bytesRemaining = when {
             len != C.LENGTH_UNSET.toLong() -> len
@@ -781,6 +798,7 @@ private class GooglePhotosOkHttpDataSource(
     private companion object {
         const val GOOGLE_PHOTOS_UA =
             "Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+        val resolvedRedirectUrls = ConcurrentHashMap<String, String>()
     }
 }
 
@@ -833,22 +851,40 @@ fun GPhotosExoVideoPlayer(
     val player = remember(okHttpClient, localRetryNonce) {
         val renderers = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-        // Tune LoadControl for fast first-frame start matching Google Photos web & app
+        // Aggressive fast-start buffering so new Google Photos videos render frame 1 ASAP
         val loadControl = DefaultLoadControl.Builder()
+            .setAllocator(DefaultAllocator(true, 32 * 1024))
             .setBufferDurationsMs(
-                /* minBufferMs = */ 8_000,
-                /* maxBufferMs = */ 35_000,
-                /* bufferForPlaybackMs = */ 550,
-                /* bufferForPlaybackAfterRebufferMs = */ 1_500
+                /* minBufferMs = */ 6_000,
+                /* maxBufferMs = */ 30_000,
+                /* bufferForPlaybackMs = */ 250,
+                /* bufferForPlaybackAfterRebufferMs = */ 900
             )
             .build()
         val builder = ExoPlayer.Builder(context, renderers)
             .setLoadControl(loadControl)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
         if (okHttpClient != null) {
             val dsFactory = DataSource.Factory { GooglePhotosOkHttpDataSource(okHttpClient) }
             builder.setMediaSourceFactory(ProgressiveMediaSource.Factory(dsFactory))
         }
         builder.build()
+    }
+
+    // Proactively resolve direct CDN stream URL in parallel as soon as the video page opens
+    LaunchedEffect(isActivePage, streamUrls, onResolveFallbackUrls) {
+        if (!isActivePage || onResolveFallbackUrls == null || deepAttempted) return@LaunchedEffect
+        val resolved = runCatching { onResolveFallbackUrls() }.getOrDefault(emptyList())
+            .filter { it.isNotBlank() && it !in effectiveList }
+        if (resolved.isNotEmpty()) {
+            deepAttempted = true
+            val beforeCount = effectiveList.size
+            deepCandidates = resolved
+            // If video hasn't rendered first frame yet, switch immediately to the verified CDN URL
+            if (!sized) {
+                candidateIndex = beforeCount
+            }
+        }
     }
 
     LaunchedEffect(player, activeUrl) {

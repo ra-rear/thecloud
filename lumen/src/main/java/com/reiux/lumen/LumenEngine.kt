@@ -8,6 +8,7 @@ import android.provider.MediaStore
 import androidx.core.content.pm.ShortcutManagerCompat
 import com.reiux.lumen.data.model.UploadStatus
 import com.reiux.lumen.data.network.GoogleAuthClient
+import com.reiux.lumen.data.network.GooglePhotosClient
 import com.reiux.lumen.data.network.GooglePhotosWebClient
 import com.reiux.lumen.data.repository.AccountRepository
 import com.reiux.lumen.data.repository.SettingsRepository
@@ -51,6 +52,8 @@ data class LumenLiveStatus(
 class LumenEngine private constructor(private val appContext: Context) {
 
     val settingsRepository: SettingsRepository = SettingsRepository(appContext)
+    val authClient: GoogleAuthClient = GoogleAuthClient()
+    val photosClient: GooglePhotosClient = GooglePhotosClient()
     val accountRepository: AccountRepository
     val uploadRepository: UploadRepository
     val photosWebClient: GooglePhotosWebClient = GooglePhotosWebClient(appContext)
@@ -113,9 +116,14 @@ class LumenEngine private constructor(private val appContext: Context) {
 
     init {
         LumenLogger.init(appContext, settingsRepository.settings.value.saveLogsEnabled)
-        val authClient = GoogleAuthClient()
         accountRepository = AccountRepository(appContext, authClient = authClient)
-        uploadRepository = UploadRepository(appContext, settingsRepository, accountRepository, authClient = authClient)
+        uploadRepository = UploadRepository(
+            appContext,
+            settingsRepository,
+            accountRepository,
+            authClient = authClient,
+            photosClient = photosClient
+        )
 
         runCatching { ShortcutManagerCompat.removeAllDynamicShortcuts(appContext) }
 

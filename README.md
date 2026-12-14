@@ -7,7 +7,7 @@
 Explore your full Google Photos & Teledrive library and back up privately to in one fast, Liquid Glass Android app.
 
 [![Android](https://img.shields.io/badge/Android-10%20to%2017-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#about)
-[![Version](https://img.shields.io/badge/Release-thecloud%20v2.8.0-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
+[![Version](https://img.shields.io/badge/Release-thecloud%20v3.0.0-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Compose%20Multiplatform-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://www.jetbrains.com/compose-multiplatform/)
 [![License](https://img.shields.io/badge/license-Apache%202.0-6750A4?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
@@ -18,13 +18,24 @@ Explore your full Google Photos & Teledrive library and back up privately to in 
 
 ## Contents
 
-- [About](#about) · [What's New in thecloud v2.8.0](#whats-new-in-thecloud-v280) · [Screenshots](#screenshots) · [Credits & Acknowledgments](#credits--acknowledgments) · [License](#license)
+- [About](#about) · [What's New in thecloud v3.0.0](#whats-new-in-thecloud-v300) · [Screenshots](#screenshots) · [Credits & Acknowledgments](#credits--acknowledgments) · [License](#license)
 
 ---
 
 ## About
 
 **The Cloud** (`com.thecloud`) supports **Android 10 to 17** and unifies **TeleDrive** (encrypted private Telegram channel storage) and **G-photos** inside one lightweight, smooth app. You can **explore your full Google Photos library right inside The Cloud**—browse timelines, search photos, open albums, favorites, archive & trash, stream videos, and back up to Telegram or Google Photos in parallel.
+
+## What's New in thecloud v3.0.0
+
+- **Dropped Highlights, Memories & People for Stability:** Removed the Highlights, Memories, and People tabs completely because Google Photos doesn't provide proper data consistently (may revisit in a future update).
+- **Custom App DPI & UI Size Slider:** Resize every element, icon, card, and text size smoothly across TeleDrive and G-photos using quick presets or the new continuous DPI scale slider in Appearance Settings.
+- **Add to Album & Create Album in G-photos Gallery:** Select photos or videos in G-photos Gallery, open the 3-dot menu, and tap **Add to album** to move them to any existing Google Photos album or create a new album directly.
+- **Direct Web Albums for Folder Backups (No Album Manager):** Folder album destinations now load directly from your Google Photos account, completely removing the old manual link/key Album Manager.
+- **Much Faster G-photos Video Startup:** New videos in G-photos now pre-resolve direct streams and skip redirect hops with fast-start playback buffering.
+- **Live Video Quality Indicator in Player:** The video quality button in G-photos Gallery now shows the quality you actually selected (`Auto`, `1080p`, `720p`, `360p`, or `Orig`) instead of always showing `HQ`.
+- **Fixed TeleDrive Gallery Thumbnail Rubber Touch:** Restored the bouncy rubber press feedback on media thumbnails inside TeleDrive Gallery.
+- **Compact About Screen & Further Size/Performance Optimization:** Redesigned the About screen to be cleaner and more compact, pruned hundreds of unused strings/dependencies, stripped debug/assertion overhead in release builds, shared HTTP connection pools, and lowered image memory/cache overhead.
 
 ## What's New in thecloud v2.8.0
 

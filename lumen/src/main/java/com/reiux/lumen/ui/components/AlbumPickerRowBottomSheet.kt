@@ -19,16 +19,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
+import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
 import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,7 +115,7 @@ fun AlbumPickerRow(
     folderDisplayName: String? = null,
     currentMonthName: String? = null,
     onAddAlbum: (keyOrUrl: String, nickname: String, targetEmail: String?) -> GoogleAlbum = { key, nick, email -> GoogleAlbum(key, nick, email) },
-    onOpenAlbumManager: () -> Unit = {},
+    onRefreshAlbums: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showSheet by rememberSaveable { mutableStateOf(false) }
@@ -170,10 +178,7 @@ fun AlbumPickerRow(
             folderDisplayName = folderDisplayName,
             currentMonthName = currentMonthName,
             onAddAlbum = onAddAlbum,
-            onOpenAlbumManager = {
-                showSheet = false
-                onOpenAlbumManager()
-            },
+            onRefreshAlbums = onRefreshAlbums,
             onDismiss = { showSheet = false }
         )
     }
@@ -191,14 +196,20 @@ fun AlbumDestinationBottomSheet(
     folderDisplayName: String? = null,
     currentMonthName: String? = null,
     onAddAlbum: (keyOrUrl: String, nickname: String, targetEmail: String?) -> GoogleAlbum = { key, nick, email -> GoogleAlbum(key, nick, email) },
-    onOpenAlbumManager: () -> Unit = {},
+    onRefreshAlbums: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
-    var showAddAlbumSheet by rememberSaveable { mutableStateOf(false) }
+    var showCreateAlbumDialog by rememberSaveable { mutableStateOf(false) }
+    var newAlbumName by rememberSaveable { mutableStateOf("") }
     val accountAlbums = remember(savedAlbums, activeAccount) {
         val email = activeAccount?.email
         if (email.isNullOrBlank()) savedAlbums
         else savedAlbums.filter { it.accountEmail.isNullOrBlank() || it.accountEmail.equals(email, ignoreCase = true) }
+    }
+    LaunchedEffect(activeAccount?.email) {
+        if (onRefreshAlbums != null && accountAlbums.isEmpty()) {
+            onRefreshAlbums()
+        }
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val foldPosture = LocalFoldPosture.current
@@ -220,12 +231,30 @@ fun AlbumDestinationBottomSheet(
                 .then(tabletopHeightMod)
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
-            Text(
-                text = stringResource(R.string.album_sheet_dest_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(R.string.album_sheet_dest_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                if (onRefreshAlbums != null) {
+                    IconButton(
+                        onClick = onRefreshAlbums,
+                        modifier = Modifier.colorOsSpringPress(0.90f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh Google Photos albums"
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -280,11 +309,11 @@ fun AlbumDestinationBottomSheet(
                     )
                 }
 
-                // Option 4: Saved albums
+                // Google Photos Web albums for active account
                 if (accountAlbums.isEmpty()) {
                     item {
                         Text(
-                            text = stringResource(R.string.album_empty_saved),
+                            text = "No Google Photos albums loaded yet — tap refresh above or create a new album below.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 8.dp)
@@ -308,7 +337,7 @@ fun AlbumDestinationBottomSheet(
                     )
                 }
 
-                // Add album & Manage albums
+                // Create new album by name (auto-created on Google Photos on upload)
                 item {
                     Row(
                         modifier = Modifier
@@ -316,7 +345,8 @@ fun AlbumDestinationBottomSheet(
                             .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable {
-                                showAddAlbumSheet = true
+                                newAlbumName = ""
+                                showCreateAlbumDialog = true
                             }
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -329,27 +359,11 @@ fun AlbumDestinationBottomSheet(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = stringResource(R.string.album_btn_add_album),
+                            text = "Create new album",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
-                    }
-                }
-
-                item {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.CenterEnd
-                    ) {
-                        ExpressiveTextButton(
-                            onClick = {
-                                onDismiss()
-                                onOpenAlbumManager()
-                            }
-                        ) {
-                            Text(stringResource(R.string.album_btn_manage_albums))
-                        }
                     }
                 }
             }
@@ -358,16 +372,38 @@ fun AlbumDestinationBottomSheet(
         }
     }
 
-    if (showAddAlbumSheet) {
-        AddAlbumBottomSheet(
-            accounts = accounts,
-            activeAccount = activeAccount,
-            albums = savedAlbums,
-            onDismiss = { showAddAlbumSheet = false },
-            onSaveAlbum = { keyOrUrl, nickname, targetEmail ->
-                val created = onAddAlbum(keyOrUrl, nickname, targetEmail)
-                onChoiceSelected(AlbumChoice.CustomAlbum(created))
-                created
+    if (showCreateAlbumDialog) {
+        GlassAlertDialog(
+            onDismissRequest = { showCreateAlbumDialog = false },
+            title = { Text("Create new album") },
+            text = {
+                OutlinedTextField(
+                    value = newAlbumName,
+                    onValueChange = { newAlbumName = it },
+                    placeholder = { Text("Album name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateAlbumDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = newAlbumName.trim()
+                        if (trimmed.isNotBlank()) {
+                            val created = onAddAlbum(trimmed, trimmed, activeAccount?.email)
+                            showCreateAlbumDialog = false
+                            onChoiceSelected(AlbumChoice.CustomAlbum(created))
+                        }
+                    },
+                    enabled = newAlbumName.isNotBlank()
+                ) {
+                    Text("Create")
+                }
             }
         )
     }

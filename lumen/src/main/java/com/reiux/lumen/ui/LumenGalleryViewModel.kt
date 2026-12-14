@@ -26,15 +26,13 @@ import com.reiux.lumen.LumenEngine
 import com.reiux.lumen.data.model.GoogleAccount
 import com.reiux.lumen.data.network.GPhotosVideoQuality
 import com.reiux.lumen.data.network.GooglePhotosItemDetails
-import com.reiux.lumen.data.network.GooglePhotosMemory
-import com.reiux.lumen.data.network.GooglePhotosPersonCluster
 import com.reiux.lumen.data.network.GooglePhotosQuota
-import com.reiux.lumen.data.network.GooglePhotosWebActionBridge
 import com.reiux.lumen.data.network.GooglePhotosWebAlbum
 import com.reiux.lumen.data.network.GooglePhotosWebClient
 import com.reiux.lumen.data.network.GooglePhotosWebItem
 import com.reiux.lumen.data.network.WebLibrarySource
 import com.reiux.lumen.data.network.WebSessionAuthRequiredException
+import com.reiux.lumen.util.AuthFailureException
 import com.reiux.lumen.util.LumenLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,13 +50,11 @@ import okhttp3.Request
 import okio.Buffer
 import java.io.File
 import java.io.FileOutputStream
-import java.util.concurrent.ConcurrentHashMap
 
 enum class GPhotosGalleryTab(val label: String) {
     ALL("All"),
     PHOTOS("Photos"),
     VIDEOS("Videos"),
-    PEOPLE("People"),
     ALBUMS("Albums")
 }
 
@@ -75,20 +71,6 @@ enum class GPhotosExploreSection(val label: String, val searchQuery: String? = n
     FOOD("Food", "Food")
 }
 
-data class GPhotosHighlight(
-    val id: String,
-    val title: String,
-    val subtitle: String,
-    val badge: String,
-    val coverUrl: String = "",
-    val href: String = "",
-    val items: List<GooglePhotosWebItem> = emptyList()
-) {
-    val coverItem: GooglePhotosWebItem? get() = items.firstOrNull()
-    val resolvedCoverUrl: String
-        get() = coverUrl.ifBlank { coverItem?.gridThumbUrl(480).orEmpty() }
-}
-
 data class GPhotosGalleryUiState(
     val tab: GPhotosGalleryTab = GPhotosGalleryTab.ALL,
     val explore: GPhotosExploreSection = GPhotosExploreSection.LIBRARY,
@@ -96,14 +78,9 @@ data class GPhotosGalleryUiState(
     val submittedQuery: String? = null,
     val searchOpen: Boolean = false,
     val activeAlbum: GooglePhotosWebAlbum? = null,
-    val activePerson: GooglePhotosPersonCluster? = null,
     val rawItems: List<GooglePhotosWebItem> = emptyList(),
     val albums: List<GooglePhotosWebAlbum> = emptyList(),
-    val people: List<GooglePhotosPersonCluster> = emptyList(),
-    val showHiddenPeopleSheet: Boolean = false,
-    val highlights: List<GPhotosHighlight> = emptyList(),
-    val activeHighlight: GPhotosHighlight? = null,
-    val loadingMemoryItems: Boolean = false,
+    val loadingAlbumsForPicker: Boolean = false,
     val nextPageId: String? = null,
     val albumsNextPageId: String? = null,
     val loading: Boolean = false,
@@ -129,21 +106,11 @@ data class GPhotosGalleryUiState(
         }
 
     val isAlbumDrilldown: Boolean get() = activeAlbum != null
-    val isPersonDrilldown: Boolean get() = activePerson != null
-    val isDrilldown: Boolean get() = activeAlbum != null || activePerson != null
     val selectionMode: Boolean get() = selection.isNotEmpty()
     val inTrash: Boolean
         get() = explore == GPhotosExploreSection.TRASH &&
             activeAlbum == null &&
-            activePerson == null &&
             submittedQuery == null
-    val showHighlightsStrip: Boolean
-        get() = explore == GPhotosExploreSection.LIBRARY &&
-            submittedQuery == null &&
-            activeAlbum == null &&
-            activePerson == null &&
-            (tab == GPhotosGalleryTab.ALL || tab == GPhotosGalleryTab.PHOTOS) &&
-            highlights.isNotEmpty()
 }
 
 class LumenGalleryViewModel(application: Application) : AndroidViewModel(application) {
@@ -169,13 +136,13 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     val authenticatedImageLoader: ImageLoader = ImageLoader.Builder(application)
         .memoryCache {
             MemoryCache.Builder()
-                .maxSizePercent(application, 0.14)
+                .maxSizePercent(application, 0.12)
                 .build()
         }
         .diskCache {
             DiskCache.Builder()
                 .directory(File(application.cacheDir, "lumen_gphotos_image_cache").toOkioPath())
-                .maxSizeBytes(64L * 1024L * 1024L)
+                .maxSizeBytes(48L * 1024L * 1024L)
                 .build()
         }
         .crossfade(true)
@@ -184,12 +151,9 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         }
         .build()
 
-    private val videoProxyUrlCache = ConcurrentHashMap<String, String>()
-    private val memoryItemsCache = ConcurrentHashMap<String, List<GooglePhotosWebItem>>()
-    private val actionBridge = GooglePhotosWebActionBridge(application, webClient)
     private val unregisterCacheHook = engine.registerCacheClearHook { clearLocalCaches() }
     private var rangeBase: Set<String>? = null
-    private var memoriesJob: Job? = null
+    private var prefetchJob: Job? = null
 
     override fun onCleared() {
         unregisterCacheHook()
@@ -203,13 +167,17 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun fastVideoUrlsFor(item: GooglePhotosWebItem): List<String> =
-        webClient.buildFastVideoStreamUrls(item, _uiState.value.preferredVideoQuality)
+        webClient.getCachedVideoStreamUrls(
+            selectedAccount.value?.email,
+            item,
+            _uiState.value.preferredVideoQuality
+        )
 
     suspend fun resolveFallbackVideoUrls(item: GooglePhotosWebItem): List<String> {
         val account = selectedAccount.value ?: accountRepo.accounts.value.firstOrNull()
             ?: return emptyList()
         return runCatching {
-            webClient.resolveFallbackVideoUrls(
+            webClient.prefetchVideoUrls(
                 account = account,
                 item = item,
                 quality = _uiState.value.preferredVideoQuality
@@ -217,35 +185,28 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         }.getOrDefault(emptyList())
     }
 
-    suspend fun resolveVideoPlayableUrl(
-        item: GooglePhotosWebItem,
-        forceRefresh: Boolean = false
-    ): String? {
-        val account = selectedAccount.value ?: accountRepo.accounts.value.firstOrNull()
-            ?: return item.streamVideoFallbackUrl().takeIf { it.isNotBlank() }
-        val cacheKey = "${account.email.lowercase()}:${item.mediaKey}"
-        if (forceRefresh) {
-            videoProxyUrlCache.remove(cacheKey)
-        } else {
-            videoProxyUrlCache[cacheKey]?.let { return it }
-        }
-        return runCatching {
-            val direct = webClient.resolveDirectVideoUrl(account, item, forceRefresh = forceRefresh)
-            val resolved = direct ?: webClient.prepareLocalVideoStreamUrl(account, item)
-            videoProxyUrlCache[cacheKey] = resolved
-            resolved
-        }.getOrElse {
-            LumenLogger.w("LumenGalleryVM") { "Video stream resolution failed: ${it.message}" }
-            runCatching { webClient.prepareLocalVideoStreamUrl(account, item) }.getOrNull()
-                ?: item.streamVideoFallbackUrl().takeIf { u -> u.isNotBlank() }
+    private fun prefetchViewerVideos(index: Int) {
+        val account = selectedAccount.value ?: return
+        val items = _uiState.value.visibleItems
+        val targets = listOfNotNull(
+            items.getOrNull(index),
+            items.getOrNull(index + 1),
+            items.getOrNull(index - 1)
+        ).filter { it.isVideo }
+        if (targets.isEmpty()) return
+        val quality = _uiState.value.preferredVideoQuality
+        prefetchJob?.cancel()
+        prefetchJob = viewModelScope.launch {
+            targets.forEach { target ->
+                runCatching { webClient.prefetchVideoUrls(account, target, quality) }
+            }
         }
     }
 
     fun clearLocalCaches() {
         runCatching { authenticatedImageLoader.memoryCache?.clear() }
         runCatching { authenticatedImageLoader.diskCache?.clear() }
-        videoProxyUrlCache.clear()
-        memoryItemsCache.clear()
+        webClient.clearCachedSessions()
     }
 
     private var loadJob: Job? = null
@@ -267,16 +228,11 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                         lastLoadedKey = null
                     } else if (lastLoadedKey != acc.email) {
                         lastLoadedKey = acc.email
-                        memoryItemsCache.clear()
                         _uiState.update {
                             it.copy(
                                 activeAlbum = null,
-                                activePerson = null,
                                 rawItems = emptyList(),
                                 albums = emptyList(),
-                                people = emptyList(),
-                                highlights = emptyList(),
-                                activeHighlight = null,
                                 nextPageId = null,
                                 albumsNextPageId = null,
                                 selection = emptySet(),
@@ -299,18 +255,16 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun setTab(tab: GPhotosGalleryTab) {
-        if (_uiState.value.tab == tab && _uiState.value.activeAlbum == null && _uiState.value.activePerson == null) return
+        if (_uiState.value.tab == tab && _uiState.value.activeAlbum == null) return
         _uiState.update {
             it.copy(
                 tab = tab,
                 activeAlbum = null,
-                activePerson = null,
                 selection = emptySet()
             )
         }
         when (tab) {
             GPhotosGalleryTab.ALBUMS -> if (_uiState.value.albums.isEmpty()) loadAlbums(refresh = false)
-            GPhotosGalleryTab.PEOPLE -> if (_uiState.value.people.isEmpty()) loadPeople(refresh = false)
             else -> if (_uiState.value.rawItems.isEmpty()) reload(forceRefresh = false)
         }
     }
@@ -323,8 +277,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                 searchQuery = section.searchQuery.orEmpty(),
                 searchOpen = if (section.searchQuery != null) it.searchOpen else false,
                 activeAlbum = null,
-                activePerson = null,
-                tab = if (it.tab == GPhotosGalleryTab.ALBUMS || it.tab == GPhotosGalleryTab.PEOPLE) GPhotosGalleryTab.ALL else it.tab,
+                tab = if (it.tab == GPhotosGalleryTab.ALBUMS) GPhotosGalleryTab.ALL else it.tab,
                 rawItems = emptyList(),
                 nextPageId = null,
                 selection = emptySet(),
@@ -332,148 +285,6 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             )
         }
         reload(forceRefresh = false)
-    }
-
-    fun openPerson(person: GooglePhotosPersonCluster) {
-        _uiState.update {
-            it.copy(
-                activePerson = person,
-                activeAlbum = null,
-                tab = GPhotosGalleryTab.ALL,
-                rawItems = emptyList(),
-                nextPageId = null,
-                selection = emptySet(),
-                error = null
-            )
-        }
-        reload(forceRefresh = true)
-    }
-
-    fun closePerson() {
-        if (_uiState.value.activePerson == null) return
-        _uiState.update {
-            it.copy(
-                activePerson = null,
-                tab = GPhotosGalleryTab.PEOPLE,
-                rawItems = emptyList(),
-                nextPageId = null,
-                selection = emptySet()
-            )
-        }
-        if (_uiState.value.people.isEmpty()) {
-            loadPeople(refresh = false)
-        }
-    }
-
-    fun setShowHiddenPeopleSheet(visible: Boolean) {
-        _uiState.update { it.copy(showHiddenPeopleSheet = visible) }
-    }
-
-    fun loadPeople(refresh: Boolean) {
-        val account = selectedAccount.value ?: return
-        loadJob?.cancel()
-        loadJob = viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    loading = it.people.isEmpty() || !refresh,
-                    refreshing = refresh && it.people.isNotEmpty(),
-                    error = null,
-                    needsWebAuthEmail = null
-                )
-            }
-            runCatching { webClient.getPeopleClusters(account) }
-                .onSuccess { clusters ->
-                    _uiState.update { cur ->
-                        val updatedActive = cur.activePerson?.let { active ->
-                            clusters.firstOrNull { it.clusterMediaKey == active.clusterMediaKey } ?: active
-                        }
-                        cur.copy(
-                            people = clusters,
-                            activePerson = updatedActive,
-                            loading = false,
-                            refreshing = false,
-                            error = null,
-                            needsWebAuthEmail = null
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    handleLoadError(account.email, err, isMore = false)
-                }
-        }
-    }
-
-    fun renamePerson(person: GooglePhotosPersonCluster, newName: String) {
-        val account = selectedAccount.value ?: return
-        val trimmed = newName.trim()
-        if (trimmed.isBlank()) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(busyActionMessage = "Saving name...") }
-            val ok = runCatching { actionBridge.renameOrAddPersonName(account, person, trimmed) }
-                .getOrDefault(false)
-            if (ok) {
-                _uiState.update { cur ->
-                    val nextPeople = cur.people.map {
-                        if (it.clusterMediaKey == person.clusterMediaKey) it.copy(name = trimmed) else it
-                    }
-                    val nextActive = if (cur.activePerson?.clusterMediaKey == person.clusterMediaKey) {
-                        cur.activePerson.copy(name = trimmed)
-                    } else cur.activePerson
-                    cur.copy(people = nextPeople, activePerson = nextActive, busyActionMessage = null)
-                }
-                loadPeople(refresh = true)
-                showToast("Saved name \"$trimmed\"")
-            } else {
-                _uiState.update { it.copy(busyActionMessage = null) }
-                showToast("Could not update name — check Google Photos connection")
-            }
-        }
-    }
-
-    fun removePersonName(person: GooglePhotosPersonCluster) {
-        val account = selectedAccount.value ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(busyActionMessage = "Removing name label...") }
-            val ok = runCatching { actionBridge.removePersonName(account, person) }.getOrDefault(false)
-            if (ok) {
-                _uiState.update { cur ->
-                    val nextPeople = cur.people.map {
-                        if (it.clusterMediaKey == person.clusterMediaKey) it.copy(name = null) else it
-                    }
-                    val nextActive = if (cur.activePerson?.clusterMediaKey == person.clusterMediaKey) {
-                        cur.activePerson.copy(name = null)
-                    } else cur.activePerson
-                    cur.copy(people = nextPeople, activePerson = nextActive, busyActionMessage = null)
-                }
-                loadPeople(refresh = true)
-                showToast("Name label removed")
-            } else {
-                _uiState.update { it.copy(busyActionMessage = null) }
-                showToast("Could not remove name label")
-            }
-        }
-    }
-
-    fun hidePersonFromMemories(person: GooglePhotosPersonCluster) {
-        val account = selectedAccount.value ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(busyActionMessage = "Updating visibility...") }
-            val ok = runCatching { actionBridge.hidePersonInMemories(account, person) }.getOrDefault(false)
-            if (ok) {
-                _uiState.update { cur ->
-                    val nextPeople = cur.people.map {
-                        if (it.clusterMediaKey == person.clusterMediaKey) it.copy(isHidden = !it.isHidden) else it
-                    }
-                    cur.copy(people = nextPeople, busyActionMessage = null)
-                }
-                loadPeople(refresh = true)
-                refreshLiveMemories(account, forceRefresh = true)
-                showToast("Updated visibility for ${person.name ?: "person"}")
-            } else {
-                _uiState.update { it.copy(busyActionMessage = null) }
-                showToast("Could not update visibility")
-            }
-        }
     }
 
     fun toggleSearchBar(open: Boolean) {
@@ -585,10 +396,6 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             loadAlbums(refresh = forceRefresh)
             return
         }
-        if (state.tab == GPhotosGalleryTab.PEOPLE && state.activePerson == null) {
-            loadPeople(refresh = forceRefresh)
-            return
-        }
         val account = selectedAccount.value ?: return
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
@@ -599,13 +406,6 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                     error = null,
                     needsWebAuthEmail = null
                 )
-            }
-            if (state.explore == GPhotosExploreSection.LIBRARY &&
-                state.submittedQuery == null &&
-                state.activeAlbum == null &&
-                state.activePerson == null
-            ) {
-                refreshLiveMemories(account, forceRefresh = forceRefresh)
             }
             runCatching {
                 fetchPage(account, state, pageId = null)
@@ -708,10 +508,6 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         state: GPhotosGalleryUiState,
         pageId: String?
     ) = when {
-        state.activePerson != null -> {
-            val pp = webClient.getPersonItems(account, state.activePerson, pageId)
-            com.reiux.lumen.data.network.GooglePhotosWebPage(pp.items, pp.nextPageId)
-        }
         state.activeAlbum != null -> webClient.getAlbumItems(
             account = account,
             albumMediaKey = state.activeAlbum.mediaKey,
@@ -790,74 +586,122 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         rangeBase = null
     }
 
-    fun openHighlight(highlight: GPhotosHighlight) {
-        val cached = highlight.items.ifEmpty { memoryItemsCache[highlight.id].orEmpty() }
-        val resolved = highlight.copy(items = cached)
-        _uiState.update {
-            it.copy(
-                activeHighlight = resolved,
-                loadingMemoryItems = cached.isEmpty()
-            )
+    fun ensureAlbumsLoaded(forceRefresh: Boolean = false) {
+        val account = selectedAccount.value ?: return
+        if (!forceRefresh && _uiState.value.albums.isNotEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(loadingAlbumsForPicker = true) }
+            runCatching { webClient.getAlbums(account, pageId = null) }
+                .onSuccess { page ->
+                    page.albums.forEach { a ->
+                        engine.settingsRepository.saveAlbumMediaKey(account.email, a.title, a.mediaKey)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            albums = page.albums,
+                            albumsNextPageId = page.nextPageId,
+                            loadingAlbumsForPicker = false
+                        )
+                    }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(loadingAlbumsForPicker = false) }
+                }
         }
-        if (cached.isEmpty()) {
-            val account = selectedAccount.value ?: return
-            viewModelScope.launch {
-                val items = runCatching {
-                    webClient.getMemoryItems(
-                        account = account,
-                        memory = GooglePhotosMemory(
-                            memoryKey = highlight.id,
-                            href = highlight.href,
-                            title = highlight.title,
-                            subtitle = highlight.subtitle,
-                            coverUrl = highlight.coverUrl
-                        )
-                    )
-                }.getOrDefault(emptyList())
-                if (items.isNotEmpty()) {
-                    memoryItemsCache[highlight.id] = items
+    }
+
+    private suspend fun <T> withBearerToken(
+        account: GoogleAccount,
+        block: suspend (String) -> T
+    ): T {
+        val token = engine.authClient.getBearerToken(account)
+        return try {
+            block(token)
+        } catch (e: AuthFailureException) {
+            if (e.kind == com.reiux.lumen.data.model.AuthFailureKind.TOKEN_EXPIRED) {
+                engine.authClient.invalidateCache(account.email)
+                val fresh = engine.authClient.getBearerToken(account)
+                block(fresh)
+            } else throw e
+        }
+    }
+
+    fun addItemsToAlbum(items: List<GooglePhotosWebItem>, album: GooglePhotosWebAlbum) {
+        val account = selectedAccount.value ?: return
+        val keys = items.map { it.mediaKey }.distinct()
+        if (keys.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(busyActionMessage = "Adding to \"${album.title}\"...") }
+            runCatching {
+                for (chunk in keys.chunked(200)) {
+                    withBearerToken(account) { token ->
+                        engine.photosClient.addMediaToAlbum(token, album.mediaKey, chunk)
+                    }
                 }
+            }.onSuccess {
                 _uiState.update { cur ->
-                    val currentActive = cur.activeHighlight
-                    if (currentActive?.id == highlight.id) {
-                        cur.copy(
-                            activeHighlight = currentActive.copy(items = items),
-                            loadingMemoryItems = false
-                        )
-                    } else cur.copy(loadingMemoryItems = false)
+                    val updatedAlbums = cur.albums.map {
+                        if (it.mediaKey == album.mediaKey) it.copy(itemCount = it.itemCount + keys.size) else it
+                    }
+                    cur.copy(albums = updatedAlbums, selection = emptySet(), busyActionMessage = null)
                 }
+                showToast("Added ${keys.size} item(s) to \"${album.title}\"")
+            }.onFailure { err ->
+                _uiState.update { it.copy(busyActionMessage = null) }
+                showToast("Failed adding to album: ${err.message}")
             }
         }
     }
 
-    fun closeHighlight() {
-        _uiState.update { it.copy(activeHighlight = null, loadingMemoryItems = false) }
-    }
-
-    fun goToPhotoFromHighlight(item: GooglePhotosWebItem) {
-        _uiState.update { state ->
-            val idx = state.visibleItems.indexOfFirst { it.mediaKey == item.mediaKey }
-            if (idx >= 0) {
-                state.copy(activeHighlight = null, viewerIndex = idx, itemDetails = null)
-            } else {
-                val updated = listOf(item) + state.rawItems
-                state.copy(
-                    activeHighlight = null,
-                    tab = GPhotosGalleryTab.ALL,
-                    rawItems = updated,
-                    viewerIndex = 0,
-                    itemDetails = null
+    fun createAlbumAndAddItems(items: List<GooglePhotosWebItem>, title: String) {
+        val account = selectedAccount.value ?: return
+        val cleanTitle = title.trim()
+        val keys = items.map { it.mediaKey }.distinct()
+        if (cleanTitle.isBlank() || keys.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(busyActionMessage = "Creating \"$cleanTitle\"...") }
+            runCatching {
+                val createdKey = withBearerToken(account) { token ->
+                    engine.photosClient.createAlbum(token, cleanTitle, initialMediaKey = keys.first())
+                }
+                val rest = keys.drop(1)
+                for (chunk in rest.chunked(200)) {
+                    withBearerToken(account) { token ->
+                        engine.photosClient.addMediaToAlbum(token, createdKey, chunk)
+                    }
+                }
+                engine.settingsRepository.saveAlbumMediaKey(account.email, cleanTitle, createdKey)
+                GooglePhotosWebAlbum(
+                    mediaKey = createdKey,
+                    title = cleanTitle,
+                    thumbUrl = items.first().thumbUrl,
+                    itemCount = keys.size,
+                    isShared = false
                 )
+            }.onSuccess { newAlbum ->
+                _uiState.update { cur ->
+                    cur.copy(
+                        albums = listOf(newAlbum) + cur.albums,
+                        selection = emptySet(),
+                        busyActionMessage = null
+                    )
+                }
+                showToast("Created \"$cleanTitle\" with ${keys.size} item(s)")
+            }.onFailure { err ->
+                _uiState.update { it.copy(busyActionMessage = null) }
+                showToast("Failed creating album: ${err.message}")
             }
         }
     }
 
     fun openViewer(index: Int) {
         _uiState.update { it.copy(viewerIndex = index, itemDetails = null) }
+        prefetchViewerVideos(index)
     }
 
     fun setViewerIndex(index: Int) {
         _uiState.update { it.copy(viewerIndex = index, itemDetails = null) }
+        prefetchViewerVideos(index)
     }
 
     fun closeViewer() {
@@ -1017,35 +861,6 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     private fun computeNextViewerIndex(current: Int?, remainingCount: Int): Int? {
         if (current == null || remainingCount <= 0) return null
         return current.coerceIn(0, remainingCount - 1)
-    }
-
-    private fun refreshLiveMemories(account: GoogleAccount, forceRefresh: Boolean) {
-        if (forceRefresh) {
-            memoryItemsCache.clear()
-        }
-        memoriesJob?.cancel()
-        memoriesJob = viewModelScope.launch {
-            runCatching { webClient.getLiveMemories(account) }
-                .onSuccess { liveMemories ->
-                    val mapped = liveMemories.map { m ->
-                        val items = if (m.items.isNotEmpty()) m.items else memoryItemsCache[m.memoryKey].orEmpty()
-                        if (items.isNotEmpty()) memoryItemsCache[m.memoryKey] = items
-                        GPhotosHighlight(
-                            id = m.memoryKey,
-                            title = m.title,
-                            subtitle = m.subtitle,
-                            badge = if (m.subtitle.isNotBlank()) m.subtitle else "Memory",
-                            coverUrl = m.coverUrl,
-                            href = m.href,
-                            items = items
-                        )
-                    }
-                    _uiState.update { it.copy(highlights = mapped) }
-                }
-                .onFailure { err ->
-                    LumenLogger.w("GPhotosGallery") { "Live memories fetch skipped: ${err.message}" }
-                }
-        }
     }
 
     fun downloadOrShareItem(item: GooglePhotosWebItem, shareAfter: Boolean) {

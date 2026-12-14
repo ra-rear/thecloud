@@ -68,6 +68,7 @@ object PreferenceKeys {
     val SHEET_GLASS_STYLE = stringPreferencesKey("sheet_glass_style")
     val GLASS_INTENSITY_PERCENT = intPreferencesKey("glass_intensity_percent")
     val GLASS_BLUR_PERCENT = intPreferencesKey("glass_blur_percent")
+    val UI_SCALE_PERCENT = intPreferencesKey("ui_scale_percent")
     val VIEW_MODE = stringPreferencesKey("view_mode")
     val GRID_SIZE = intPreferencesKey("grid_size")
     val GALLERY_VIEW_MODE = stringPreferencesKey("gallery_view_mode")
