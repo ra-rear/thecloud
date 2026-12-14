@@ -169,7 +169,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.lifecycle.service)
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
@@ -196,7 +195,6 @@ dependencies {
     }
 
     implementation(libs.coil.compose)
-    implementation(libs.coil.video)
     implementation(libs.telephoto.zoomable.coil)
     implementation(libs.okhttp)
 
