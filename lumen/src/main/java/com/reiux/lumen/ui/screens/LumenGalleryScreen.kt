@@ -1091,8 +1091,7 @@ fun LumenGalleryScreen(
     editItem?.let { item ->
         GPhotosEditDialog(
             item = item,
-            account = selectedAccount,
-            webClient = galleryViewModel.webClient,
+            loadBitmap = { galleryViewModel.loadEditableBitmap(item) },
             onSaveEditedPhoto = galleryViewModel::saveEditedPhoto,
             onDismiss = { editItem = null }
         )
@@ -1767,20 +1766,6 @@ private fun GPhotosFullscreenViewer(
                                                 modifier = Modifier.size(22.dp)
                                             )
                                         }
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onSave(currentItem)
-                                        },
-                                        modifier = Modifier.colorOsSpringPress(0.88f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Download,
-                                            contentDescription = "Save to device",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(22.dp)
-                                        )
                                     }
                                     IconButton(
                                         onClick = {

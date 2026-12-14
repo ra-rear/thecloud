@@ -14,8 +14,3 @@
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**
 -dontwarn org.checkerframework.**
-
-# Keep the WebView JavaScript bridge used by the G-photos editor (called as CloudEdit.onEditedImage)
--keepclassmembers class com.reiux.lumen.ui.components.GPhotosEditBridge {
-    public void onEditedImage(java.lang.String);
-}

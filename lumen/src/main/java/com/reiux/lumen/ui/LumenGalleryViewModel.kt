@@ -5,6 +5,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -65,6 +67,9 @@ enum class GPhotosEditSaveTarget {
     DEVICE,
     BOTH
 }
+
+/** Longest edge kept when a photo is loaded into the editor. */
+private const val EDIT_MAX_DIMENSION = 2560
 
 enum class GPhotosExploreSection(val label: String, val searchQuery: String? = null) {
     LIBRARY("Library"),
@@ -875,7 +880,39 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         downloadOrShareItems(listOf(item), shareAfter)
 
     /**
-     * Stores an image produced by the G-photos web editor in the destination(s) picked by the
+     * Loads the full photo for the editor from Google Photos through the existing web session.
+     * The bitmap is downscaled so editing stays smooth on memory-constrained devices.
+     */
+    suspend fun loadEditableBitmap(item: GooglePhotosWebItem): Bitmap? {
+        if (item.isVideo) return null
+        val account = selectedAccount.value ?: accountRepo.accounts.value.firstOrNull() ?: return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val (downloadUrl, _, mime) = resolveDownload(account, item)
+                if (!mime.startsWith("image/")) return@runCatching null
+                var decoded: Bitmap? = null
+                webClient.openAuthenticatedStream(account, downloadUrl) { input, _, _ ->
+                    val bytes = input.readBytes()
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    var sampleSize = 1
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > EDIT_MAX_DIMENSION) {
+                        sampleSize *= 2
+                    }
+                    decoded = BitmapFactory.decodeByteArray(
+                        bytes,
+                        0,
+                        bytes.size,
+                        BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                    )
+                }
+                decoded
+            }.getOrNull()
+        }
+    }
+
+    /**
+     * Stores an image produced by the G-photos editor in the destination(s) picked by the
      * user. The Google Photos copy goes through the existing Lumen upload queue; the device copy
      * is written to MediaStore. Neither upload pipeline is modified here, only invoked.
      */
