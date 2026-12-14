@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -106,8 +105,6 @@ fun AlbumPickerRow(
     isManualUploadDialog: Boolean = false,
     folderDisplayName: String? = null,
     currentMonthName: String? = null,
-    onAddAlbum: (keyOrUrl: String, nickname: String, targetEmail: String?) -> GoogleAlbum = { key, nick, email -> GoogleAlbum(key, nick, email) },
-    onOpenAlbumManager: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showSheet by rememberSaveable { mutableStateOf(false) }
@@ -169,11 +166,6 @@ fun AlbumPickerRow(
             isManualUploadDialog = isManualUploadDialog,
             folderDisplayName = folderDisplayName,
             currentMonthName = currentMonthName,
-            onAddAlbum = onAddAlbum,
-            onOpenAlbumManager = {
-                showSheet = false
-                onOpenAlbumManager()
-            },
             onDismiss = { showSheet = false }
         )
     }
@@ -190,11 +182,8 @@ fun AlbumDestinationBottomSheet(
     isManualUploadDialog: Boolean = false,
     folderDisplayName: String? = null,
     currentMonthName: String? = null,
-    onAddAlbum: (keyOrUrl: String, nickname: String, targetEmail: String?) -> GoogleAlbum = { key, nick, email -> GoogleAlbum(key, nick, email) },
-    onOpenAlbumManager: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    var showAddAlbumSheet by rememberSaveable { mutableStateOf(false) }
     val accountAlbums = remember(savedAlbums, activeAccount) {
         val email = activeAccount?.email
         if (email.isNullOrBlank()) savedAlbums
@@ -301,75 +290,10 @@ fun AlbumDestinationBottomSheet(
                     }
                 }
 
-                item {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 8.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                }
-
-                // Add album & Manage albums
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                showAddAlbumSheet = true
-                            }
-                            .padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = stringResource(R.string.album_btn_add_album),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-
-                item {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.CenterEnd
-                    ) {
-                        ExpressiveTextButton(
-                            onClick = {
-                                onDismiss()
-                                onOpenAlbumManager()
-                            }
-                        ) {
-                            Text(stringResource(R.string.album_btn_manage_albums))
-                        }
-                    }
-                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
         }
-    }
-
-    if (showAddAlbumSheet) {
-        AddAlbumBottomSheet(
-            accounts = accounts,
-            activeAccount = activeAccount,
-            albums = savedAlbums,
-            onDismiss = { showAddAlbumSheet = false },
-            onSaveAlbum = { keyOrUrl, nickname, targetEmail ->
-                val created = onAddAlbum(keyOrUrl, nickname, targetEmail)
-                onChoiceSelected(AlbumChoice.CustomAlbum(created))
-                created
-            }
-        )
     }
 }
 

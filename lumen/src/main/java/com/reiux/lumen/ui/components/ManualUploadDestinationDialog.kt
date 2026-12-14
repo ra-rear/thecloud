@@ -45,8 +45,6 @@ fun ManualUploadDestinationDialog(
     pendingReplacementNames: List<String> = emptyList(),
     onSwitchToReplacement: () -> Unit = {},
     onDiscardReplacement: () -> Unit = {},
-    onAddAlbum: (keyOrUrl: String, nickname: String, targetEmail: String?) -> com.reiux.lumen.data.network.GoogleAlbum = { k, n, e -> com.reiux.lumen.data.network.GoogleAlbum(k, n, e) },
-    onOpenAlbumManager: () -> Unit = {},
     onConfirm: (targetAlbumMode: AlbumTargetMode, customAlbumName: String?, customAlbumNickname: String?) -> Unit = { _, _, _ -> },
     onConfirmWithAccount: ((targetAccount: com.reiux.lumen.data.model.GoogleAccount?, targetAlbumMode: AlbumTargetMode, customAlbumName: String?, customAlbumNickname: String?) -> Unit)? = null,
     onDismiss: () -> Unit
@@ -242,9 +240,7 @@ fun ManualUploadDestinationDialog(
                     accounts = accounts,
                     activeAccount = chosenAccount,
                     isManualUploadDialog = true,
-                    currentMonthName = currentMonth,
-                    onAddAlbum = onAddAlbum,
-                    onOpenAlbumManager = onOpenAlbumManager
+                    currentMonthName = currentMonth
                 )
             }
         },

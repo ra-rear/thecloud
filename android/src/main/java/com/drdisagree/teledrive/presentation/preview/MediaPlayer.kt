@@ -838,8 +838,8 @@ fun GPhotosExoVideoPlayer(
             .setBufferDurationsMs(
                 /* minBufferMs = */ 8_000,
                 /* maxBufferMs = */ 35_000,
-                /* bufferForPlaybackMs = */ 550,
-                /* bufferForPlaybackAfterRebufferMs = */ 1_500
+                /* bufferForPlaybackMs = */ 250,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_000
             )
             .build()
         val builder = ExoPlayer.Builder(context, renderers)

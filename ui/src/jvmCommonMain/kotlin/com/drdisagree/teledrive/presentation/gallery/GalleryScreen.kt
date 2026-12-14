@@ -126,6 +126,7 @@ import com.drdisagree.teledrive.presentation.components.RefreshableContent
 import com.drdisagree.teledrive.presentation.components.RenameDialog
 import com.drdisagree.teledrive.presentation.components.SortMenu
 import com.drdisagree.teledrive.presentation.components.VerticalScrollbar
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import com.drdisagree.teledrive.presentation.components.glass.GlassBackdrop
 import com.drdisagree.teledrive.presentation.components.glass.GlassScaffold
 import com.drdisagree.teledrive.presentation.components.glass.GlassStyles
@@ -1119,6 +1120,7 @@ fun GalleryScreen(
                                                 },
                                                 onLongClick = { viewModel.toggleSelection(file.id) },
                                                 modifier = Modifier
+                                                    .colorOsSpringPress(0.965f)
                                                     .then(pointerItem(index))
                                                     .keyboardCollectionItem(gridKeyboard, index)
                                             )
