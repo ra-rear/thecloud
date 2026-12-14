@@ -6,6 +6,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,7 +32,6 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -52,6 +53,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import com.drdisagree.teledrive.presentation.components.LiquidGlassSlider
 import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
@@ -78,6 +80,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import com.drdisagree.teledrive.presentation.components.FocusRingHost
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
@@ -386,10 +391,11 @@ fun PlayerControls(
                                 )
                             }
                             if (!audioOnly && qualities.isNotEmpty() && onSelectQuality != null) {
-                                ControlButton(
-                                    icon = Icons.Filled.HighQuality,
-                                    description = "Video quality (${selectedQuality ?: qualities.first()})",
-                                    active = selectedQuality != null && !selectedQuality.equals("Auto", ignoreCase = true),
+                                val currentQuality = selectedQuality ?: qualities.first()
+                                QualityControlButton(
+                                    label = qualityBadgeLabel(currentQuality),
+                                    description = "Video quality ($currentQuality)",
+                                    active = !currentQuality.equals("Auto", ignoreCase = true),
                                     onClick = {
                                         onInteraction()
                                         showQualities = true
@@ -778,6 +784,57 @@ private fun ControlButton(
         Icon(imageVector = icon, contentDescription = description)
     }
 }
+
+@Composable
+private fun QualityControlButton(
+    label: String,
+    description: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = if (active) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+            } else {
+                playerSurfaceColor().copy(alpha = SURFACE_ALPHA)
+            },
+            contentColor = playerContentColor(),
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (active) {
+                    playerContentColor().copy(alpha = 0.45f)
+                } else {
+                    playerContentColor().copy(alpha = 0.24f)
+                }
+            ),
+            modifier = Modifier
+                .height(40.dp)
+                .colorOsSpringPress(0.88f, pullStrength = 1.1f)
+        ) {
+            Box(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+private fun qualityBadgeLabel(quality: String): String =
+    if (quality.equals("Original", ignoreCase = true)) "Orig" else quality
 
 private val LocalOverVideo = compositionLocalOf { true }
 

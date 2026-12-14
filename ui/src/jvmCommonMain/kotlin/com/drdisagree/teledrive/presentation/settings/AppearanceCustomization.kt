@@ -7,7 +7,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -250,6 +253,12 @@ fun RedesignedAppearanceSection(
                 onChange = { value -> viewModel.update { it.copy(workspaceBarHeightDp = value) } }
             )
         }
+        add {
+            UiScaleDpiSliderRow(
+                percent = prefs.uiScalePercent,
+                onChange = { value -> viewModel.update { it.copy(uiScalePercent = value.coerceIn(70, 120)) } }
+            )
+        }
     }
 
     SettingsGroup(stringResource(Res.string.settings_group_content)) {
@@ -429,4 +438,65 @@ private fun CustomAppNameDialog(
             }
         }
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UiScaleDpiSliderRow(
+    percent: Int,
+    onChange: (Int) -> Unit
+) {
+    val presets = remember {
+        listOf(
+            75 to "75% Small",
+            85 to "85% Compact",
+            95 to "95% Cozy",
+            100 to "100% Default",
+            110 to "110% Large"
+        )
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SettingsSliderRow(
+            title = "App DPI & UI scale",
+            value = percent,
+            range = 70..120,
+            discrete = false,
+            valueLabel = { "$it%" },
+            onChange = onChange
+        )
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            presets.forEach { (value, label) ->
+                val active = percent == value
+                Surface(
+                    onClick = { onChange(value) },
+                    shape = RoundedCornerShape(50),
+                    color = if (active) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        ColorOsStyle.subtleCardColor(MaterialTheme.colorScheme.surfaceContainerLow)
+                    },
+                    border = ColorOsStyle.glassBorder(emphasized = active),
+                    modifier = Modifier.colorOsSpringPress(0.94f)
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = if (active) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
+    }
 }

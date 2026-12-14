@@ -157,7 +157,7 @@ fun DeviceFoldersScreen(
     onAssignAlbum: (LocalMediaFolder, AlbumTargetMode, String?, String?, String?) -> Unit,
     onAddCustomFolder: (BackupFolder) -> Unit,
     onAddAlbum: (keyOrUrl: String, nickname: String, targetEmail: String?) -> GoogleAlbum,
-    onOpenAlbumManager: () -> Unit,
+    onRefreshAlbums: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -313,10 +313,7 @@ fun DeviceFoldersScreen(
             activeAccount = targetAccount,
             remoteAlbums = remoteAlbums,
             onAddAlbum = onAddAlbum,
-            onOpenAlbumManager = {
-                showCustomFolderDialog = false
-                onOpenAlbumManager()
-            },
+            onRefreshAlbums = onRefreshAlbums,
             onDismiss = { showCustomFolderDialog = false },
             onAddFolder = { folder ->
                 if (isAllowedBackupFolderPath(folder.path)) {
@@ -389,11 +386,7 @@ fun DeviceFoldersScreen(
             activeAccount = pickerAccount,
             folderDisplayName = existing?.displayName ?: folder.displayName,
             onAddAlbum = onAddAlbum,
-            onOpenAlbumManager = {
-                albumPickerTargetPath = null
-                albumPickerAccountEmail = null
-                onOpenAlbumManager()
-            },
+            onRefreshAlbums = onRefreshAlbums,
             onDismiss = {
                 albumPickerTargetPath = null
                 albumPickerAccountEmail = null

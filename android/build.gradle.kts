@@ -120,7 +120,7 @@ android {
                 "META-INF/com/android/build/gradle/app-metadata.properties",
                 "**/*.proto",
                 "google/protobuf/*.proto",
-                "kotlin/**/*.kotlin_builtins",
+                "**/*.kotlin_builtins",
                 "okhttp3/internal/publicsuffix/NOTICE"
             )
         }

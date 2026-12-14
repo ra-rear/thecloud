@@ -71,7 +71,7 @@ fun FileGridItem(
     val cardBorder = if (!compact || selected) ColorOsStyle.glassBorder() else null
     Column(
         modifier = modifier
-            .then(if (compact) Modifier else Modifier.colorOsSpringPress(0.965f))
+            .colorOsSpringPress(if (compact) 0.95f else 0.965f)
             .clip(cardShape)
             .background(background)
             .then(if (cardBorder != null) Modifier.border(cardBorder, cardShape) else Modifier)

@@ -30,8 +30,14 @@
 -renamesourcefileattribute SourceFile
 -assumenosideeffects class kotlin.jvm.internal.Intrinsics {
     static void checkNotNullParameter(...);
+    static void checkParameterIsNotNull(...);
     static void checkNotNullExpressionValue(...);
     static void checkExpressionValueIsNotNull(...);
+    static void checkReturnedValueIsNotNull(...);
+    static void checkFieldIsNotNull(...);
+}
+-assumenosideeffects class kotlinx.coroutines.DebugKt {
+    *;
 }
 -assumenosideeffects class androidx.compose.runtime.ComposerKt {
     void sourceInformation(...);

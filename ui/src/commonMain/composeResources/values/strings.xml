@@ -1,4 +1,4 @@
-﻿<resources>
+<resources>
     <!-- App-wide -->
     <string name="app_name">The Cloud</string>
     <string name="app_backed_up">Backed up</string>
@@ -143,11 +143,6 @@
     <string name="date_yesterday">Yesterday</string>
 
     <!-- App lock -->
-    <string name="lock_no_screen_lock">Screen lock is not available on this device. Unlocking.</string>
-    <string name="lock_prompt_title">Unlock TeleDrive</string>
-    <string name="lock_screen_title">TeleDrive is locked</string>
-    <string name="lock_too_many_attempts">Too many attempts. Try again later.</string>
-    <string name="lock_unlock">Unlock</string>
     <string name="session_broken_action">Sign in again</string>
     <string name="session_broken_message">This device can no longer read its saved Telegram session. It usually happens after restoring a backup onto another device or changing the screen lock. Your files are safe in the channel. Sign in again to reach them.</string>
     <string name="session_broken_title">Session unreadable</string>
@@ -634,8 +629,6 @@
     <string name="settings_section_permissions_title">Permissions</string>
     <string name="settings_section_playback_subtitle">Streaming, background audio</string>
     <string name="settings_section_playback_title">Playback</string>
-    <string name="settings_section_security_subtitle">App lock, encryption</string>
-    <string name="settings_section_security_title">Security</string>
     <string name="settings_section_storage_subtitle">Cache, trash auto-clear</string>
     <string name="settings_section_storage_title">Storage</string>
 
@@ -713,7 +706,6 @@
     <!-- Settings: security -->
     <string name="settings_app_lock">App lock</string>
     <string name="settings_auto_lock">Auto-lock after</string>
-    <string name="settings_back_encryption_key">Back up encryption key</string>
     <string name="settings_block_screenshots">Block screenshots</string>
     <string name="settings_block_screenshots_app_lock">Always on while App lock is on</string>
     <string name="settings_change_passphrase">Change recovery passphrase</string>
@@ -721,28 +713,16 @@
     <string name="settings_encrypt_thumbnails">Encrypt thumbnails</string>
     <string name="settings_encrypt_uploads">Encrypt uploads</string>
     <string name="settings_encryption_stays_off">Encryption stays off until a passphrase is set</string>
-    <string name="settings_enter_passphrase_used_backing">Enter the passphrase you used when backing up the key.</string>
     <string name="settings_files_sealed_leaving_device">Files are sealed before leaving this device. Needs a recovery passphrase.</string>
-    <string name="settings_forgot_show_hint">Forgot it? Show hint</string>
     <string name="settings_hides_app_screenshots_screen">Hides the app from screenshots, screen recording and the recent apps preview</string>
-    <string name="settings_hint_optional">Hint (optional)</string>
     <string name="settings_key_backup_stored">Key backup is stored in your Telegram channel</string>
-    <string name="settings_no_key_backup_found">No key backup was found in your storage channel.</string>
     <string name="settings_no_recovery_passphrase">No recovery passphrase</string>
-    <string name="settings_passphrase">Passphrase</string>
-    <string name="settings_passphrase_min_length">At least %1$d characters</string>
-    <string name="settings_passphrases_do_not_match">Passphrases do not match</string>
     <string name="settings_protects_cached_previews_device">Protects cached previews with a device-only key. No passphrase needed. Slower gallery.</string>
-    <string name="settings_reading_hint">Reading hint…</string>
-    <string name="settings_repeat_passphrase">Repeat passphrase</string>
     <string name="settings_require_fingerprint_screen_lock">Require fingerprint or screen lock</string>
     <string name="settings_required_before_encrypt">Required before uploads can be encrypted</string>
-    <string name="settings_required_encryption_key_wrapped">Required for encryption. Your key is wrapped with this passphrase and stored in your Telegram channel, so you can recover files on a new device. Telegram never sees the passphrase.</string>
     <string name="settings_restore_encryption_key">Restore encryption key</string>
-    <string name="settings_save_backup">Save backup</string>
     <string name="settings_set">Set</string>
     <string name="settings_set_passphrase">Set recovery passphrase</string>
-    <string name="settings_stored_unencrypted_never_put">Stored unencrypted. Never put the passphrase here.</string>
     <string name="settings_turn_off_app_lock">Turn off app lock</string>
     <string name="settings_unlock_files_encrypted_earlier">Unlock files encrypted with an earlier passphrase, on this device or another one</string>
     <string name="settings_uploads_stay_unencrypted_set">Uploads stay unencrypted until you set one. Files already encrypted on this device can still be covered.</string>
@@ -765,7 +745,6 @@
     <string name="settings_shows_hidden_collection_home">Shows the Hidden collection on the home screen</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_language">Language</string>
-    <string name="settings_app_icon">App icon</string>
     <string name="settings_theme_color">Theme color</string>
     <string name="settings_color_style">Color style</string>
     <string name="settings_color_style_system">Follows system colors</string>
@@ -777,61 +756,18 @@
     <string name="settings_stretch_effect_summary">Interactive rubber pull and bouncy spring feedback across buttons, cards, and bars.</string>
     <string name="settings_overscroll_stretch">Scroll overscroll stretch</string>
     <string name="settings_overscroll_stretch_summary">Snappy elastic bounce when scrolling past the top or bottom of a list.</string>
-    <string name="settings_workspace_bar_group">Top switch bar</string>
     <string name="settings_workspace_bar_width">Switch bar length</string>
     <string name="settings_workspace_bar_height">Switch bar breadth</string>
     <string name="settings_custom_app_name">Custom app name</string>
     <string name="settings_custom_app_name_default">The Cloud (Default)</string>
-    <string name="settings_custom_app_name_hint">Shown in app headers and switcher</string>
-    <string name="settings_custom_app_name_reset">Reset to default</string>
     <string name="settings_customize_look">Look &amp; theme</string>
     <string name="settings_customize_effects">Effects &amp; glass</string>
     <string name="settings_customize_nav">Navigation bar</string>
-    <string name="settings_customize_nav_summary">Style, size, transparency, blur, lens, glow, labels, stretch</string>
-    <string name="settings_card_style">Card style</string>
-    <string name="settings_sheet_style">Sheet style</string>
     <string name="settings_glass_intensity">Glass transparency</string>
     <string name="settings_glass_blur">Blur intensity</string>
     <string name="settings_launcher_icon_note">Choose a preset app icon style. Your launcher updates shortly after switching.</string>
-    <string name="settings_nav_style">Navigation bar style</string>
-    <string name="settings_nav_size">Size</string>
-    <string name="settings_nav_spacing">Spacing from edges</string>
-    <string name="settings_nav_transparency">Transparency</string>
-    <string name="settings_nav_blur">Blur</string>
-    <string name="settings_nav_lens_group">Selection lens</string>
-    <string name="settings_nav_lens_size">Lens size</string>
-    <string name="settings_nav_lens_zoom">Lens zoom</string>
-    <string name="settings_nav_lens_refraction">Lens refraction</string>
-    <string name="settings_nav_lens_frost">Lens frost</string>
-    <string name="settings_nav_tab_motion">Tab motion</string>
-    <string name="settings_nav_tab_motion_summary">Optical lens glide and bounce when switching tabs</string>
-    <string name="settings_nav_bar_stretch">Bar stretch</string>
-    <string name="settings_nav_bar_stretch_summary">Elastic drag-follow stretch on the navigation bar</string>
-    <string name="settings_nav_tab_glow">Tab glow</string>
-    <string name="settings_nav_labels">Tab names</string>
-    <string name="settings_nav_labels_summary">Show each tab's label beside or under its icon</string>
-    <string name="settings_nav_fixed">Keep bar fixed</string>
-    <string name="settings_nav_fixed_summary">Keep the bottom navigation bar visible while scrolling</string>
-    <string name="settings_nav_reset">Reset navigation bar to default</string>
-    <string name="settings_nav_reset_summary">Restore default style, size, spacing, glass, lens, glow, and labels</string>
-    <string name="tab_glow_off">Off</string>
-    <string name="tab_glow_tabs">Tab colors</string>
-    <string name="tab_glow_accent">Accent</string>
-    <string name="tab_glow_white">White / Grey</string>
-    <string name="nav_style_classic">Classic</string>
-    <string name="nav_style_glassy">Glassy glass</string>
-    <string name="nav_style_jelly">Minimal jelly</string>
-    <string name="card_style_plain">Minimal plain</string>
-    <string name="card_style_minimal">Accent minimal</string>
-    <string name="card_style_frosted">Frosted glass</string>
-    <string name="card_style_lit_rim">Lit rim</string>
-    <string name="card_style_dual_light">Dual light</string>
-    <string name="sheet_style_glass">Frosted glass</string>
-    <string name="sheet_style_amoled">AMOLED black</string>
-    <string name="sheet_style_mist">Mist blur</string>
     <string name="workspace_teledrive">TeleDrive</string>
     <string name="workspace_lumen">G-photos</string>
-    <string name="settings_app_icon_note_android">Some launchers remove the home screen shortcut when the icon changes.</string>
     <string name="settings_app_icon_note_desktop">Changes the window and taskbar icon while TeleDrive is running.</string>
     <string name="language_system">System default</string>
     <string name="language_english">English</string>
@@ -971,27 +907,6 @@
     <string name="picker_use_saf">Use System SAF Picker</string>
 
     <!-- About -->
-    <string name="about_auto_check">Check automatically</string>
-    <string name="about_auto_check_summary">Looks for a new release once a day</string>
-    <string name="about_check_updates">Check for updates</string>
-    <string name="about_check_updates_summary">Compares this build with the latest release</string>
-    <string name="about_checking">Checking…</string>
-    <string name="about_donate">Buy me a coffee</string>
-    <string name="about_donate_summary">Support the work behind the app</string>
-    <string name="about_no_update">You are on the latest version</string>
-    <string name="about_section_project">Project</string>
-    <string name="about_section_updates">Updates</string>
-    <string name="about_source_code">Source code</string>
-    <string name="about_source_code_summary">Browse the project on GitHub</string>
-    <string name="about_tagline">Your own cloud drive, stored in a private Telegram channel.</string>
-    <string name="about_telegram">Telegram channel</string>
-    <string name="about_telegram_summary">Release announcements and discussion</string>
-    <string name="about_update_download">Download</string>
-    <string name="about_update_from">Installed %1$s, available %2$s</string>
-    <string name="about_update_later">Later</string>
-    <string name="about_update_ready">Version %1$s is ready to download</string>
-    <string name="about_update_title">Update to %1$s</string>
-    <string name="about_version">Version %1$s</string>
 
     <!-- Snackbar messages -->
     <string name="message_backing_up_new_folder">Backing up new folder</string>

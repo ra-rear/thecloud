@@ -169,7 +169,7 @@ fun BackupScreen(
     onUploadFiles: (List<Uri>) -> Unit,
     onUploadFilesWithAlbumTarget: (List<Uri>, GoogleAccount?, com.reiux.lumen.data.model.AlbumTargetMode, String?, String?) -> Unit = { _, _, _, _, _ -> },
     onAddAlbum: (keyOrUrl: String, nickname: String, targetEmail: String?) -> com.reiux.lumen.data.network.GoogleAlbum = { k, n, e -> com.reiux.lumen.data.network.GoogleAlbum(k, n, e) },
-    onOpenAlbumManager: () -> Unit = {},
+    onRefreshAlbums: () -> Unit = {},
     onPauseBackup: () -> Unit = {},
     onResumeBackup: () -> Unit = {},
     onCancelBackup: () -> Unit = {},
@@ -195,7 +195,6 @@ fun BackupScreen(
     onNavigateToAccounts: () -> Unit,
     accountBlock: AccountBlock? = null,
     onClearBlock: () -> Unit = {},
-    isAlbumsScreenOpen: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -335,7 +334,7 @@ fun BackupScreen(
     }
     val actualIsOffline = !isOnline
 
-    if (pendingPickedUris != null && !isAlbumsScreenOpen) {
+    if (pendingPickedUris != null) {
         com.reiux.lumen.ui.components.ManualUploadDestinationDialog(
             itemCount = pendingPickedUris.size,
             fileNames = pendingPickedFileNames,
@@ -344,7 +343,7 @@ fun BackupScreen(
             remoteAlbums = remoteAlbums,
             isOnline = !actualIsOffline,
             onAddAlbum = onAddAlbum,
-            onOpenAlbumManager = onOpenAlbumManager,
+            onRefreshAlbums = onRefreshAlbums,
             onConfirm = { albumMode, customName, customNickname ->
                 onUploadFilesWithAlbumTarget(pendingPickedUris, selectedAccount, albumMode, customName, customNickname)
                 pendingPickedUriStrings = null
@@ -478,7 +477,7 @@ fun BackupScreen(
                                     hasMissingAlbum = hasMissingAlbum,
                                     missingAlbum = missingAlbum,
                                     isOffline = actualIsOffline,
-                                    onOpenAlbums = onOpenAlbumManager,
+                                    onOpenAlbums = onRefreshAlbums,
                                     scanState = scanState,
                                     accountBlock = null,
                                     selectedAccount = selectedAccount,
@@ -548,7 +547,7 @@ fun BackupScreen(
                                 hasMissingAlbum = hasMissingAlbum,
                                 missingAlbum = missingAlbum,
                                 isOffline = actualIsOffline,
-                                onOpenAlbums = onOpenAlbumManager,
+                                onOpenAlbums = onRefreshAlbums,
                                 scanState = scanState,
                                 accountBlock = null,
                                 selectedAccount = selectedAccount,
@@ -638,7 +637,7 @@ fun BackupScreen(
                     hasMissingAlbum = hasMissingAlbum,
                     missingAlbum = missingAlbum,
                     isOffline = actualIsOffline,
-                    onOpenAlbums = onOpenAlbumManager,
+                    onOpenAlbums = onRefreshAlbums,
                     scanState = scanState,
                     accountBlock = accountBlock,
                     selectedAccount = selectedAccount,
@@ -722,7 +721,7 @@ fun BackupScreen(
                     hasMissingAlbum = hasMissingAlbum,
                     missingAlbum = missingAlbum,
                     isOffline = actualIsOffline,
-                    onOpenAlbums = onOpenAlbumManager,
+                    onOpenAlbums = onRefreshAlbums,
                     scanState = scanState,
                     accountBlock = accountBlock,
                     selectedAccount = selectedAccount,
@@ -1766,9 +1765,9 @@ private fun HeroBackupCard(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Rounded.FolderCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.btn_open_album_manager))
+                        Text("Refresh Google Photos Albums")
                     }
                 }
             } else if (isPaused) {

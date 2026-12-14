@@ -298,62 +298,57 @@ fun CloudAboutSection(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Modern Hero App Identity Card
+        // Compact Modern Hero Identity Card
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            shape = RoundedCornerShape(24.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            shape = RoundedCornerShape(20.dp),
             color = ColorOsStyle.cardContainerColor(MaterialTheme.colorScheme.surfaceContainer),
             border = ColorOsStyle.glassBorder(emphasized = true)
         ) {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
+                    Icon(
+                        imageVector = Icons.Rounded.Cloud,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Cloud,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(32.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = appName,
-                            style = MaterialTheme.typography.headlineSmall,
+                            style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = "Unified encrypted cloud & photos hub",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        AboutBadge(text = "v$appVersion", emphasized = true)
                     }
-                }
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AboutBadge(text = "v$appVersion", emphasized = true)
-                    AboutBadge(text = CloudRepoLinks.PACKAGE_ID)
-                    AboutBadge(text = "Android 10–17")
-                    AboutBadge(text = "Apache-2.0")
+                    Text(
+                        text = CloudRepoLinks.PACKAGE_ID,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -502,12 +497,12 @@ fun CloudAboutSection(
             }
         }
 
-        // Repository & Support Links
-        SettingsGroup("Support, Ideas & Links") {
+        // Compact Community, Ideas & Source Links
+        SettingsGroup("Community & Links") {
             add {
                 SettingsClickRow(
-                    title = "Telegram Support & Ideas Group",
-                    subtitle = "t.me/thecloudofficial · Suggest ideas, share feedback & report bugs",
+                    title = "Telegram Support & Ideas",
+                    subtitle = "t.me/thecloudofficial · Suggest ideas & report bugs",
                     icon = Icons.Rounded.Forum,
                     onClick = { uriHandler.openUri(CloudRepoLinks.TELEGRAM_SUPPORT_URL) },
                     trailing = {
@@ -515,15 +510,15 @@ fun CloudAboutSection(
                             imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 )
             }
             add {
                 SettingsClickRow(
-                    title = "GitHub Issues & Feature Requests",
-                    subtitle = "Report bugs or propose improvements on GitHub Issues",
+                    title = "GitHub Issues",
+                    subtitle = "Report bugs or feature requests",
                     icon = Icons.Rounded.BugReport,
                     onClick = { uriHandler.openUri(CloudRepoLinks.ISSUES_URL) },
                     trailing = {
@@ -531,15 +526,15 @@ fun CloudAboutSection(
                             imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 )
             }
             add {
                 SettingsClickRow(
-                    title = "GitHub Repository",
-                    subtitle = CloudRepoLinks.REPO_URL,
+                    title = "Source Repository",
+                    subtitle = "github.com/ra-rear/thecloud",
                     icon = Icons.Rounded.Code,
                     onClick = { uriHandler.openUri(CloudRepoLinks.REPO_URL) },
                     trailing = {
@@ -547,59 +542,19 @@ fun CloudAboutSection(
                             imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 )
             }
-            add {
-                SettingsClickRow(
-                    title = "Releases & Downloads",
-                    subtitle = CloudRepoLinks.RELEASES_PAGE_URL,
-                    icon = Icons.Rounded.Download,
-                    onClick = { uriHandler.openUri(CloudRepoLinks.RELEASES_PAGE_URL) },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                )
-            }
-            add {
-                SettingsClickRow(
-                    title = "Open Source License",
-                    subtitle = "Apache License 2.0",
-                    icon = Icons.Rounded.Gavel,
-                    onClick = { uriHandler.openUri(CloudRepoLinks.REPO_URL) }
-                )
-            }
         }
 
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = ColorOsStyle.subtleCardColor(MaterialTheme.colorScheme.surfaceContainerLow),
-            border = ColorOsStyle.glassBorder()
-        ) {
-            Text(
-                text = "Have an idea or spotted a bug? Please suggest your ideas and report bugs in our Telegram support group (t.me/thecloudofficial) or on GitHub Issues.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(14.dp)
-            )
-        }
-
-        // Credits: TeleDrive & Lumen ONLY
-        SettingsGroup("Credits & Acknowledgments") {
+        // Compact Credits & Acknowledgments
+        SettingsGroup("Credits") {
             add {
                 SettingsClickRow(
                     title = "TeleDrive",
-                    subtitle = "Mahmud0808/TeleDrive · Unlimited cloud drive, gallery & TDLib encryption core",
+                    subtitle = "Mahmud0808/TeleDrive · Cloud storage & gallery core",
                     icon = Icons.Rounded.Favorite,
                     onClick = { uriHandler.openUri(CloudRepoLinks.TELEDRIVE_URL) },
                     trailing = {
@@ -607,7 +562,7 @@ fun CloudAboutSection(
                             imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 )
@@ -615,7 +570,7 @@ fun CloudAboutSection(
             add {
                 SettingsClickRow(
                     title = "Lumen",
-                    subtitle = "Reiux/lumen-android · G-photos backup engine, album sync & upload worker",
+                    subtitle = "Reiux/lumen-android · G-photos backup engine",
                     icon = Icons.Rounded.Favorite,
                     onClick = { uriHandler.openUri(CloudRepoLinks.LUMEN_URL) },
                     trailing = {
@@ -623,7 +578,7 @@ fun CloudAboutSection(
                             imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 )
@@ -631,7 +586,7 @@ fun CloudAboutSection(
             add {
                 SettingsClickRow(
                     title = "MeeTube",
-                    subtitle = "yashoncode/meetube · Liquid Glass UI design & in-app update sheet flow",
+                    subtitle = "yashoncode/meetube · Liquid Glass & updater design",
                     icon = Icons.Rounded.Favorite,
                     onClick = { uriHandler.openUri(CloudRepoLinks.MEETUBE_URL) },
                     trailing = {
@@ -639,7 +594,7 @@ fun CloudAboutSection(
                             imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 )
@@ -647,7 +602,7 @@ fun CloudAboutSection(
             add {
                 SettingsClickRow(
                     title = "TDLib",
-                    subtitle = "Telegram Database Library · Cross-platform encrypted transport",
+                    subtitle = "Telegram Database Library · Encrypted transport",
                     icon = Icons.Rounded.Favorite,
                     onClick = { uriHandler.openUri(CloudRepoLinks.TDLIB_URL) },
                     trailing = {
@@ -655,7 +610,7 @@ fun CloudAboutSection(
                             imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 )

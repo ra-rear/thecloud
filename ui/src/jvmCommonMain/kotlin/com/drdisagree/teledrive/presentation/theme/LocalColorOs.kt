@@ -26,7 +26,8 @@ data class FlowCustomization(
     val workspaceBarWidthPercent: Int = 52,
     val workspaceBarHeightDp: Int = 40,
     val glassIntensityPercent: Int = 75,
-    val glassBlurPercent: Int = 65
+    val glassBlurPercent: Int = 65,
+    val uiScalePercent: Int = 100
 ) {
     fun resolvedAppName(defaultName: String = "The Cloud"): String =
         customAppName.trim().ifEmpty { defaultName }

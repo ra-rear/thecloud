@@ -112,20 +112,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadAlbums() {
         viewModelScope.launch {
-            val emails = accounts.value.map { it.email }.toSet().ifEmpty {
+            val accList = accounts.value
+            val emails = accList.map { it.email }.toSet().ifEmpty {
                 setOfNotNull(selectedAccount.value?.email)
             }
             if (emails.isEmpty()) return@launch
             _isFetchingAlbums.value = true
             try {
-                val fetched = withContext(Dispatchers.IO) {
-                    settingsRepo.getAllRecentAlbums(emails)
+                val engine = com.reiux.lumen.LumenEngine.get(getApplication())
+                val merged = LinkedHashMap<String, com.reiux.lumen.data.network.GoogleAlbum>()
+                withContext(Dispatchers.IO) {
+                    val localSaved = settingsRepo.getAllRecentAlbums(emails)
+                    for (acc in accList) {
+                        val webPage = runCatching { engine.photosWebClient.getAlbums(acc, pageId = null) }.getOrNull()
+                        if (webPage != null) {
+                            for (webAlbum in webPage.albums) {
+                                settingsRepo.saveAlbumMediaKey(acc.email, webAlbum.title, webAlbum.mediaKey)
+                                val idKey = "${acc.email.lowercase()}:${webAlbum.mediaKey}"
+                                merged[idKey] = com.reiux.lumen.data.network.GoogleAlbum(
+                                    mediaKey = webAlbum.mediaKey,
+                                    title = webAlbum.title,
+                                    accountEmail = acc.email,
+                                    isMissing = false
+                                )
+                            }
+                        }
+                    }
+                    for (saved in localSaved) {
+                        val idKey = "${saved.accountEmail.orEmpty().lowercase()}:${saved.mediaKey}"
+                        if (idKey !in merged) {
+                            merged[idKey] = saved
+                        }
+                    }
                 }
-                _remoteAlbums.value = fetched
+                _remoteAlbums.value = merged.values.toList()
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                com.reiux.lumen.util.LumenLogger.w("UI") { "Failed to fetch recent albums: ${e.message}" }
+                com.reiux.lumen.util.LumenLogger.w("UI") { "Failed to fetch web albums: ${e.message}" }
             } finally {
                 _isFetchingAlbums.value = false
             }
@@ -146,11 +170,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         previousAccountEmail: String? = null
     ): com.reiux.lumen.data.network.GoogleAlbum {
         val accountEmail = targetAccountEmail ?: selectedAccount.value?.email ?: ""
-        val resolvedKey = com.reiux.lumen.data.network.GooglePhotosClient().resolveAlbumInput(keyOrUrl)
+        val engine = com.reiux.lumen.LumenEngine.get(getApplication())
+        val resolvedKey = engine.photosClient.resolveAlbumInput(keyOrUrl)
         val titleToSave = nickname?.ifBlank { null } ?: resolvedKey.ifBlank { keyOrUrl.trim() }
 
         settingsRepo.saveAlbumMediaKey(accountEmail, titleToSave, resolvedKey, previousAccountEmail)
-        return com.reiux.lumen.data.network.GoogleAlbum(mediaKey = resolvedKey, title = titleToSave, accountEmail = accountEmail)
+        val resultAlbum = com.reiux.lumen.data.network.GoogleAlbum(
+            mediaKey = resolvedKey,
+            title = titleToSave,
+            accountEmail = accountEmail
+        )
+        _remoteAlbums.value = (listOf(resultAlbum) + _remoteAlbums.value).distinctBy {
+            "${it.accountEmail.orEmpty().lowercase()}:${it.mediaKey}:${it.title}"
+        }
+        return resultAlbum
     }
 
     private val _scrollToAccountForNudge = MutableStateFlow(false)
@@ -189,7 +222,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             combine(selectedAccount, accounts) { sel, list -> Pair(sel, list) }.collect { (_, list) ->
                 val emails = list.map { it.email }.toSet()
-                _remoteAlbums.value = settingsRepo.getAllRecentAlbums(emails)
+                if (_remoteAlbums.value.isEmpty()) {
+                    _remoteAlbums.value = settingsRepo.getAllRecentAlbums(emails)
+                }
+                if (list.isNotEmpty()) {
+                    loadAlbums()
+                }
             }
         }
         viewModelScope.launch(Dispatchers.IO) {

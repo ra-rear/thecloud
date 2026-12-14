@@ -143,6 +143,7 @@ class SettingsRepositoryImpl(
             sheetGlassStyle = enumOrDefault(this[PreferenceKeys.SHEET_GLASS_STYLE], defaults.sheetGlassStyle),
             glassIntensityPercent = (this[PreferenceKeys.GLASS_INTENSITY_PERCENT] ?: defaults.glassIntensityPercent).coerceIn(0, 100),
             glassBlurPercent = (this[PreferenceKeys.GLASS_BLUR_PERCENT] ?: defaults.glassBlurPercent).coerceIn(0, 100),
+            uiScalePercent = (this[PreferenceKeys.UI_SCALE_PERCENT] ?: defaults.uiScalePercent).coerceIn(70, 120),
             viewMode = enumOrDefault(this[PreferenceKeys.VIEW_MODE], defaults.viewMode),
             galleryViewMode = enumOrDefault(
                 this[PreferenceKeys.GALLERY_VIEW_MODE],
@@ -279,6 +280,7 @@ class SettingsRepositoryImpl(
         this[PreferenceKeys.SHEET_GLASS_STYLE] = prefs.sheetGlassStyle.name
         this[PreferenceKeys.GLASS_INTENSITY_PERCENT] = prefs.glassIntensityPercent
         this[PreferenceKeys.GLASS_BLUR_PERCENT] = prefs.glassBlurPercent
+        this[PreferenceKeys.UI_SCALE_PERCENT] = prefs.uiScalePercent
         this[PreferenceKeys.VIEW_MODE] = prefs.viewMode.name
         this[PreferenceKeys.GALLERY_VIEW_MODE] = prefs.galleryViewMode.name
         this[PreferenceKeys.GALLERY_GRID_SIZE] = prefs.galleryGridSize
