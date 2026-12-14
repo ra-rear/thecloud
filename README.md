@@ -18,7 +18,7 @@ Explore your full Google Photos & Teledrive library and back up privately to in 
 
 ## Contents
 
-- [About](#about) · [What's New in thecloud v2.8.0](#whats-new-in-thecloud-v280) · [Screenshots](#screenshots) · [Credits & Acknowledgments](#credits--acknowledgments) · [License](#license)
+- [About](#about) · [What's New in thecloud v2.8.0](#whats-new-in-thecloud-v280) · [Build a signed APK](#build-a-signed-apk) · [Screenshots](#screenshots) · [Credits & Acknowledgments](#credits--acknowledgments) · [License](#license)
 
 ---
 
@@ -35,6 +35,17 @@ Explore your full Google Photos & Teledrive library and back up privately to in 
 - **Adjustable interface size:** Added an app-only size slider so text and controls can be scaled without changing Android's system display density.
 - **About screen:** Reduced the identity card and removed redundant platform, license, release, and download links.
 - **Fixed Drag-to-Select Top Rows:** Pressing and dragging to select multiple photos now selects the very first rows properly in both TeleDrive Gallery and G-photos Gallery without skipping rows.
+
+## Build a signed APK
+
+The GitHub Actions workflow signs its APK with the app's release key, so it can update an installation signed by that same key. Before running the workflow, add these repository secrets under **Settings → Secrets and variables → Actions**:
+
+- `RELEASE_KEYSTORE_BASE64`: Base64-encoded contents of `teledrive-flow-release.jks`
+- `RELEASE_KEYSTORE_PASSWORD`
+- `RELEASE_KEY_ALIAS`
+- `RELEASE_KEY_PASSWORD`
+
+Keep the keystore and secret values out of the repository and chat. Create the base64 value locally with `base64 -w 0 teledrive-flow-release.jks` on Linux, `base64 teledrive-flow-release.jks | tr -d '\n'` on macOS, or `[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\teledrive-flow-release.jks"))` in Windows PowerShell. Then go to **Actions → Build Android APK → Run workflow** and download the `TheCloud-APK-signed` artifact. The workflow fails rather than producing a misleading unsigned/debug-signed artifact if a signing secret is missing.
 
 ## What's New in thecloud v2.7.0
 

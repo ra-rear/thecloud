@@ -51,14 +51,34 @@ android {
         create("release") {
             if (ciKeystore != null) {
                 storeFile = file(ciKeystore)
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEY_PASSWORD")
+                storePassword = requireNotNull(System.getenv("KEYSTORE_PASSWORD")) {
+                    "KEYSTORE_PASSWORD must be configured for CI signing."
+                }
+                keyAlias = requireNotNull(System.getenv("KEY_ALIAS")) {
+                    "KEY_ALIAS must be configured for CI signing."
+                }
+                keyPassword = requireNotNull(System.getenv("KEY_PASSWORD")) {
+                    "KEY_PASSWORD must be configured for CI signing."
+                }
             } else if (localKeystore.exists()) {
+                val localStorePassword = System.getenv("KEYSTORE_PASSWORD")
+                    ?: providers.gradleProperty("releaseStorePassword").orNull
+                val localKeyAlias = System.getenv("KEY_ALIAS")
+                    ?: providers.gradleProperty("releaseKeyAlias").orNull
+                val localKeyPassword = System.getenv("KEY_PASSWORD")
+                    ?: providers.gradleProperty("releaseKeyPassword").orNull
+                if (localStorePassword.isNullOrBlank() ||
+                    localKeyAlias.isNullOrBlank() ||
+                    localKeyPassword.isNullOrBlank()
+                ) {
+                    throw GradleException(
+                        "Set local signing credentials with KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD."
+                    )
+                }
                 storeFile = localKeystore
-                storePassword = providers.gradleProperty("releaseStorePassword").orNull ?: "teledriveflow2026"
-                keyAlias = providers.gradleProperty("releaseKeyAlias").orNull ?: "teledriveflow"
-                keyPassword = providers.gradleProperty("releaseKeyPassword").orNull ?: "teledriveflow2026"
+                storePassword = localStorePassword
+                keyAlias = localKeyAlias
+                keyPassword = localKeyPassword
             }
         }
     }

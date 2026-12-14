@@ -22,11 +22,58 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Android Debug APK
+      - name: Prepare release signing keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ] || \
+             [ -z "$RELEASE_KEYSTORE_PASSWORD" ] || \
+             [ -z "$RELEASE_KEY_ALIAS" ] || \
+             [ -z "$RELEASE_KEY_PASSWORD" ]; then
+            echo "::error::Configure all four release-signing secrets described in the README."
+            exit 1
+          fi
+
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" \
+            | base64 --decode > "$RUNNER_TEMP/teledrive-flow-release.jks"
+          chmod 600 "$RUNNER_TEMP/teledrive-flow-release.jks"
+
+      - name: Build APK signed with release key
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/teledrive-flow-release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: bash ./gradlew :android:assembleDebug
+
+      - name: Verify APK signing certificate
+        env:
+          EXPECTED_CERT_SHA256: bd:79:9b:3d:29:e8:1c:ce:ec:6f:59:2e:30:c7:28:53:e2:eb:0a:2b:bb:e5:e8:32:07:3c:7a:47:89:00:cd:0e
+        run: |
+          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$apksigner" ]; then
+            echo "::error::Android apksigner was not found."
+            exit 1
+          fi
+
+          for apk in android/build/outputs/apk/debug/*.apk; do
+            certificate="$("$apksigner" verify --print-certs "$apk" \
+              | awk -F': ' '/certificate SHA-256 digest:/ { print tolower($2); exit }')"
+            if [ "$certificate" != "$EXPECTED_CERT_SHA256" ]; then
+              echo "::error::APK signing certificate does not match the expected release certificate."
+              exit 1
+            fi
+          done
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: TheCloud-APK
+          name: TheCloud-APK-signed
           path: android/build/outputs/apk/debug/*.apk
+
+      - name: Remove release signing keystore
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/teledrive-flow-release.jks"
