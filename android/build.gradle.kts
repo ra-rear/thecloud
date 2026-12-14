@@ -26,22 +26,26 @@ android {
         localeFilters += listOf("en")
     }
 
-    val splitAbis = providers.gradleProperty("splitAbis").orNull?.toBoolean() ?: true
+    // This app ships arm64-v8a only. By default every build (local, IDE, CI, release)
+    // produces a single arm64-v8a APK. Opt back into the old multi-ABI behaviour with
+    // -PsplitAbis=true, or target a specific ABI (e.g. an emulator) with -Pabi=x86_64.
+    val splitAbis = providers.gradleProperty("splitAbis").orNull?.toBoolean() ?: false
     val targetAbi = (providers.gradleProperty("abi").orNull
-        ?: providers.gradleProperty("android.injected.build.abi").orNull)
-        ?.substringBefore(',')
-        ?.takeIf { it.isNotBlank() }
+        ?: providers.gradleProperty("android.injected.build.abi").orNull
+        ?: "arm64-v8a")
+        .substringBefore(',')
+        .takeIf { it.isNotBlank() }
 
     splits {
         abi {
-            isEnable = splitAbis || targetAbi != null
+            isEnable = true
             reset()
-            if (targetAbi != null) {
-                include(targetAbi)
-            } else {
+            if (splitAbis) {
                 include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            } else {
+                include(targetAbi ?: "arm64-v8a")
             }
-            isUniversalApk = splitAbis && targetAbi == null
+            isUniversalApk = splitAbis
         }
     }
 

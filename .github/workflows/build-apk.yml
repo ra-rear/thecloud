@@ -1,32 +1,168 @@
 name: Build Android APK
 
+# PRs and pushes only build + verify a signed artifact.
+# Tags (v*) additionally publish that exact APK to a GitHub Release.
 on:
   push:
     branches: [ "main", "master" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main", "master" ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The app ships arm64-v8a only. This is the single knob CI uses.
+  TARGET_ABI: arm64-v8a
+  # SHA-256 of the release certificate (CN=TeleDrive Flow). Every APK produced
+  # here must match this, otherwise existing installs would reject the update.
+  EXPECTED_CERT_SHA256: bd:79:9b:3d:29:e8:1c:ce:ec:6f:59:2e:30:c7:28:53:e2:eb:0a:2b:bb:e5:e8:32:07:3c:7a:47:89:00:cd:0e
+
 jobs:
-  build-apk:
+  build:
+    name: Build signed arm64-v8a APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up JDK 25
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
-          java-version: '25'
+          java-version: '21'
           distribution: 'temurin'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Android Debug APK
-        run: bash ./gradlew :android:assembleDebug
+      - name: Restore release keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "::error::Missing secret RELEASE_KEYSTORE_BASE64. CI must sign with the"
+            echo "::error::original release key, otherwise the APK cannot be installed"
+            echo "::error::over an existing The Cloud installation."
+            exit 1
+          fi
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          chmod 600 "$RUNNER_TEMP/release.jks"
 
-      - name: Upload APK
+      - name: Build release APK (arm64-v8a only)
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Missing RELEASE_KEYSTORE_PASSWORD / RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD secrets."
+            exit 1
+          fi
+          # Repo stores gradlew without the executable bit, so invoke it via bash.
+          bash ./gradlew :android:assembleRelease -Pabi="$TARGET_ABI" --stacktrace
+
+      - name: Verify signing certificate
+        run: |
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          APK="$(find android/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | head -n 1)"
+          if [ -z "$APK" ]; then
+            echo "::error::No release APK was produced."
+            exit 1
+          fi
+          echo "Checking $APK"
+          "$APKSIGNER" verify --print-certs "$APK"
+          ACTUAL="$("$APKSIGNER" verify --print-certs "$APK" \
+            | awk -F': ' '/SHA-256 digest/ {print $NF; exit}' \
+            | tr 'A-F' 'a-f')"
+          EXPECTED="$(echo "$EXPECTED_CERT_SHA256" | tr 'A-F' 'a-f')"
+          echo "expected: $EXPECTED"
+          echo "actual:   $ACTUAL"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::APK is signed with the WRONG key. It would fail to install over"
+            echo "::error::an existing The Cloud installation (INSTALL_FAILED_UPDATE_INCOMPATIBLE)."
+            exit 1
+          fi
+
+      - name: Verify arm64-v8a and package id
+        run: |
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -n 1)"
+          APK="$(find android/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | head -n 1)"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          echo "$BADGING" | grep -E '^package:|native-code' || true
+          echo "$BADGING" | grep -q "package: name='com.thecloud'" || {
+            echo "::error::Unexpected applicationId — updates would install as a separate app."
+            exit 1
+          }
+          echo "$BADGING" | grep -q "native-code: 'arm64-v8a'" || {
+            echo "::error::APK does not contain arm64-v8a native code."
+            exit 1
+          }
+          if echo "$BADGING" | grep -qE "native-code:.*'x86|native-code:.*'armeabi-v7a"; then
+            echo "::error::APK is not arm64-v8a only."
+            exit 1
+          fi
+
+      - name: Collect APK
+        run: |
+          VERSION="$(grep -m1 '^appVersion' gradle/libs.versions.toml | cut -d'"' -f2)"
+          APK="$(find android/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | head -n 1)"
+          mkdir -p dist
+          cp "$APK" "dist/thecloud.v${VERSION}-arm64-v8a.apk"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          ls -lh dist
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TheCloud-APK
-          path: android/build/outputs/apk/debug/*.apk
+          name: thecloud-arm64-v8a
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    # Only a deliberate tag push publishes; PRs and branch pushes never do.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download built APK
+        uses: actions/download-artifact@v4
+        with:
+          name: thecloud-arm64-v8a
+          path: dist
+
+      - name: Check tag matches version in libs.versions.toml
+        run: |
+          VERSION="$(grep -m1 '^appVersion' gradle/libs.versions.toml | cut -d'"' -f2)"
+          TAG="${GITHUB_REF_NAME#v}"
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "::error::Tag v$TAG does not match appVersion $VERSION."
+            exit 1
+          fi
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          body: |
+            Signed with the same **The Cloud** release key
+            (SHA-256 `bd:79:9b:3d:…:89:00:cd:0e`, `arm64-v8a`, Android 10–17).
+
+            Install this APK directly over any earlier release — no uninstall needed.
