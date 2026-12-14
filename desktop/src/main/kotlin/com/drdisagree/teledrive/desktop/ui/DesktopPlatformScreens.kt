@@ -6,7 +6,11 @@ import com.drdisagree.teledrive.presentation.platform.PlatformScreens
 object DesktopPlatformScreens : PlatformScreens {
 
     @Composable
-    override fun Preview(onBack: () -> Unit, onEditNote: (String, String) -> Unit) {
+    override fun Preview(
+        onBack: () -> Unit,
+        onEditNote: (String, String) -> Unit,
+        onUploadEdited: (path: String, folderId: String?) -> Unit
+    ) {
         DesktopPreviewScreen(onBack = onBack)
     }
 }

@@ -23,6 +23,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -87,9 +88,11 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -218,13 +221,18 @@ import com.drdisagree.teledrive.resources.preview_stream_failed
 import com.drdisagree.teledrive.resources.preview_truncated_download_view
 import com.drdisagree.teledrive.resources.preview_unarchive
 import java.io.File
+import com.reiux.lumen.ui.components.EditorSaveOption
+import com.reiux.lumen.ui.components.GPhotosEditDialog
+import com.reiux.lumen.ui.components.saveEditedImageToDevice
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -237,6 +245,7 @@ import org.koin.compose.viewmodel.koinViewModel
 fun PreviewScreen(
     onBack: () -> Unit,
     onEditNote: (String, String) -> Unit,
+    onUploadEdited: (String, String?) -> Unit,
     viewModel: PreviewViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -293,6 +302,10 @@ fun PreviewScreen(
     val liveFile by remember(pagedFile.id) { viewModel.observeFile(pagedFile.id) }
         .collectAsStateWithLifecycle(initialValue = pagedFile)
     val currentFile = liveFile ?: pagedFile
+    val currentContent by remember(currentFile.id) { viewModel.contentFor(currentFile) }
+        .collectAsStateWithLifecycle()
+    val editableImage = (currentContent as? PreviewContent.Image)?.model as? File
+    var showPhotoEditor by remember { mutableStateOf(false) }
 
     val immersive = currentFile.category == FileCategory.IMAGE ||
             currentFile.category == FileCategory.VIDEO
@@ -526,6 +539,16 @@ fun PreviewScreen(
                                             onDismissRequest = { showOverflow = false }
                                         ) {
                                             FocusRingHost {
+                                                if (editableImage != null) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("Edit photo") },
+                                                        leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                                                        onClick = {
+                                                            showOverflow = false
+                                                            showPhotoEditor = true
+                                                        }
+                                                    )
+                                                }
                                                 DropdownMenuItem(
                                                     text = {
                                                         Text(
@@ -741,6 +764,49 @@ fun PreviewScreen(
             onDismiss = { deleteTarget = null }
         )
     }
+    if (showPhotoEditor && editableImage != null) {
+        val imageFile = editableImage
+        val targetFolder = currentFile.folderId
+        GPhotosEditDialog(
+            photoKey = currentFile.id,
+            loadBitmap = {
+                withContext(Dispatchers.IO) {
+                    runCatching { BitmapFactory.decodeFile(imageFile.absolutePath) }.getOrNull()
+                }
+            },
+            saveOptions = listOf(
+                EditorSaveOption(
+                    icon = Icons.Rounded.CloudUpload,
+                    title = "TeleDrive",
+                    subtitle = "Upload as a new file in this folder"
+                ) { edited -> onUploadEdited(edited.absolutePath, targetFolder) },
+                EditorSaveOption(
+                    icon = Icons.Filled.Download,
+                    title = "This device",
+                    subtitle = "Save a copy in Pictures/The Cloud"
+                ) { edited ->
+                    playScope.launch {
+                        val saved = saveEditedImageToDevice(context, edited)
+                        Toast.makeText(
+                            context,
+                            if (saved) "Saved to device" else "Couldn't save to device",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+                EditorSaveOption(
+                    icon = Icons.Rounded.SyncAlt,
+                    title = "Both",
+                    subtitle = "TeleDrive and this device"
+                ) { edited ->
+                    onUploadEdited(edited.absolutePath, targetFolder)
+                    playScope.launch { saveEditedImageToDevice(context, edited) }
+                }
+            ),
+            onDismiss = { showPhotoEditor = false }
+        )
+    }
+
     infoTarget?.let { file ->
         FileInfoSheet(file = file, onDismiss = viewModel::dismissInfo)
     }

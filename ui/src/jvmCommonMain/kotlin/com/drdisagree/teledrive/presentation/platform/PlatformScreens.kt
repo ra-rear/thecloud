@@ -6,7 +6,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 interface PlatformScreens {
 
     @Composable
-    fun Preview(onBack: () -> Unit, onEditNote: (String, String) -> Unit)
+    fun Preview(
+        onBack: () -> Unit,
+        onEditNote: (String, String) -> Unit,
+        onUploadEdited: (path: String, folderId: String?) -> Unit
+    )
 }
 
 val LocalPlatformScreens = staticCompositionLocalOf<PlatformScreens> {

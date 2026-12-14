@@ -5,8 +5,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
+import com.drdisagree.teledrive.core.common.AppResult
+import com.drdisagree.teledrive.domain.repository.FileRepository
+import com.drdisagree.teledrive.domain.repository.TransferRepository
+import kotlinx.coroutines.launch
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -44,6 +50,9 @@ fun AppNavHost(
 ) {
     val currentEntry by navController.currentBackStackEntryAsState()
     LaunchedEffect(currentEntry) { tabSwitch.end() }
+    val fileRepository = koinInject<FileRepository>()
+    val transferRepository = koinInject<TransferRepository>()
+    val navScope = rememberCoroutineScope()
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -197,6 +206,14 @@ fun AppNavHost(
                     navController.navigateOnce(
                         Route.NoteEditor(fileId = fileId, title = title)
                     )
+                },
+                onUploadEdited = { path, folderId ->
+                    navScope.launch {
+                        when (val imported = fileRepository.importLocalFile(path, folderId)) {
+                            is AppResult.Success -> transferRepository.enqueueUpload(imported.value.id)
+                            is AppResult.Failure -> Unit
+                        }
+                    }
                 }
             )
         }

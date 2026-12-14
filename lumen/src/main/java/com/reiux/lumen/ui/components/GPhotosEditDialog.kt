@@ -1,5 +1,7 @@
 ﻿package com.reiux.lumen.ui.components
 
+import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
@@ -13,6 +15,8 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +54,7 @@ import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.Crop
@@ -103,6 +108,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -160,6 +167,17 @@ private data class EditorSnapshot(
     val blur: Float,
     val colourFocus: Float,
     val strokes: List<MarkupStroke>
+)
+
+/**
+ * One destination offered by the editor's save sheet. Hosts (G-photos, TeleDrive) decide what
+ * happens to the rendered file, so the editor never touches an upload mechanism itself.
+ */
+data class EditorSaveOption(
+    val icon: ImageVector,
+    val title: String,
+    val subtitle: String,
+    val onSelected: (File) -> Unit
 )
 
 /** Every adjustment shown by Google Photos, plus the vignette overlay. */
@@ -363,27 +381,27 @@ private fun sepiaMatrix(): AndroidColorMatrix =
     )
 
 /**
- * Native photo editor for G-photos items, styled like the ColorOS 17 gallery editor.
+ * Native photo editor, styled like the ColorOS 17 gallery editor.
  *
- * The photo itself is downloaded from Google Photos through the existing web session at full
- * resolution. Every edit is non-destructive until Save, and saving hands the rendered image to
- * [onSaveEditedPhoto] with the destination picked by the user. The G-photos (Lumen) and
- * TeleDrive upload pipelines are not modified here.
+ * [loadBitmap] supplies the full-resolution image (G-photos downloads it from Google Photos,
+ * TeleDrive reads its local preview copy). Every edit is non-destructive until Save, and saving
+ * hands the rendered file to the matching [EditorSaveOption]. Upload mechanisms are never
+ * modified here - the host decides what to do with the file.
  */
 @Composable
 fun GPhotosEditDialog(
-    item: GooglePhotosWebItem,
+    photoKey: String,
     loadBitmap: suspend () -> Bitmap?,
-    onSaveEditedPhoto: (File, GPhotosEditSaveTarget) -> Unit,
+    saveOptions: List<EditorSaveOption>,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var original by remember(item.mediaKey) { mutableStateOf<Bitmap?>(null) }
-    var working by remember(item.mediaKey) { mutableStateOf<Bitmap?>(null) }
-    var loading by remember(item.mediaKey) { mutableStateOf(true) }
-    var loadError by remember(item.mediaKey) { mutableStateOf<String?>(null) }
+    var original by remember(photoKey) { mutableStateOf<Bitmap?>(null) }
+    var working by remember(photoKey) { mutableStateOf<Bitmap?>(null) }
+    var loading by remember(photoKey) { mutableStateOf(true) }
+    var loadError by remember(photoKey) { mutableStateOf<String?>(null) }
 
     var tab by remember { mutableStateOf(GPhotosEditorTab.SUGGESTIONS) }
     var rotation by remember { mutableIntStateOf(0) }
@@ -391,6 +409,7 @@ fun GPhotosEditDialog(
     var flipV by remember { mutableStateOf(false) }
     var straighten by remember { mutableFloatStateOf(0f) }
     var cropAspect by remember { mutableStateOf<Float?>(null) }
+    var customCropRect by remember { mutableStateOf<Rect?>(null) }
 
     var adjust by remember { mutableStateOf(AdjustState()) }
     var filterIndex by remember { mutableIntStateOf(0) }
@@ -448,7 +467,7 @@ fun GPhotosEditDialog(
         restoreSnapshot(snapshot)
     }
 
-    LaunchedEffect(item.mediaKey) {
+    LaunchedEffect(photoKey) {
         loading = true
         val bitmap = runCatching { loadBitmap() }.getOrNull()
         original = bitmap
@@ -457,13 +476,13 @@ fun GPhotosEditDialog(
         loading = false
     }
 
-    LaunchedEffect(original, rotation, flipH, flipV, straighten, cropAspect) {
+    LaunchedEffect(original, rotation, flipH, flipV, cropAspect) {
         val source = original ?: return@LaunchedEffect
         deriving = true
         delay(120)
         val next = runCatching {
             withContext(Dispatchers.Default) {
-                deriveWorkingBitmap(source, rotation, flipH, flipV, straighten, cropAspect)
+                deriveWorkingBitmap(source, rotation, flipH, flipV, cropAspect)
             }
         }.getOrNull()
         if (next != null) {
@@ -530,7 +549,26 @@ fun GPhotosEditDialog(
         strokes.clear()
     }
 
-    fun saveAs(target: GPhotosEditSaveTarget) {
+    fun applyCustomCrop() {
+        val base = working ?: return
+        val crop = customCropRect ?: return
+        val x = (crop.left * base.width).roundToInt().coerceIn(0, base.width - 1)
+        val y = (crop.top * base.height).roundToInt().coerceIn(0, base.height - 1)
+        val cropWidth = (crop.width * base.width).roundToInt().coerceIn(1, base.width - x)
+        val cropHeight = (crop.height * base.height).roundToInt().coerceIn(1, base.height - y)
+        val cropped = Bitmap.createBitmap(base, x, y, cropWidth, cropHeight)
+        customCropRect = null
+        rotation = 0
+        flipH = false
+        flipV = false
+        straighten = 0f
+        cropAspect = null
+        original = cropped
+        working = cropped
+        strokes.clear()
+    }
+
+    fun saveTo(option: EditorSaveOption) {
         val base = working ?: return
         val values = colorValues
         val gray = grayValues
@@ -540,12 +578,15 @@ fun GPhotosEditDialog(
         val markup = strokes.toList()
         val exportScale = if (customSize) customScale else sizeScale
         val exportQuality = jpegQuality
+        val straightenAngle = straighten
         showSaveSheet = false
         saving = true
         scope.launch {
             val file = runCatching {
                 withContext(Dispatchers.Default) {
-                    val rendered = renderFinalBitmap(base, values, gray, vignetteStrength, blur, focus, markup)
+                    val baked = if (straightenAngle != 0f) straightenBitmap(base, straightenAngle) else base
+                    val rendered = renderFinalBitmap(baked, values, gray, vignetteStrength, blur, focus, markup)
+                    if (baked !== base) baked.recycle()
                     withContext(Dispatchers.IO) {
                         val exportBitmap = if (exportScale < 0.999f) {
                             Bitmap.createScaledBitmap(
@@ -558,7 +599,7 @@ fun GPhotosEditDialog(
                             rendered
                         }
                         val dir = File(context.cacheDir, "gphotos_edits").apply { mkdirs() }
-                        val out = File(dir, "edited_${item.mediaKey.takeLast(10)}_${System.currentTimeMillis()}.jpg")
+                        val out = File(dir, "edited_${photoKey.takeLast(10)}_${System.currentTimeMillis()}.jpg")
                         out.outputStream().use { stream ->
                             exportBitmap.compress(Bitmap.CompressFormat.JPEG, exportQuality, stream)
                         }
@@ -576,7 +617,7 @@ fun GPhotosEditDialog(
                 ).show()
                 return@launch
             }
-            onSaveEditedPhoto(file, target)
+            option.onSelected(file)
             onDismiss()
         }
     }
@@ -677,11 +718,14 @@ fun GPhotosEditDialog(
                             colorFilter = colorFilter,
                             grayValues = grayValues,
                             vignette = adjust.vignette,
+                            straighten = straighten,
                             blurPreview = blurredPreview,
                             blurStrength = blurStrength,
                             colourFocus = colourFocus,
                             strokes = strokes,
                             markupEnabled = tab == GPhotosEditorTab.MARKUP && !comparing,
+                            cropRect = customCropRect,
+                            onCropRectChange = { customCropRect = it },
                             onStrokeStart = { point ->
                                 recordChange()
                                 strokes.add(MarkupStroke(listOf(point), brushColor, brushWidth))
@@ -750,6 +794,13 @@ fun GPhotosEditDialog(
                                     rotation = rotation,
                                     flipH = flipH,
                                     flipV = flipV,
+                                    customMode = customCropRect != null,
+                                    onCustom = {
+                                        cropAspect = null
+                                        customCropRect = Rect(0.08f, 0.08f, 0.92f, 0.92f)
+                                    },
+                                    onApplyCustom = ::applyCustomCrop,
+                                    onCancelCustom = { customCropRect = null },
                                     onRotateLeft = { rotation = (rotation + 270) % 360 },
                                     onRotateRight = { rotation = (rotation + 90) % 360 },
                                     onFlip = { flipH = !flipH },
@@ -760,6 +811,7 @@ fun GPhotosEditDialog(
                                         flipV = false
                                         straighten = 0f
                                         cropAspect = null
+                                        customCropRect = null
                                     }
                                 )
                                 GPhotosEditorTab.TOOLS -> ToolsPanel(
@@ -779,7 +831,7 @@ fun GPhotosEditDialog(
                                             context.startActivity(
                                                 Intent(
                                                     Intent.ACTION_VIEW,
-                                                    Uri.parse("https://photos.google.com/photo/${item.mediaKey}")
+                                                    Uri.parse("https://photos.google.com/photo/$photoKey")
                                                 )
                                             )
                                         }
@@ -837,17 +889,20 @@ fun GPhotosEditDialog(
                                 )
                             }
                             Spacer(Modifier.weight(1f))
-                            IconButton(
-                                onClick = {},
-                                modifier = Modifier.pointerInput(Unit) {
-                                    detectTapGestures(
-                                        onPress = {
-                                            comparing = true
-                                            tryAwaitRelease()
-                                            comparing = false
-                                        }
-                                    )
-                                }
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .colorOsSpringPress(0.9f)
+                                    .pointerInput(Unit) {
+                                        detectTapGestures(
+                                            onPress = {
+                                                comparing = true
+                                                tryAwaitRelease()
+                                                comparing = false
+                                            }
+                                        )
+                                    }
+                                    .padding(12.dp)
                             ) {
                                 Icon(Icons.Rounded.Compare, contentDescription = "Compare with original", tint = MaterialTheme.colorScheme.onSurface)
                             }
@@ -926,24 +981,9 @@ fun GPhotosEditDialog(
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
                     )
                     Spacer(Modifier.height(8.dp))
-                    EditSaveOption(
-                        icon = Icons.Rounded.CloudUpload,
-                        title = "Google Photos",
-                        subtitle = "Upload to your Google Photos cloud with G-photos (Lumen)",
-                        onClick = { saveAs(GPhotosEditSaveTarget.GOOGLE_PHOTOS) }
-                    )
-                    EditSaveOption(
-                        icon = Icons.Rounded.Download,
-                        title = "This device",
-                        subtitle = "Save a copy in Pictures/The Cloud",
-                        onClick = { saveAs(GPhotosEditSaveTarget.DEVICE) }
-                    )
-                    EditSaveOption(
-                        icon = Icons.Rounded.SyncAlt,
-                        title = "Both",
-                        subtitle = "Google Photos cloud and this device",
-                        onClick = { saveAs(GPhotosEditSaveTarget.BOTH) }
-                    )
+                    saveOptions.forEach { option ->
+                        EditSaveOption(option = option) { saveTo(option) }
+                    }
                 }
             }
         }
@@ -1111,6 +1151,10 @@ private fun CropPanel(
     rotation: Int,
     flipH: Boolean,
     flipV: Boolean,
+    customMode: Boolean,
+    onCustom: () -> Unit,
+    onApplyCustom: () -> Unit,
+    onCancelCustom: () -> Unit,
     onRotateLeft: () -> Unit,
     onRotateRight: () -> Unit,
     onFlip: () -> Unit,
@@ -1122,11 +1166,55 @@ private fun CropPanel(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            item {
+                EditorChip(
+                    label = "Custom",
+                    selected = customMode,
+                    onClick = onCustom
+                )
+            }
             items(ASPECT_OPTIONS) { option ->
                 EditorChip(
                     label = option.label,
-                    selected = selectedAspect == option.ratio,
+                    selected = !customMode && selectedAspect == option.ratio,
                     onClick = { onSelectAspect(option.ratio) }
+                )
+            }
+        }
+        if (customMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.colorOsSpringPress(0.94f)
+                ) {
+                    TextButton(onClick = onApplyCustom) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Apply crop", color = MaterialTheme.colorScheme.onPrimary)
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.colorOsSpringPress(0.94f)
+                ) {
+                    TextButton(onClick = onCancelCustom) {
+                        Text("Cancel", color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+                Text(
+                    text = "Drag the corners of the frame",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -1497,15 +1585,11 @@ private fun editorSliderColors() = SliderDefaults.colors(
 )
 
 @Composable
-private fun EditSaveOption(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit
-) {
+private fun EditSaveOption(option: EditorSaveOption, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .colorOsSpringPress(0.97f)
             .clickable(onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1516,14 +1600,14 @@ private fun EditSaveOption(
             contentColor = MaterialTheme.colorScheme.onSurface
         ) {
             Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                Icon(option.icon, contentDescription = null, modifier = Modifier.size(20.dp))
             }
         }
         Spacer(Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(option.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                subtitle,
+                option.subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1539,11 +1623,14 @@ private fun EditorPreview(
     colorFilter: ColorFilter,
     grayValues: FloatArray,
     vignette: Float,
+    straighten: Float,
     blurPreview: Bitmap?,
     blurStrength: Float,
     colourFocus: Float,
     strokes: List<MarkupStroke>,
     markupEnabled: Boolean,
+    cropRect: Rect?,
+    onCropRectChange: (Rect) -> Unit,
     onStrokeStart: (Offset) -> Unit,
     onStrokePoint: (Offset) -> Unit,
     modifier: Modifier = Modifier
@@ -1552,21 +1639,85 @@ private fun EditorPreview(
     val originalImage: ImageBitmap? = remember(original) { original?.asImageBitmap() }
     val currentStart by rememberUpdatedState(onStrokeStart)
     val currentPoint by rememberUpdatedState(onStrokePoint)
+    val currentCrop by rememberUpdatedState(cropRect)
+    val currentCropChange by rememberUpdatedState(onCropRectChange)
 
     Canvas(
-        modifier = modifier.pointerInput(markupEnabled, bitmap) {
-            if (!markupEnabled) return@pointerInput
-            detectDragGestures(
-                onDragStart = { offset ->
-                    val rect = fitRect(Size(size.width.toFloat(), size.height.toFloat()), bitmap)
-                    currentStart(normalize(offset, rect))
-                },
-                onDrag = { change, _ ->
-                    change.consume()
-                    val rect = fitRect(Size(size.width.toFloat(), size.height.toFloat()), bitmap)
-                    currentPoint(normalize(change.position, rect))
-                }
-            )
+        modifier = modifier.pointerInput(cropRect != null, markupEnabled, bitmap) {
+            val imageRect = fitRect(Size(size.width.toFloat(), size.height.toFloat()), bitmap)
+            if (cropRect != null) {
+                var handle = 0
+                val touchSlop = 30.dp.toPx()
+                detectDragGestures(
+                    onDragStart = { position ->
+                        val r = currentCrop ?: return@detectDragGestures
+                        val cropPx = Rect(
+                            imageRect.left + r.left * imageRect.width,
+                            imageRect.top + r.top * imageRect.height,
+                            imageRect.left + r.right * imageRect.width,
+                            imageRect.top + r.bottom * imageRect.height
+                        )
+                        handle = when {
+                            (position - cropPx.topLeft).getDistance() < touchSlop -> 1
+                            (position - cropPx.topRight).getDistance() < touchSlop -> 2
+                            (position - cropPx.bottomLeft).getDistance() < touchSlop -> 3
+                            (position - cropPx.bottomRight).getDistance() < touchSlop -> 4
+                            cropPx.contains(position) -> 5
+                            else -> 0
+                        }
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        val r = currentCrop ?: return@detectDragGestures
+                        if (handle == 0) return@detectDragGestures
+                        val dx = dragAmount.x / imageRect.width
+                        val dy = dragAmount.y / imageRect.height
+                        val minSize = 0.08f
+                        val next = when (handle) {
+                            1 -> Rect(
+                                (r.left + dx).coerceIn(0f, r.right - minSize),
+                                (r.top + dy).coerceIn(0f, r.bottom - minSize),
+                                r.right,
+                                r.bottom
+                            )
+                            2 -> Rect(
+                                r.left,
+                                (r.top + dy).coerceIn(0f, r.bottom - minSize),
+                                (r.right + dx).coerceIn(r.left + minSize, 1f),
+                                r.bottom
+                            )
+                            3 -> Rect(
+                                (r.left + dx).coerceIn(0f, r.right - minSize),
+                                r.top,
+                                r.right,
+                                (r.bottom + dy).coerceIn(r.top + minSize, 1f)
+                            )
+                            4 -> Rect(
+                                r.left,
+                                r.top,
+                                (r.right + dx).coerceIn(r.left + minSize, 1f),
+                                (r.bottom + dy).coerceIn(r.top + minSize, 1f)
+                            )
+                            else -> {
+                                val width = r.width
+                                val height = r.height
+                                val left = (r.left + dx).coerceIn(0f, 1f - width)
+                                val top = (r.top + dy).coerceIn(0f, 1f - height)
+                                Rect(left, top, left + width, top + height)
+                            }
+                        }
+                        currentCropChange(next)
+                    }
+                )
+            } else if (markupEnabled) {
+                detectDragGestures(
+                    onDragStart = { offset -> currentStart(normalize(offset, imageRect)) },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        currentPoint(normalize(change.position, imageRect))
+                    }
+                )
+            }
         }
     ) {
         if (comparing && originalImage != null) {
@@ -1583,43 +1734,58 @@ private fun EditorPreview(
         val rect = fitRect(size, bitmap)
         val srcRect = android.graphics.Rect(0, 0, bitmap.width, bitmap.height)
         val dstRect = RectF(rect.left, rect.top, rect.right, rect.bottom)
-
-        drawImage(
-            image = imageBitmap,
-            srcOffset = IntOffset.Zero,
-            srcSize = IntSize(bitmap.width, bitmap.height),
-            dstOffset = IntOffset(rect.left.roundToInt(), rect.top.roundToInt()),
-            dstSize = IntSize(rect.width.roundToInt(), rect.height.roundToInt()),
-            colorFilter = colorFilter
-        )
-
-        if (colourFocus > 0f) {
-            drawIntoCanvas { canvas ->
-                val native = canvas.nativeCanvas
-                val save = native.saveLayer(dstRect, null)
-                native.drawBitmap(
-                    bitmap,
-                    srcRect,
-                    dstRect,
-                    AndroidPaint(AndroidPaint.FILTER_BITMAP_FLAG).apply {
-                        this.colorFilter = android.graphics.ColorMatrixColorFilter(AndroidColorMatrix(grayValues))
-                    }
-                )
-                native.drawRect(dstRect, edgeMaskPaint(colourFocus, dstRect))
-                native.restoreToCount(save)
-            }
+        val coverScale = if (straighten != 0f) {
+            val angle = Math.toRadians(straighten.toDouble())
+            val c = abs(cos(angle)).toFloat()
+            val s = abs(sin(angle)).toFloat()
+            max(rect.width / (rect.width * c + rect.height * s), rect.height / (rect.width * s + rect.height * c))
+        } else {
+            1f
         }
 
-        if (blurPreview != null && blurStrength > 0f) {
+        withTransform({
+            if (straighten != 0f) {
+                rotate(straighten, pivot = rect.center)
+                scale(coverScale, coverScale, pivot = rect.center)
+            }
+        }) {
             drawImage(
-                image = blurPreview.asImageBitmap(),
+                image = imageBitmap,
                 srcOffset = IntOffset.Zero,
-                srcSize = IntSize(blurPreview.width, blurPreview.height),
+                srcSize = IntSize(bitmap.width, bitmap.height),
                 dstOffset = IntOffset(rect.left.roundToInt(), rect.top.roundToInt()),
                 dstSize = IntSize(rect.width.roundToInt(), rect.height.roundToInt()),
-                alpha = (blurStrength * 1.5f).coerceIn(0f, 1f),
                 colorFilter = colorFilter
             )
+
+            if (colourFocus > 0f) {
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
+                    val save = native.saveLayer(dstRect, null)
+                    native.drawBitmap(
+                        bitmap,
+                        srcRect,
+                        dstRect,
+                        AndroidPaint(AndroidPaint.FILTER_BITMAP_FLAG).apply {
+                            this.colorFilter = android.graphics.ColorMatrixColorFilter(AndroidColorMatrix(grayValues))
+                        }
+                    )
+                    native.drawRect(dstRect, edgeMaskPaint(colourFocus, dstRect))
+                    native.restoreToCount(save)
+                }
+            }
+
+            if (blurPreview != null && blurStrength > 0f) {
+                drawImage(
+                    image = blurPreview.asImageBitmap(),
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(blurPreview.width, blurPreview.height),
+                    dstOffset = IntOffset(rect.left.roundToInt(), rect.top.roundToInt()),
+                    dstSize = IntSize(rect.width.roundToInt(), rect.height.roundToInt()),
+                    alpha = (blurStrength * 1.5f).coerceIn(0f, 1f),
+                    colorFilter = colorFilter
+                )
+            }
         }
 
         if (vignette > 0f) {
@@ -1635,6 +1801,27 @@ private fun EditorPreview(
         }
 
         strokes.forEach { stroke -> drawMarkupStroke(stroke, rect) }
+
+        cropRect?.let { crop -> drawCropOverlay(rect, crop) }
+    }
+}
+
+private fun DrawScope.drawCropOverlay(rect: Rect, crop: Rect) {
+    val cropPx = Rect(
+        rect.left + crop.left * rect.width,
+        rect.top + crop.top * rect.height,
+        rect.left + crop.right * rect.width,
+        rect.top + crop.bottom * rect.height
+    )
+    val dim = Color.Black.copy(alpha = 0.55f)
+    drawRect(dim, rect.topLeft, Size(rect.width, cropPx.top - rect.top))
+    drawRect(dim, Offset(rect.left, cropPx.bottom), Size(rect.width, rect.bottom - cropPx.bottom))
+    drawRect(dim, Offset(rect.left, cropPx.top), Size(cropPx.left - rect.left, cropPx.height))
+    drawRect(dim, Offset(cropPx.right, cropPx.top), Size(rect.right - cropPx.right, cropPx.height))
+    drawRect(Color.White, cropPx.topLeft, cropPx.size, style = Stroke(1.5.dp.toPx()))
+    val handleRadius = 5.dp.toPx()
+    listOf(cropPx.topLeft, cropPx.topRight, cropPx.bottomLeft, cropPx.bottomRight).forEach { corner ->
+        drawCircle(Color.White, radius = handleRadius, center = corner)
     }
 }
 
@@ -1694,13 +1881,12 @@ private fun fitRect(canvasSize: Size, bitmap: Bitmap): Rect {
     )
 }
 
-/** Applies the destructive (geometry) edits: rotate, flips, straighten and an aspect crop. */
+/** Applies the destructive (geometry) edits: rotate, flips and an aspect crop. */
 private fun deriveWorkingBitmap(
     original: Bitmap,
     rotationDegrees: Int,
     flipH: Boolean,
     flipV: Boolean,
-    straightenDegrees: Float,
     aspect: Float?
 ): Bitmap {
     var source = original
@@ -1711,9 +1897,6 @@ private fun deriveWorkingBitmap(
             if (rotationDegrees != 0) postRotate(rotationDegrees.toFloat())
         }
         source = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
-    }
-    if (straightenDegrees != 0f) {
-        source = straightenBitmap(source, straightenDegrees)
     }
     if (aspect != null && source.width > 0 && source.height > 0) {
         val width = source.width
@@ -1858,3 +2041,34 @@ private fun renderFinalBitmap(
     }
     return output
 }
+
+/**
+ * Writes an edited image to the device gallery (Pictures/The Cloud) without deleting the source.
+ * Returns true when the copy was stored.
+ */
+suspend fun saveEditedImageToDevice(context: Context, file: File): Boolean =
+    withContext(Dispatchers.IO) {
+        val extension = file.extension.ifBlank { "jpg" }
+        val mime = if (extension.equals("png", ignoreCase = true)) "image/png" else "image/jpeg"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "Edited_${System.currentTimeMillis()}.$extension")
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/The Cloud")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val uri = context.contentResolver.insert(collection, values)
+        try {
+            if (uri == null) return@withContext false
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                file.inputStream().use { input -> input.copyTo(out) }
+            } ?: return@withContext false
+            values.clear()
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            context.contentResolver.update(uri, values, null, null)
+            true
+        } catch (t: Throwable) {
+            uri?.let { context.contentResolver.delete(it, null, null) }
+            false
+        }
+    }

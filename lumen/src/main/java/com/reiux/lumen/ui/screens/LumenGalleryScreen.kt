@@ -80,6 +80,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
@@ -91,6 +92,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -189,10 +191,12 @@ import com.reiux.lumen.data.network.GPhotosVideoQuality
 import com.reiux.lumen.data.network.GooglePhotosItemDetails
 import com.reiux.lumen.data.network.GooglePhotosWebAlbum
 import com.reiux.lumen.data.network.GooglePhotosWebItem
+import com.reiux.lumen.ui.GPhotosEditSaveTarget
 import com.reiux.lumen.ui.GPhotosExploreSection
 import com.reiux.lumen.ui.GPhotosGalleryTab
 import com.reiux.lumen.ui.LumenGalleryViewModel
 import com.reiux.lumen.ui.components.AccountAvatar
+import com.reiux.lumen.ui.components.EditorSaveOption
 import com.reiux.lumen.ui.components.GPhotosEditDialog
 import com.reiux.lumen.ui.components.GooglePhotosWebSessionDialog
 import java.text.DateFormat
@@ -1090,9 +1094,25 @@ fun LumenGalleryScreen(
 
     editItem?.let { item ->
         GPhotosEditDialog(
-            item = item,
+            photoKey = item.mediaKey,
             loadBitmap = { galleryViewModel.loadEditableBitmap(item) },
-            onSaveEditedPhoto = galleryViewModel::saveEditedPhoto,
+            saveOptions = listOf(
+                EditorSaveOption(
+                    icon = Icons.Rounded.CloudUpload,
+                    title = "Google Photos",
+                    subtitle = "Upload to your Google Photos cloud with G-photos (Lumen)"
+                ) { file -> galleryViewModel.saveEditedPhoto(file, GPhotosEditSaveTarget.GOOGLE_PHOTOS) },
+                EditorSaveOption(
+                    icon = Icons.Rounded.Download,
+                    title = "This device",
+                    subtitle = "Save a copy in Pictures/The Cloud"
+                ) { file -> galleryViewModel.saveEditedPhoto(file, GPhotosEditSaveTarget.DEVICE) },
+                EditorSaveOption(
+                    icon = Icons.Rounded.SyncAlt,
+                    title = "Both",
+                    subtitle = "Google Photos cloud and this device"
+                ) { file -> galleryViewModel.saveEditedPhoto(file, GPhotosEditSaveTarget.BOTH) }
+            ),
             onDismiss = { editItem = null }
         )
     }
