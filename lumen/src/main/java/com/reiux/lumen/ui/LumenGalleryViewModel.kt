@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -863,57 +864,122 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         return current.coerceIn(0, remainingCount - 1)
     }
 
-    fun downloadOrShareItem(item: GooglePhotosWebItem, shareAfter: Boolean) {
+    fun downloadOrShareItem(item: GooglePhotosWebItem, shareAfter: Boolean) =
+        downloadOrShareItems(listOf(item), shareAfter)
+
+    /**
+     * Saves or shares one or more G-photos items. Works the same for a single item and for
+     * a multi-selection from the gallery overflow menu: every item is resolved to its own
+     * download URL, saved items go to MediaStore, shared items are cached and handed to the
+     * system chooser in one ACTION_SEND_MULTIPLE intent.
+     */
+    fun downloadOrShareItems(items: List<GooglePhotosWebItem>, shareAfter: Boolean) {
+        if (items.isEmpty()) return
         val account = selectedAccount.value ?: return
+        val count = items.size
         viewModelScope.launch {
             _uiState.update {
-                it.copy(busyActionMessage = if (shareAfter) "Preparing copy to share..." else "Saving to device...")
-            }
-            val result = runCatching {
-                val album = _uiState.value.activeAlbum
-                val details = webClient.getItemDetails(account, item.mediaKey, album?.mediaKey, album?.authKey)
-                val downloadUrl = details?.downloadOriginalUrl
-                    ?: details?.downloadUrl
-                    ?: if (item.isVideo) item.streamVideoFallbackUrl() else "${item.thumbUrl}=d"
-                val defaultExt = if (item.isVideo) "mp4" else "jpg"
-                val fileName = details?.fileName?.takeIf { it.isNotBlank() }
-                    ?: "GPhotos_${item.mediaKey.takeLast(8)}.$defaultExt"
-                val mime = if (item.isVideo) "video/mp4" else "image/jpeg"
-
-                if (shareAfter) {
-                    val shareDir = File(getApplication<Application>().cacheDir, "shared_gphotos").apply { mkdirs() }
-                    val target = File(shareDir, fileName)
-                    webClient.openAuthenticatedStream(account, downloadUrl) { input, _, _ ->
-                        FileOutputStream(target).use { out -> input.copyTo(out) }
+                it.copy(
+                    busyActionMessage = when {
+                        shareAfter && count == 1 -> "Preparing copy to share..."
+                        shareAfter -> "Preparing $count items to share..."
+                        count == 1 -> "Saving to device..."
+                        else -> "Saving $count items to device..."
                     }
-                    Pair(target, mime)
-                } else {
-                    saveToDownloadsOrPictures(account, downloadUrl, fileName, mime, item.isVideo)
-                    null
-                }
+                )
+            }
+            if (shareAfter) {
+                shareItems(account, items)
+            } else {
+                saveItemsToDevice(account, items)
             }
             _uiState.update { it.copy(busyActionMessage = null) }
-            result.onSuccess { pair ->
-                if (pair != null) {
-                    val (file, mime) = pair
-                    val ctx = getApplication<Application>()
-                    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = mime
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    val chooser = Intent.createChooser(intent, "Share from G-photos").apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    ctx.startActivity(chooser)
-                } else {
-                    showToast("Saved to device gallery")
-                }
-            }.onFailure { err ->
-                showToast("Action failed: ${err.message}")
-            }
         }
+    }
+
+    private suspend fun shareItems(account: GoogleAccount, items: List<GooglePhotosWebItem>) {
+        val ctx = getApplication<Application>()
+        val result = runCatching {
+            val uris = ArrayList<Uri>(items.size)
+            val mimes = mutableSetOf<String>()
+            for (item in items) {
+                val (file, mime) = prepareShareCopy(account, item)
+                mimes += mime
+                uris += FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+            }
+            // Mixed photo/video selections need a wildcard type to keep every item shareable.
+            uris to if (mimes.size == 1) mimes.first() else "*/*"
+        }
+        result.onSuccess { (uris, mime) ->
+            val intent = if (uris.size == 1) {
+                Intent(Intent.ACTION_SEND).apply {
+                    type = mime
+                    putExtra(Intent.EXTRA_STREAM, uris.first())
+                }
+            } else {
+                Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type = mime
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                }
+            }
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            val chooser = Intent.createChooser(intent, "Share from G-photos").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(chooser)
+        }.onFailure { err ->
+            showToast("Action failed: ${err.message}")
+        }
+    }
+
+    private suspend fun saveItemsToDevice(account: GoogleAccount, items: List<GooglePhotosWebItem>) {
+        var saved = 0
+        var lastError: String? = null
+        for (item in items) {
+            runCatching { saveItemToDevice(account, item) }
+                .onSuccess { saved++ }
+                .onFailure { lastError = it.message ?: it.javaClass.simpleName }
+        }
+        when {
+            saved == 0 -> showToast("Action failed: ${lastError ?: "unknown error"}")
+            saved < items.size -> showToast("Saved $saved of ${items.size} items")
+            items.size == 1 -> showToast("Saved to device gallery")
+            else -> showToast("Saved ${items.size} items to device gallery")
+        }
+    }
+
+    private suspend fun prepareShareCopy(
+        account: GoogleAccount,
+        item: GooglePhotosWebItem
+    ): Pair<File, String> {
+        val (downloadUrl, fileName, mime) = resolveDownload(account, item)
+        val shareDir = File(getApplication<Application>().cacheDir, "shared_gphotos").apply { mkdirs() }
+        val target = File(shareDir, fileName)
+        webClient.openAuthenticatedStream(account, downloadUrl) { input, _, _ ->
+            FileOutputStream(target).use { out -> input.copyTo(out) }
+        }
+        return target to mime
+    }
+
+    private suspend fun saveItemToDevice(account: GoogleAccount, item: GooglePhotosWebItem) {
+        val (downloadUrl, fileName, mime) = resolveDownload(account, item)
+        saveToDownloadsOrPictures(account, downloadUrl, fileName, mime, item.isVideo)
+    }
+
+    private suspend fun resolveDownload(
+        account: GoogleAccount,
+        item: GooglePhotosWebItem
+    ): Triple<String, String, String> {
+        val album = _uiState.value.activeAlbum
+        val details = webClient.getItemDetails(account, item.mediaKey, album?.mediaKey, album?.authKey)
+        val downloadUrl = details?.downloadOriginalUrl
+            ?: details?.downloadUrl
+            ?: if (item.isVideo) item.streamVideoFallbackUrl() else "${item.thumbUrl}=d"
+        val defaultExt = if (item.isVideo) "mp4" else "jpg"
+        val fileName = details?.fileName?.takeIf { it.isNotBlank() }
+            ?: "GPhotos_${item.mediaKey.takeLast(8)}.$defaultExt"
+        val mime = if (item.isVideo) "video/mp4" else "image/jpeg"
+        return Triple(downloadUrl, fileName, mime)
     }
 
     private suspend fun saveToDownloadsOrPictures(

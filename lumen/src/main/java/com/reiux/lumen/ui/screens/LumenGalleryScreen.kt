@@ -391,13 +391,13 @@ fun LumenGalleryScreen(
                                                     )
                                                 }
                                             )
-                                            if (selectedItems.size == 1) {
+                                            if (selectedItems.isNotEmpty()) {
                                                 DropdownMenuItem(
                                                     leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
                                                     text = { Text("Save to device") },
                                                     onClick = {
                                                         showOverflowMenu = false
-                                                        galleryViewModel.downloadOrShareItem(selectedItems.first(), shareAfter = false)
+                                                        galleryViewModel.downloadOrShareItems(selectedItems, shareAfter = false)
                                                     }
                                                 )
                                                 DropdownMenuItem(
@@ -405,7 +405,7 @@ fun LumenGalleryScreen(
                                                     text = { Text("Share") },
                                                     onClick = {
                                                         showOverflowMenu = false
-                                                        galleryViewModel.downloadOrShareItem(selectedItems.first(), shareAfter = true)
+                                                        galleryViewModel.downloadOrShareItems(selectedItems, shareAfter = true)
                                                     }
                                                 )
                                             }
