@@ -68,8 +68,8 @@ enum class GPhotosEditSaveTarget {
     BOTH
 }
 
-/** Longest edge kept when a photo is loaded into the editor. */
-private const val EDIT_MAX_DIMENSION = 2560
+/** Longest edge kept when a full-resolution decode does not fit in memory. */
+private const val EDIT_FALLBACK_MAX_DIMENSION = 2560
 
 enum class GPhotosExploreSection(val label: String, val searchQuery: String? = null) {
     LIBRARY("Library"),
@@ -880,8 +880,9 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         downloadOrShareItems(listOf(item), shareAfter)
 
     /**
-     * Loads the full photo for the editor from Google Photos through the existing web session.
-     * The bitmap is downscaled so editing stays smooth on memory-constrained devices.
+     * Loads the full-resolution photo for the editor from Google Photos through the existing
+     * web session. If the device cannot hold the full bitmap, it falls back to a sampled decode
+     * instead of crashing.
      */
     suspend fun loadEditableBitmap(item: GooglePhotosWebItem): Bitmap? {
         if (item.isVideo) return null
@@ -893,18 +894,23 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                 var decoded: Bitmap? = null
                 webClient.openAuthenticatedStream(account, downloadUrl) { input, _, _ ->
                     val bytes = input.readBytes()
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                    var sampleSize = 1
-                    while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > EDIT_MAX_DIMENSION) {
-                        sampleSize *= 2
+                    decoded = runCatching {
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }.getOrNull()
+                    if (decoded == null) {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        var sampleSize = 2
+                        while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > EDIT_FALLBACK_MAX_DIMENSION) {
+                            sampleSize *= 2
+                        }
+                        decoded = BitmapFactory.decodeByteArray(
+                            bytes,
+                            0,
+                            bytes.size,
+                            BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                        )
                     }
-                    decoded = BitmapFactory.decodeByteArray(
-                        bytes,
-                        0,
-                        bytes.size,
-                        BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                    )
                 }
                 decoded
             }.getOrNull()
