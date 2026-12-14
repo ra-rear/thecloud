@@ -1,5 +1,6 @@
-package com.reiux.lumen.ui.components
+﻿package com.reiux.lumen.ui.components
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.ColorMatrix as AndroidColorMatrix
@@ -11,6 +12,7 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +42,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.RotateLeft
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -54,7 +57,6 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FilterVintage
 import androidx.compose.material.icons.rounded.Flip
-import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.Tune
@@ -78,6 +80,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -112,7 +115,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
+import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
+import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.reiux.lumen.data.network.GooglePhotosWebItem
 import com.reiux.lumen.ui.GPhotosEditSaveTarget
 import java.io.File
@@ -126,9 +132,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** ColorOS-style accent used by the editor chrome. */
-private val EditorAccent = Color(0xFFFF8A00)
 
 /** Edit sections, mirroring the Google Photos web editor. */
 enum class GPhotosEditorTab(val label: String, val icon: ImageVector) {
@@ -477,21 +480,23 @@ fun GPhotosEditDialog(
     }
     val colorFilter = remember(colorValues) { ColorFilter.colorMatrix(ColorMatrix(colorValues)) }
 
-    val thumbSource = remember(working) {
-        working?.let { bitmap ->
+    // Scaling a full-resolution bitmap is expensive; keep it off the main thread.
+    val thumbImage by produceState<ImageBitmap?>(null, working) {
+        val bitmap = working
+        value = if (bitmap == null) null else withContext(Dispatchers.Default) {
             val scale = min(1f, 180f / min(bitmap.width, bitmap.height))
             Bitmap.createScaledBitmap(
                 bitmap,
                 (bitmap.width * scale).roundToInt().coerceAtLeast(1),
                 (bitmap.height * scale).roundToInt().coerceAtLeast(1),
                 true
-            )
+            ).asImageBitmap()
         }
     }
-    val thumbImage: ImageBitmap? = remember(thumbSource) { thumbSource?.asImageBitmap() }
 
-    val blurSource = remember(working) {
-        working?.let { bitmap ->
+    val blurSource by produceState<Bitmap?>(null, working) {
+        val bitmap = working
+        value = if (bitmap == null) null else withContext(Dispatchers.Default) {
             val scale = min(1f, 640f / max(bitmap.width, bitmap.height))
             Bitmap.createScaledBitmap(
                 bitmap,
@@ -585,17 +590,18 @@ fun GPhotosEditDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        val liquidGlass = LocalLiquidGlass.current
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(MaterialTheme.colorScheme.surface)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
             ) {
-                // ColorOS-style top bar: Cancel / title / orange Save.
+                // ColorOS-style top bar: Cancel / Quality / Save, using the app accent and theme.
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -603,62 +609,54 @@ fun GPhotosEditDialog(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.08f),
-                        contentColor = Color.White,
-                        modifier = Modifier.align(Alignment.CenterStart)
+                        color = if (liquidGlass) {
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = if (liquidGlass) ColorOsStyle.glassBorder(emphasized = true) else null,
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .colorOsSpringPress(0.94f)
                     ) {
                         TextButton(onClick = onDismiss) {
-                            Text("Cancel", color = Color.White)
+                            Text("Cancel", color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                     TextButton(
                         onClick = { showQualitySheet = true },
-                        modifier = Modifier.align(Alignment.Center)
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .colorOsSpringPress(0.94f)
                     ) {
                         Text(
                             text = "Quality",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = EditorAccent
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Icon(
                             Icons.Rounded.UnfoldMore,
                             contentDescription = null,
-                            tint = EditorAccent,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.align(Alignment.CenterEnd)
+                    Button(
+                        onClick = { showSaveSheet = true },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .colorOsSpringPress(0.94f)
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.08f),
-                            contentColor = Color.White
-                        ) {
-                            IconButton(onClick = ::resetAll) {
-                                Icon(
-                                    Icons.Rounded.RestartAlt,
-                                    contentDescription = "Reset edits",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Button(
-                            onClick = { showSaveSheet = true },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = EditorAccent,
-                                contentColor = Color.Black
-                            )
-                        ) {
-                            Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Save", fontWeight = FontWeight.SemiBold)
-                        }
+                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Save", fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -671,7 +669,7 @@ fun GPhotosEditDialog(
                 ) {
                     val bitmap = working
                     when {
-                        loading -> CircularProgressIndicator(color = Color.White)
+                        loading -> CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                         bitmap != null -> EditorPreview(
                             bitmap = bitmap,
                             original = original,
@@ -699,13 +697,13 @@ fun GPhotosEditDialog(
                         )
                         else -> Text(
                             text = loadError ?: "Nothing to edit",
-                            color = Color.White.copy(alpha = 0.8f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
                     if (deriving) {
                         CircularProgressIndicator(
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.primary,
                             strokeWidth = 2.dp,
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -717,7 +715,12 @@ fun GPhotosEditDialog(
 
                 Surface(
                     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    color = Color(0xFF141414)
+                    color = if (liquidGlass) {
+                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    border = if (liquidGlass) ColorOsStyle.glassBorder(emphasized = true) else null
                 ) {
                     Column(
                         modifier = Modifier
@@ -770,6 +773,16 @@ fun GPhotosEditDialog(
                                         recordChange()
                                         adjust = SUGGESTION_PRESETS.first().adjust
                                         filterIndex = 0
+                                    },
+                                    onOpenInGooglePhotos = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(
+                                                    Intent.ACTION_VIEW,
+                                                    Uri.parse("https://photos.google.com/photo/${item.mediaKey}")
+                                                )
+                                            )
+                                        }
                                     }
                                 )
                                 GPhotosEditorTab.ADJUST -> AdjustPanel(
@@ -813,14 +826,14 @@ fun GPhotosEditDialog(
                                 Icon(
                                     Icons.AutoMirrored.Rounded.Undo,
                                     contentDescription = "Undo",
-                                    tint = if (undoStack.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.3f)
+                                    tint = if (undoStack.isNotEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                 )
                             }
                             IconButton(onClick = ::redo, enabled = redoStack.isNotEmpty()) {
                                 Icon(
                                     Icons.AutoMirrored.Rounded.Redo,
                                     contentDescription = "Redo",
-                                    tint = if (redoStack.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.3f)
+                                    tint = if (redoStack.isNotEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                 )
                             }
                             Spacer(Modifier.weight(1f))
@@ -836,13 +849,13 @@ fun GPhotosEditDialog(
                                     )
                                 }
                             ) {
-                                Icon(Icons.Rounded.Compare, contentDescription = "Compare with original", tint = Color.White)
+                                Icon(Icons.Rounded.Compare, contentDescription = "Compare with original", tint = MaterialTheme.colorScheme.onSurface)
                             }
                         }
 
                         Surface(
                             shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.06f),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 10.dp)
@@ -860,20 +873,21 @@ fun GPhotosEditDialog(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(12.dp))
+                                            .colorOsSpringPress(0.92f)
                                             .clickable { tab = entry }
                                             .padding(vertical = 6.dp)
                                     ) {
                                         Icon(
                                             imageVector = entry.icon,
                                             contentDescription = entry.label,
-                                            tint = if (selected) EditorAccent else Color.White.copy(alpha = 0.55f),
+                                            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(23.dp)
                                         )
                                         Spacer(Modifier.height(3.dp))
                                         Text(
                                             text = entry.label,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (selected) EditorAccent else Color.White.copy(alpha = 0.55f),
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1
                                         )
                                     }
@@ -888,10 +902,10 @@ fun GPhotosEditDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.55f)),
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = EditorAccent)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -936,7 +950,7 @@ fun GPhotosEditDialog(
         if (showQualitySheet) {
             val effectiveScale = if (customSize) customScale else sizeScale
             val dimensions = working?.let {
-                "${(it.width * effectiveScale).roundToInt()} × ${(it.height * effectiveScale).roundToInt()}"
+                "${(it.width * effectiveScale).roundToInt()} Ã— ${(it.height * effectiveScale).roundToInt()}"
             } ?: ""
             val estimatedKb = working?.let {
                 val pixels = (it.width * effectiveScale).toDouble() * (it.height * effectiveScale).toDouble()
@@ -1041,6 +1055,15 @@ fun GPhotosEditDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 24.dp)
                     )
+                    TextButton(
+                        onClick = {
+                            resetAll()
+                            showQualitySheet = false
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    ) {
+                        Text("Reset all edits")
+                    }
                 }
             }
         }
@@ -1059,19 +1082,20 @@ private fun SuggestionsPanel(onApply: (SuggestionPreset) -> Unit) {
         SUGGESTION_PRESETS.forEach { preset ->
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = Color.White.copy(alpha = 0.06f),
-                contentColor = Color.White,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .colorOsSpringPress(0.97f)
                     .clickable { onApply(preset) }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = EditorAccent, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(14.dp))
-                    Text(preset.label, style = MaterialTheme.typography.bodyLarge)
+                    Text(preset.label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
         }
@@ -1116,7 +1140,7 @@ private fun CropPanel(
             Text(
                 text = "Straighten",
                 style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.7f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.width(76.dp)
             )
             Slider(
@@ -1129,7 +1153,7 @@ private fun CropPanel(
             Text(
                 text = "${straighten.roundToInt()}°",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.7f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.width(38.dp)
             )
         }
@@ -1141,28 +1165,29 @@ private fun CropPanel(
         ) {
             Surface(
                 shape = CircleShape,
-                color = Color.White.copy(alpha = 0.08f),
-                contentColor = Color.White
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.colorOsSpringPress(0.94f)
             ) {
-                TextButton(onClick = onReset) { Text("Reset", color = Color.White) }
+                TextButton(onClick = onReset) { Text("Reset", color = MaterialTheme.colorScheme.onSurface) }
             }
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = onRotateLeft) {
-                Icon(Icons.AutoMirrored.Rounded.RotateLeft, contentDescription = "Rotate left", tint = Color.White)
+            IconButton(onClick = onRotateLeft, modifier = Modifier.colorOsSpringPress(0.9f)) {
+                Icon(Icons.AutoMirrored.Rounded.RotateLeft, contentDescription = "Rotate left", tint = MaterialTheme.colorScheme.onSurface)
             }
-            IconButton(onClick = onRotateRight) {
-                Icon(Icons.AutoMirrored.Rounded.RotateRight, contentDescription = "Rotate right", tint = Color.White)
+            IconButton(onClick = onRotateRight, modifier = Modifier.colorOsSpringPress(0.9f)) {
+                Icon(Icons.AutoMirrored.Rounded.RotateRight, contentDescription = "Rotate right", tint = MaterialTheme.colorScheme.onSurface)
             }
-            IconButton(onClick = onFlip) {
-                Icon(Icons.Rounded.Flip, contentDescription = "Flip", tint = Color.White)
+            IconButton(onClick = onFlip, modifier = Modifier.colorOsSpringPress(0.9f)) {
+                Icon(Icons.Rounded.Flip, contentDescription = "Flip", tint = MaterialTheme.colorScheme.onSurface)
             }
-            IconButton(onClick = onFlipVertical) {
-                Icon(Icons.Rounded.UnfoldMore, contentDescription = "Flip vertical", tint = Color.White)
+            IconButton(onClick = onFlipVertical, modifier = Modifier.colorOsSpringPress(0.9f)) {
+                Icon(Icons.Rounded.UnfoldMore, contentDescription = "Flip vertical", tint = MaterialTheme.colorScheme.onSurface)
             }
             Text(
                 text = "${rotation}°",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.5f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -1176,7 +1201,8 @@ private fun ToolsPanel(
     onColourFocus: (Float) -> Unit,
     onRecord: (String) -> Unit,
     onFinish: () -> Unit,
-    onEnhance: () -> Unit
+    onEnhance: () -> Unit,
+    onOpenInGooglePhotos: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -1186,7 +1212,7 @@ private fun ToolsPanel(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Blur", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.width(90.dp))
+            Text("Blur", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(90.dp))
             Slider(
                 value = blurStrength,
                 onValueChange = { onRecord("blur"); onBlur(it) },
@@ -1197,7 +1223,7 @@ private fun ToolsPanel(
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Colour focus", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.width(90.dp))
+            Text("Colour focus", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(90.dp))
             Slider(
                 value = colourFocus,
                 onValueChange = { onRecord("focus"); onColourFocus(it) },
@@ -1207,19 +1233,40 @@ private fun ToolsPanel(
                 modifier = Modifier.weight(1f)
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Surface(
                 shape = CircleShape,
-                color = Color.White.copy(alpha = 0.08f),
-                contentColor = Color.White
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.colorOsSpringPress(0.94f)
             ) {
                 TextButton(onClick = onEnhance) {
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Enhance", color = Color.White)
+                    Text("Enhance", color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.colorOsSpringPress(0.94f)
+            ) {
+                TextButton(onClick = onOpenInGooglePhotos) {
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Google AI tools", color = MaterialTheme.colorScheme.onSurface)
                 }
             }
         }
+        Text(
+            text = "Google AI tools opens this photo in Google Photos with the same account - Google's AI editing only runs on their own site.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -1269,7 +1316,7 @@ private fun AdjustSlider(
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = Color.White.copy(alpha = 0.7f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.width(88.dp)
         )
         Slider(
@@ -1283,7 +1330,7 @@ private fun AdjustSlider(
         Text(
             text = ((value - rangeStart) / (rangeEnd - rangeStart) * 100).roundToInt().toString(),
             style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.7f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.width(32.dp)
         )
     }
@@ -1322,6 +1369,7 @@ private fun FilterThumbnail(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
+            .colorOsSpringPress(0.95f)
             .clickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 4.dp)
     ) {
@@ -1330,7 +1378,7 @@ private fun FilterThumbnail(
                 .requiredSize(72.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .then(
-                    if (selected) Modifier.border(2.dp, EditorAccent, RoundedCornerShape(12.dp))
+                    if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
                     else Modifier
                 )
         ) {
@@ -1353,7 +1401,7 @@ private fun FilterThumbnail(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (selected) EditorAccent else Color.White.copy(alpha = 0.75f),
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1
         )
     }
@@ -1382,28 +1430,29 @@ private fun MarkupPanel(
                 Box(
                     modifier = Modifier
                         .size(28.dp)
+                        .colorOsSpringPress(0.9f)
                         .background(color, CircleShape)
                         .border(
                             width = if (brushColor == color) 2.5.dp else 1.dp,
-                            color = if (brushColor == color) EditorAccent else Color.White.copy(alpha = 0.35f),
+                            color = if (brushColor == color) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                             shape = CircleShape
                         )
                         .clickable { onColor(color) }
                 )
             }
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = onUndo) {
-                Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo stroke", tint = Color.White)
+            IconButton(onClick = onUndo, modifier = Modifier.colorOsSpringPress(0.9f)) {
+                Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo stroke", tint = MaterialTheme.colorScheme.onSurface)
             }
-            IconButton(onClick = onClear) {
-                Icon(Icons.Rounded.Delete, contentDescription = "Clear markup", tint = Color.White)
+            IconButton(onClick = onClear, modifier = Modifier.colorOsSpringPress(0.9f)) {
+                Icon(Icons.Rounded.Delete, contentDescription = "Clear markup", tint = MaterialTheme.colorScheme.onSurface)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "Size",
                 style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.7f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.width(64.dp)
             )
             Slider(
@@ -1426,8 +1475,9 @@ private fun EditorChip(
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = if (selected) EditorAccent else Color.White.copy(alpha = 0.08f),
-        contentColor = if (selected) Color.Black else Color.White
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.colorOsSpringPress(0.94f)
     ) {
         Text(
             text = label,
@@ -1439,9 +1489,9 @@ private fun EditorChip(
 
 @Composable
 private fun editorSliderColors() = SliderDefaults.colors(
-    thumbColor = EditorAccent,
-    activeTrackColor = EditorAccent,
-    inactiveTrackColor = Color.White.copy(alpha = 0.18f),
+    thumbColor = MaterialTheme.colorScheme.primary,
+    activeTrackColor = MaterialTheme.colorScheme.primary,
+    inactiveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
     activeTickColor = Color.Transparent,
     inactiveTickColor = Color.Transparent
 )
