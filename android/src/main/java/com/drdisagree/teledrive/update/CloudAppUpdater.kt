@@ -89,7 +89,8 @@ class CloudAppUpdater private constructor(
     private var candidateApkFile: File? = null
 
     init {
-        discardInstalledOrStaleApks()
+        // Stat calls only; the updates directory scan and stale-APK cleanup run from
+        // checkOnLaunch() on Dispatchers.IO (see TeleDriveApplication).
         restoreDownloadedIfPresent()
     }
 

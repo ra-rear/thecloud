@@ -95,7 +95,14 @@ class TeleDriveApplication : Application(), SingletonImageLoader.Factory {
         applicationScope.launch(Dispatchers.IO) {
             runCatching { com.reiux.lumen.LumenEngine.get(this@TeleDriveApplication) }
         }
-        com.drdisagree.teledrive.update.CloudAppUpdater.get(this).checkOnLaunch()
+        // checkOnLaunch() scans the updates directory for stale APKs; keep that off the main
+        // thread so it cannot extend cold start.
+        applicationScope.launch(Dispatchers.IO) {
+            runCatching {
+                com.drdisagree.teledrive.update.CloudAppUpdater.get(this@TeleDriveApplication)
+                    .checkOnLaunch()
+            }
+        }
         applicationScope.launch {
             transferRepository.recoverOrphanedTransfers()
             fileRepository.sweepImportOrphans()

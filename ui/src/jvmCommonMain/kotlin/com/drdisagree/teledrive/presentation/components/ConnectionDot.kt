@@ -31,16 +31,24 @@ fun ConnectionDot(
         ConnectionIndicator.OFFLINE -> MaterialTheme.colorScheme.error
     }
     val pulsing = status != ConnectionIndicator.CONNECTED
-    val transition = rememberInfiniteTransition(label = "connectionPulse")
-    val pulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1_400),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulseProgress"
-    )
+    // A connected client is the steady state, so only pay for the animation while it is visible.
+    // An always-running infinite transition keeps a frame callback alive forever, which costs a
+    // little CPU/GPU on every frame the app is on screen.
+    val pulse = if (pulsing) {
+        val transition = rememberInfiniteTransition(label = "connectionPulse")
+        val value by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1_400),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "pulseProgress"
+        )
+        value
+    } else {
+        1f
+    }
 
     Box(
         modifier = modifier.size(DOT_AREA),

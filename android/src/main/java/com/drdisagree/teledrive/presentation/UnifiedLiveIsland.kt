@@ -166,13 +166,19 @@ fun UnifiedLiveIsland(
             ?: return@AnimatedVisibility
         var expanded by remember { mutableStateOf(false) }
         val haptic = LocalHapticFeedback.current
-        val pulse = rememberInfiniteTransition(label = "islandPulse")
-        val dotAlpha by pulse.animateFloat(
-            initialValue = 0.45f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
-            label = "islandDotAlpha"
-        )
+        // Paused channels render a static dim icon, so the breathing animation is only created
+        // while something is actually running. Otherwise the island would request frames forever.
+        val dotAlpha = if (primaryChannel.isPaused) {
+            null
+        } else {
+            val pulse = rememberInfiniteTransition(label = "islandPulse")
+            pulse.animateFloat(
+                initialValue = 0.45f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
+                label = "islandDotAlpha"
+            )
+        }
 
         val t = ColorOsStyle.glassIntensity()
         val backdrop = LocalGlassBackdrop.current
@@ -195,7 +201,7 @@ fun UnifiedLiveIsland(
                 .colorOsSpringPress(0.975f, pullStrength = 0.9f)
                 .clip(islandShape)
                 .let { m ->
-                    if (useRealGlass && backdrop != null) {
+                    if (useRealGlass) {
                         m.liquidGlass(backdrop, GlassStyles.bar(if (expanded) 24.dp else 99.dp, islandColor))
                     } else {
                         m
@@ -228,7 +234,9 @@ fun UnifiedLiveIsland(
                         Icon(
                             imageVector = primaryChannel.icon,
                             contentDescription = null,
-                            tint = primaryChannel.accent.copy(alpha = if (primaryChannel.isPaused) 0.55f else dotAlpha),
+                            tint = primaryChannel.accent.copy(
+                                alpha = if (primaryChannel.isPaused) 0.55f else (dotAlpha?.value ?: 1f)
+                            ),
                             modifier = Modifier.size(16.dp)
                         )
                     }
