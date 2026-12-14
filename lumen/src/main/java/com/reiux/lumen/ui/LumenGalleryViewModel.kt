@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -14,6 +15,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil3.ImageLoader
 import coil3.decode.DataSource
+import coil3.decode.ImageSource
 import coil3.disk.DiskCache
 import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
@@ -52,6 +54,7 @@ import okhttp3.Request
 import okio.Buffer
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 enum class GPhotosGalleryTab(val label: String) {
@@ -667,4 +670,374 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         state.explore == GPhotosExploreSection.RECENT -> webClient.getRecentlyAdded(account, pageId)
         state.explore == GPhotosExploreSection.ARCHIVE ->
             webClient.getLibraryTimeline(account, pageId, source = WebLibrarySource.ARCHIVE)
-        state.explore == GPhotosExploreSe
+        state.explore == GPhotosExploreSection.TRASH -> webClient.getTrash(account, pageId)
+        state.explore.searchQuery != null ->
+            webClient.searchMedia(account, state.explore.searchQuery, pageId)
+        else -> webClient.getLibraryTimeline(account, pageId)
+    }
+
+    private fun handleLoadError(accountEmail: String, error: Throwable, isMore: Boolean) {
+        val authError = generateSequence(error) { it.cause }
+            .filterIsInstance<WebSessionAuthRequiredException>()
+            .firstOrNull()
+        val message = if (authError != null) null else {
+            val detail = error.message ?: "Unable to load Google Photos."
+            if (isMore) "Unable to load more photos: $detail" else detail
+        }
+        _uiState.update {
+            it.copy(
+                loading = false,
+                refreshing = false,
+                loadingMore = false,
+                error = message,
+                needsWebAuthEmail = authError?.email ?: if (authError == null) null else accountEmail
+            )
+        }
+        if (authError == null) {
+            LumenLogger.w("GPhotosGallery") { "Google Photos request failed: ${error.message}" }
+        }
+    }
+
+    fun clearSelection() {
+        rangeBase = null
+        _uiState.update { it.copy(selection = emptySet()) }
+    }
+
+    fun selectAllVisible() {
+        _uiState.update { state ->
+            state.copy(selection = state.selection + state.visibleItems.map { it.mediaKey })
+        }
+    }
+
+    fun toggleSelection(mediaKey: String) {
+        _uiState.update { state ->
+            val selection = state.selection.toMutableSet()
+            if (!selection.add(mediaKey)) selection.remove(mediaKey)
+            state.copy(selection = selection)
+        }
+    }
+
+    fun startRangeSelection() {
+        rangeBase = _uiState.value.selection.toSet()
+    }
+
+    fun extendRangeSelection(mediaKeys: List<String>) {
+        val base = rangeBase ?: _uiState.value.selection.toSet().also { rangeBase = it }
+        _uiState.update { it.copy(selection = base + mediaKeys) }
+    }
+
+    fun endRangeSelection() {
+        rangeBase = null
+    }
+
+    fun openViewer(index: Int) {
+        val count = _uiState.value.visibleItems.size
+        if (index !in 0 until count) return
+        _uiState.update { it.copy(viewerIndex = index, itemDetails = null, loadingDetails = false) }
+    }
+
+    fun setViewerIndex(index: Int) {
+        val count = _uiState.value.visibleItems.size
+        if (count == 0) return
+        _uiState.update { it.copy(viewerIndex = index.coerceIn(0, count - 1), itemDetails = null) }
+    }
+
+    fun closeViewer() {
+        _uiState.update { it.copy(viewerIndex = null, itemDetails = null, loadingDetails = false) }
+    }
+
+    fun openQuotaDialog() {
+        _uiState.update { it.copy(showQuotaDialog = true) }
+        val account = selectedAccount.value ?: return
+        viewModelScope.launch {
+            try {
+                val quota = webClient.getStorageQuota(account)
+                _uiState.update { it.copy(quota = quota) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                handleLoadError(account.email, error, isMore = false)
+            }
+        }
+    }
+
+    fun closeQuotaDialog() {
+        _uiState.update { it.copy(showQuotaDialog = false) }
+    }
+
+    fun loadDetailsFor(item: GooglePhotosWebItem) {
+        val account = selectedAccount.value ?: return
+        _uiState.update { it.copy(itemDetails = null, loadingDetails = true) }
+        viewModelScope.launch {
+            try {
+                val state = _uiState.value
+                val details = webClient.getItemDetails(
+                    account = account,
+                    mediaKey = item.mediaKey,
+                    albumMediaKey = state.activeAlbum?.mediaKey,
+                    authKey = state.activeAlbum?.authKey
+                )
+                _uiState.update { it.copy(itemDetails = details, loadingDetails = false) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(loadingDetails = false) }
+                handleLoadError(account.email, error, isMore = false)
+            }
+        }
+    }
+
+    fun clearDetails() {
+        _uiState.update { it.copy(itemDetails = null, loadingDetails = false) }
+    }
+
+    fun toggleFavorite(items: List<GooglePhotosWebItem>) {
+        val favorite = items.any { !it.isFavorite }
+        performMediaAction(
+            items = items,
+            message = "Updating favorites…",
+            action = { account, keys -> webClient.setFavorite(account, keys, favorite) },
+            onSuccess = { state ->
+                val mediaKeys = items.mapTo(HashSet()) { it.mediaKey }
+                state.copy(
+                    rawItems = state.rawItems.map {
+                        if (it.mediaKey in mediaKeys) it.copy(isFavorite = favorite) else it
+                    },
+                    busyActionMessage = null
+                )
+            }
+        )
+    }
+
+    fun toggleArchive(items: List<GooglePhotosWebItem>, archived: Boolean) {
+        performMediaAction(
+            items = items,
+            message = if (archived) "Archiving photos…" else "Unarchiving photos…",
+            action = { account, keys -> webClient.setArchive(account, keys, archived) },
+            onSuccess = { state ->
+                val mediaKeys = items.mapTo(HashSet()) { it.mediaKey }
+                state.copy(
+                    rawItems = state.rawItems.map {
+                        if (it.mediaKey in mediaKeys) it.copy(isArchived = archived) else it
+                    },
+                    busyActionMessage = null
+                )
+            }
+        )
+    }
+
+    fun moveToTrash(items: List<GooglePhotosWebItem>) {
+        performMediaAction(
+            items = items,
+            message = "Moving to trash…",
+            action = { account, keys -> webClient.moveToTrash(account, keys) },
+            onSuccess = { removeItems(it, items) }
+        )
+    }
+
+    fun restoreFromTrash(items: List<GooglePhotosWebItem>) {
+        performMediaAction(
+            items = items,
+            message = "Restoring from trash…",
+            action = { account, keys -> webClient.restoreFromTrash(account, keys) },
+            onSuccess = { removeItems(it, items) }
+        )
+    }
+
+    fun permanentlyDeleteFromTrash(items: List<GooglePhotosWebItem>) {
+        performMediaAction(
+            items = items,
+            message = "Deleting permanently…",
+            action = { account, keys -> webClient.permanentlyDeleteFromTrash(account, keys) },
+            onSuccess = { removeItems(it, items) }
+        )
+    }
+
+    private fun removeItems(
+        state: GPhotosGalleryUiState,
+        items: List<GooglePhotosWebItem>
+    ): GPhotosGalleryUiState {
+        val keys = items.mapTo(HashSet()) { it.mediaKey }
+        return state.copy(
+            rawItems = state.rawItems.filterNot { it.mediaKey in keys },
+            selection = state.selection - keys,
+            viewerIndex = null,
+            itemDetails = null,
+            loadingDetails = false,
+            busyActionMessage = null
+        )
+    }
+
+    private fun performMediaAction(
+        items: List<GooglePhotosWebItem>,
+        message: String,
+        action: suspend (GoogleAccount, List<String>) -> Unit,
+        onSuccess: (GPhotosGalleryUiState) -> GPhotosGalleryUiState
+    ) {
+        val account = selectedAccount.value ?: return
+        val dedupKeys = items.map { it.dedupKey }.filter { it.isNotBlank() }.distinct()
+        if (dedupKeys.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(busyActionMessage = message, error = null) }
+            try {
+                action(account, dedupKeys)
+                _uiState.update { current -> onSuccess(current) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(busyActionMessage = null) }
+                handleLoadError(account.email, error, isMore = false)
+            }
+        }
+    }
+
+    fun downloadOrShareItem(item: GooglePhotosWebItem, shareAfter: Boolean) {
+        val account = selectedAccount.value ?: return
+        val context = getApplication<Application>()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    busyActionMessage = if (shareAfter) "Preparing to share…" else "Saving to device…",
+                    error = null
+                )
+            }
+            var tempFile: File? = null
+            try {
+                val state = _uiState.value
+                val details = webClient.getItemDetails(
+                    account = account,
+                    mediaKey = item.mediaKey,
+                    albumMediaKey = state.activeAlbum?.mediaKey,
+                    authKey = state.activeAlbum?.authKey
+                )
+                val downloadUrl = details?.downloadOriginalUrl
+                    ?: details?.downloadUrl
+                    ?: item.previewImageUrl()
+                if (downloadUrl.isBlank()) throw IOException("Google Photos did not provide a download URL.")
+                val directory = File(context.cacheDir, "gphotos_share")
+                if (!directory.exists() && !directory.mkdirs()) {
+                    throw IOException("Could not create a temporary download folder.")
+                }
+                val fileName = (details?.fileName ?: "google_photos_${item.mediaKey}")
+                    .substringAfterLast('/')
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    .ifBlank { "google_photos_${item.mediaKey}" }
+                val file = File(directory, fileName)
+                tempFile = file
+                val mimeType = webClient.openAuthenticatedStream(account, downloadUrl) { input, mime, _ ->
+                    FileOutputStream(file).use { output -> input.copyTo(output) }
+                    mime?.substringBefore(';')?.takeIf { it.contains('/') }
+                        ?: if (item.isVideo) "video/mp4" else "image/jpeg"
+                }
+                if (shareAfter) {
+                    val contentUri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        file
+                    )
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = mimeType
+                        putExtra(Intent.EXTRA_STREAM, contentUri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(
+                        Intent.createChooser(intent, "Share with")
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                } else {
+                    saveDownloadedFile(context, file, fileName, mimeType)
+                    Toast.makeText(context, "Saved to Pictures/The Cloud", Toast.LENGTH_SHORT).show()
+                }
+                _uiState.update { it.copy(busyActionMessage = null) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                tempFile?.delete()
+                _uiState.update { it.copy(busyActionMessage = null) }
+                handleLoadError(account.email, error, isMore = false)
+            }
+        }
+    }
+
+    private suspend fun saveDownloadedFile(
+        context: Context,
+        file: File,
+        fileName: String,
+        mimeType: String
+    ) = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val collection = if (mimeType.startsWith("video/")) {
+                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            } else {
+                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/The Cloud")
+            }
+            val uri = context.contentResolver.insert(collection, values)
+                ?: throw IOException("Could not create a media entry.")
+            context.contentResolver.openOutputStream(uri)?.use { output ->
+                file.inputStream().use { input -> input.copyTo(output) }
+            } ?: throw IOException("Could not open the media entry for writing.")
+        } else {
+            val directory = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                "The Cloud"
+            )
+            if (!directory.exists() && !directory.mkdirs()) {
+                throw IOException("Could not create the Pictures/The Cloud folder.")
+            }
+            val destination = File(directory, fileName)
+            file.copyTo(destination, overwrite = true)
+            MediaScannerConnection.scanFile(
+                context,
+                arrayOf(destination.absolutePath),
+                arrayOf(mimeType),
+                null
+            )
+        }
+    }
+}
+
+private class AuthenticatedPhotosFetcher(
+    private val url: String,
+    private val options: Options,
+    private val webClient: GooglePhotosWebClient,
+    private val accountEmail: String
+) : Fetcher {
+    override suspend fun fetch(): FetchResult = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url)
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"
+            )
+            .build()
+        webClient.httpClientFor(accountEmail).newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Image request failed: HTTP ${response.code}")
+            val body = response.body ?: throw IOException("Image response was empty.")
+            val mimeType = body.contentType()?.toString()
+            val bytes = body.bytes()
+            SourceFetchResult(
+                source = ImageSource(
+                    source = Buffer().apply { write(bytes) },
+                    fileSystem = options.fileSystem
+                ),
+                mimeType = mimeType,
+                dataSource = DataSource.NETWORK
+            )
+        }
+    }
+
+    class Factory(
+        private val webClient: GooglePhotosWebClient,
+        private val accountEmail: () -> String?
+    ) : Fetcher.Factory<String> {
+        override fun create(data: String, options: Options, imageLoader: ImageLoader): Fetcher? {
+            val email = accountEmail()?.takeIf { it.isNotBlank() } ?: return null
+            return AuthenticatedPhotosFetcher(data, options, webClient, email)
+        }
+    }
+}
