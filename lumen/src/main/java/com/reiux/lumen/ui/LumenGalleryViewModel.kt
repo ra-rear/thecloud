@@ -59,6 +59,13 @@ enum class GPhotosGalleryTab(val label: String) {
     ALBUMS("Albums")
 }
 
+/** Where an edited G-photos image should be kept after the user saves it. */
+enum class GPhotosEditSaveTarget {
+    GOOGLE_PHOTOS,
+    DEVICE,
+    BOTH
+}
+
 enum class GPhotosExploreSection(val label: String, val searchQuery: String? = null) {
     LIBRARY("Library"),
     FAVORITES("Favorites"),
@@ -866,6 +873,62 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
 
     fun downloadOrShareItem(item: GooglePhotosWebItem, shareAfter: Boolean) =
         downloadOrShareItems(listOf(item), shareAfter)
+
+    /**
+     * Stores an image produced by the G-photos web editor in the destination(s) picked by the
+     * user. The Google Photos copy goes through the existing Lumen upload queue; the device copy
+     * is written to MediaStore. Neither upload pipeline is modified here, only invoked.
+     */
+    fun saveEditedPhoto(file: File, target: GPhotosEditSaveTarget) {
+        viewModelScope.launch {
+            if (target != GPhotosEditSaveTarget.DEVICE) uploadEditedPhoto(file)
+            if (target != GPhotosEditSaveTarget.GOOGLE_PHOTOS) saveEditedPhotoToDevice(file)
+        }
+    }
+
+    private fun uploadEditedPhoto(file: File) {
+        val account = selectedAccount.value ?: accountRepo.accounts.value.firstOrNull()
+        if (account == null) {
+            showToast("No Google account available")
+            return
+        }
+        val settings = engine.settingsRepository.settings.value
+        engine.uploadRepository.enqueueFiles(
+            files = listOf(file),
+            account = account,
+            storageSaver = settings.storageSaverQuality,
+            useQuota = settings.useQuota,
+            allowDeleteAfterBackup = false
+        )
+        showToast("Added edited photo to the G-photos upload queue")
+    }
+
+    private suspend fun saveEditedPhotoToDevice(file: File) = withContext(Dispatchers.IO) {
+        val ctx = getApplication<Application>()
+        val extension = file.extension.ifBlank { "jpg" }
+        val mime = if (extension.equals("png", ignoreCase = true)) "image/png" else "image/jpeg"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "Edited_${System.currentTimeMillis()}.$extension")
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/The Cloud")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val uri = ctx.contentResolver.insert(collection, values)
+        try {
+            if (uri == null) throw IllegalStateException("MediaStore insert failed")
+            ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                file.inputStream().use { input -> input.copyTo(out) }
+            } ?: throw IllegalStateException("Cannot open MediaStore output stream")
+            values.clear()
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            ctx.contentResolver.update(uri, values, null, null)
+            showToast("Edited photo saved to device")
+        } catch (t: Throwable) {
+            uri?.let { ctx.contentResolver.delete(it, null, null) }
+            showToast("Couldn't save edited photo: ${t.message}")
+        }
+    }
 
     /**
      * Saves or shares one or more G-photos items. Works the same for a single item and for

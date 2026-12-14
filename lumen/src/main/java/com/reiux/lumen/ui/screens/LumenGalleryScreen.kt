@@ -81,6 +81,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
@@ -192,6 +193,7 @@ import com.reiux.lumen.ui.GPhotosExploreSection
 import com.reiux.lumen.ui.GPhotosGalleryTab
 import com.reiux.lumen.ui.LumenGalleryViewModel
 import com.reiux.lumen.ui.components.AccountAvatar
+import com.reiux.lumen.ui.components.GPhotosEditDialog
 import com.reiux.lumen.ui.components.GooglePhotosWebSessionDialog
 import java.text.DateFormat
 import java.util.Date
@@ -273,6 +275,7 @@ fun LumenGalleryScreen(
 
     var showAccountMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var editItem by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
     var pendingPermanentDelete by remember { mutableStateOf<List<GooglePhotosWebItem>>(emptyList()) }
     var albumPickerItems by remember { mutableStateOf<List<GooglePhotosWebItem>>(emptyList()) }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -1073,6 +1076,7 @@ fun LumenGalleryScreen(
             onDismissDetails = galleryViewModel::clearDetails,
             onToggleFavorite = { item -> galleryViewModel.toggleFavorite(listOf(item)) },
             onToggleArchive = { item -> galleryViewModel.toggleArchive(listOf(item), !item.isArchived) },
+            onEdit = { item -> editItem = item },
             onSave = { item -> galleryViewModel.downloadOrShareItem(item, shareAfter = false) },
             onShare = { item -> galleryViewModel.downloadOrShareItem(item, shareAfter = true) },
             onTrashOrRestore = { item ->
@@ -1081,6 +1085,16 @@ fun LumenGalleryScreen(
             },
             onPermanentlyDelete = { item -> pendingPermanentDelete = listOf(item) },
             onDismiss = galleryViewModel::closeViewer
+        )
+    }
+
+    editItem?.let { item ->
+        GPhotosEditDialog(
+            item = item,
+            account = selectedAccount,
+            webClient = galleryViewModel.webClient,
+            onSaveEditedPhoto = galleryViewModel::saveEditedPhoto,
+            onDismiss = { editItem = null }
         )
     }
 
@@ -1344,6 +1358,7 @@ private fun GPhotosFullscreenViewer(
     onDismissDetails: () -> Unit,
     onToggleFavorite: (GooglePhotosWebItem) -> Unit,
     onToggleArchive: (GooglePhotosWebItem) -> Unit,
+    onEdit: (GooglePhotosWebItem) -> Unit,
     onSave: (GooglePhotosWebItem) -> Unit,
     onShare: (GooglePhotosWebItem) -> Unit,
     onTrashOrRestore: (GooglePhotosWebItem) -> Unit,
@@ -1736,6 +1751,22 @@ private fun GPhotosFullscreenViewer(
                                             tint = if (currentItem.isFavorite) Color(0xFFFF4D6D) else Color.White,
                                             modifier = Modifier.size(23.dp)
                                         )
+                                    }
+                                    if (!currentItem.isVideo && !inTrash) {
+                                        IconButton(
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onEdit(currentItem)
+                                            },
+                                            modifier = Modifier.colorOsSpringPress(0.88f)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Edit,
+                                                contentDescription = "Edit",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
                                     }
                                     IconButton(
                                         onClick = {
