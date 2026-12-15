@@ -1389,6 +1389,12 @@ private fun GPhotosFullscreenViewer(
         var dateTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
         var locationTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
 
+        // Back closes the info card first, like the TeleDrive info sheet.
+        BackHandler(enabled = showInfoSheet) {
+            showInfoSheet = false
+            onDismissDetails()
+        }
+
         LaunchedEffect(pagerState.currentPage) {
             isCurrentPageZoomed = false
             onPageChanged(pagerState.currentPage)
