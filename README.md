@@ -17,7 +17,7 @@ Explore your full Google Photos & Teledrive library and back up privately to in 
 
 ## Contents
 
-- [About](#about) · [Features](#features) · [Screenshots](#screenshots) · [Credits & Acknowledgments](#credits--acknowledgments) · [License](#license)
+- [About](#about) · [Features](#features) · [Screenshots](#screenshots) · [Community](#community) · [Credits & Acknowledgments](#credits--acknowledgments) · [License](#license)
 
 ---
 
@@ -112,6 +112,11 @@ Explore your full Google Photos & Teledrive library and back up privately to in 
 </table>
 
 </div>
+
+## Community
+
+- **Telegram channel:** [@thecloudofficial](https://t.me/thecloudofficial)
+- **Support group:** [The Cloud Support](https://t.me/thecloudsupptort)
 
 ## License & Credits
 
