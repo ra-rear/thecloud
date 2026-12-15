@@ -122,14 +122,20 @@ data class GooglePhotosItemDetails(
     val width: Int?,
     val height: Int?,
     val timestampMs: Long?,
+    val timezoneOffsetSeconds: Int?,
     val downloadUrl: String?,
     val downloadOriginalUrl: String?,
     val cameraInfo: String?,
     val locationName: String?,
+    val latitude: Double?,
+    val longitude: Double?,
     val durationMs: Long?,
     val isFavorite: Boolean,
     val isArchived: Boolean,
-    val albumTitles: List<String>
+    val albumTitles: List<String>,
+    val spaceTakenBytes: Long?,
+    val isOriginalQuality: Boolean?,
+    val savedToYourPhotos: Boolean
 )
 
 private data class WizGlobalData(
@@ -759,12 +765,28 @@ class GooglePhotosWebClient(context: Context) {
         val width = row?.optJSONArray(1)?.optInt(1)?.takeIf { it > 0 } ?: extRow?.optInt(6)?.takeIf { it > 0 }
         val height = row?.optJSONArray(1)?.optInt(2)?.takeIf { it > 0 } ?: extRow?.optInt(7)?.takeIf { it > 0 }
         val ts = row?.optLong(2, 0L)?.takeIf { it > 0L } ?: extRow?.optLong(3, 0L)?.takeIf { it > 0L }
+        val timezoneOffset = row?.optInt(4, 0)?.takeIf { row?.opt(4) != null }?.div(1000)
         val durationMs = extMap?.optJSONArray("76647426")?.optLong(0, -1L)?.takeIf { it > 0L }
         val isFav = extMap?.optJSONArray("163238866")?.optBoolean(0, false) ?: false
         val isArchived = row?.optBoolean(13, false) ?: false
 
+        val spaceArray = extMap?.optJSONArray("318563170")?.optJSONArray(0)
+        val spaceTaken = spaceArray?.optLong(1, -1L)?.takeIf { it >= 0L }
+        val isOriginalQuality = spaceArray?.let { it.optInt(2, 0) == 2 }
+        val savedToYourPhotos = run {
+            val arr = row?.optJSONArray(12) ?: return@run true
+            (0 until arr.length()).none { index ->
+                val sub = arr.optJSONArray(index) ?: return@none false
+                (0 until sub.length()).any { sub.optInt(it) == 20 }
+            }
+        }
+
         val locationName = extRow?.optJSONArray(13)?.optJSONArray(2)?.optJSONArray(0)?.optJSONArray(1)?.optJSONArray(0)?.optString(0)
             ?.takeIf { it.isNotBlank() && it != "null" }
+        val coordinates = row?.optJSONArray(9)?.optJSONArray(0)
+            ?: row?.optJSONArray(13)?.optJSONArray(0)
+        val latitude = coordinates?.optDouble(0)?.takeIf { !it.isNaN() }
+        val longitude = coordinates?.optDouble(1)?.takeIf { !it.isNaN() }
         val cameraParts = mutableListOf<String>()
         val camArr = extRow?.optJSONArray(23)
         if (camArr != null) {
@@ -792,14 +814,20 @@ class GooglePhotosWebClient(context: Context) {
             width = width,
             height = height,
             timestampMs = ts,
+            timezoneOffsetSeconds = timezoneOffset,
             downloadUrl = downloadUrl,
             downloadOriginalUrl = downloadOriginalUrl,
             cameraInfo = cameraParts.joinToString(" · ").ifBlank { null },
             locationName = locationName,
+            latitude = latitude,
+            longitude = longitude,
             durationMs = durationMs,
             isFavorite = isFav,
             isArchived = isArchived,
-            albumTitles = albums
+            albumTitles = albums,
+            spaceTakenBytes = spaceTaken,
+            isOriginalQuality = isOriginalQuality,
+            savedToYourPhotos = savedToYourPhotos
         )
     }
 
@@ -852,8 +880,96 @@ class GooglePhotosWebClient(context: Context) {
         executeRpc(account, "w7TP3c", payload)
     }
 
-    suspend fun moveToTrash(account: GoogleAccount, dedupKeys: List<String>) {
+    /** Updates the caption shown under the item (`AQNOFd`). */
+    suspend fun setDescription(account: GoogleAccount, dedupKey: String, description: String) {
+        val payload = JSONArray().apply {
+            put(JSONObject.NULL)
+            put(description)
+            put(dedupKey)
+        }
+        executeRpc(account, "AQNOFd", payload)
+    }
+
+    /** Updates the taken date/time (`DaSgWe`). Timezone offset is in seconds, e.g. 19800 for GMT+5:30. */
+    suspend fun setItemTimestamp(
+        account: GoogleAccount,
+        dedupKey: String,
+        timestampMs: Long,
+        timezoneOffsetSeconds: Int
+    ) {
+        val payload = JSONArray().apply {
+            put(JSONArray().apply {
+                put(JSONArray().apply {
+                    put(dedupKey)
+                    put(timestampMs)
+                    put(timezoneOffsetSeconds)
+                })
+            })
+        }
+        executeRpc(account, "DaSgWe", payload)
+    }
+
+    /** Removes the location from items (`EtUHOe` mode `1`). */
+    suspend fun deleteGeoData(account: GoogleAccount, dedupKeys: List<String>) {
         if (dedupKeys.isEmpty()) return
+        val keys = JSONArray().apply {
+            dedupKeys.forEach { key ->
+                put(JSONArray().apply {
+                    put(JSONObject.NULL)
+                    put(key)
+                })
+            }
+        }
+        val payload = JSONArray().apply {
+            put(keys)
+            put(JSONArray().apply { put(1) })
+        }
+        executeRpc(account, "EtUHOe", payload)
+    }
+
+    /**
+     * Sets the location of items (`EtUHOe` mode `2`). Coordinates are in Google's micro-degree
+     * units; [googlePlaceId] may be empty when only a point is known.
+     */
+    suspend fun setGeoData(
+        account: GoogleAccount,
+        dedupKeys: List<String>,
+        centerPoint: List<Int>,
+        visiblePoint1: List<Int>,
+        visiblePoint2: List<Int>,
+        scale: Int,
+        googlePlaceId: String
+    ) {
+        if (dedupKeys.isEmpty()) return
+        val keys = JSONArray().apply {
+            dedupKeys.forEach { key ->
+                put(JSONArray().apply {
+                    put(JSONObject.NULL)
+                    put(key)
+                })
+            }
+        }
+        val payload = JSONArray().apply {
+            put(keys)
+            put(JSONArray().apply {
+                put(2)
+                put(JSONArray(centerPoint))
+                put(JSONArray().apply {
+                    put(JSONArray(visiblePoint1))
+                    put(JSONArray(visiblePoint2))
+                })
+                put(JSONArray().apply {
+                    put(JSONObject.NULL)
+                    put(JSONObject.NULL)
+                    put(scale)
+                })
+                put(googlePlaceId)
+            })
+        }
+        executeRpc(account, "EtUHOe", payload)
+    }
+
+    suspend fun moveToTrash(account: GoogleAccount, dedupKeys: List<String>) {        if (dedupKeys.isEmpty()) return
         val payload = JSONArray().apply {
             put(JSONObject.NULL)
             put(1)

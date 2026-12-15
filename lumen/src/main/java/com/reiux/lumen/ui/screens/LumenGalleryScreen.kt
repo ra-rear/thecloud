@@ -69,11 +69,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -122,7 +125,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -134,6 +139,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.heading
@@ -148,6 +154,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
@@ -195,8 +202,10 @@ import com.reiux.lumen.ui.components.AccountAvatar
 import com.reiux.lumen.ui.components.GooglePhotosWebSessionDialog
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.tanh
 
@@ -237,9 +246,9 @@ fun LumenGalleryScreen(
     modifier: Modifier = Modifier,
     galleryViewModel: LumenGalleryViewModel = viewModel()
 ) {
-    val state by galleryViewModel.uiState.collectAsState()
-    val accounts by galleryViewModel.accounts.collectAsState()
-    val selectedAccount by galleryViewModel.selectedAccount.collectAsState()
+    val state by galleryViewModel.uiState.collectAsStateWithLifecycle()
+    val accounts by galleryViewModel.accounts.collectAsStateWithLifecycle()
+    val selectedAccount by galleryViewModel.selectedAccount.collectAsStateWithLifecycle()
     val imageLoader = galleryViewModel.authenticatedImageLoader
 
     val gridState = rememberLazyGridState()
@@ -980,6 +989,7 @@ fun LumenGalleryScreen(
                                                 selected = row.item.mediaKey in state.selection,
                                                 selectionMode = state.selectionMode,
                                                 imageLoader = imageLoader,
+                                                thumbPx = state.thumbnailQuality.thumbPx,
                                                 onClick = {
                                                     if (state.selectionMode) {
                                                         galleryViewModel.toggleSelection(row.item.mediaKey)
@@ -1073,6 +1083,10 @@ fun LumenGalleryScreen(
             onDismissDetails = galleryViewModel::clearDetails,
             onToggleFavorite = { item -> galleryViewModel.toggleFavorite(listOf(item)) },
             onToggleArchive = { item -> galleryViewModel.toggleArchive(listOf(item), !item.isArchived) },
+            onSetDescription = galleryViewModel::setItemDescription,
+            onSetTimestamp = galleryViewModel::setItemTimestamp,
+            onSetLocation = galleryViewModel::setItemLocation,
+            onRemoveLocation = galleryViewModel::removeItemLocation,
             onSave = { item -> galleryViewModel.downloadOrShareItem(item, shareAfter = false) },
             onShare = { item -> galleryViewModel.downloadOrShareItem(item, shareAfter = true) },
             onTrashOrRestore = { item ->
@@ -1182,6 +1196,7 @@ private fun GPhotosGridTile(
     selected: Boolean,
     selectionMode: Boolean,
     imageLoader: ImageLoader,
+    thumbPx: Int,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -1201,7 +1216,7 @@ private fun GPhotosGridTile(
             )
     ) {
         AsyncImage(
-            model = item.gridThumbUrl(480),
+            model = item.gridThumbUrl(thumbPx),
             imageLoader = imageLoader,
             contentDescription = item.descriptionShort,
             contentScale = ContentScale.Crop,
@@ -1344,6 +1359,10 @@ private fun GPhotosFullscreenViewer(
     onDismissDetails: () -> Unit,
     onToggleFavorite: (GooglePhotosWebItem) -> Unit,
     onToggleArchive: (GooglePhotosWebItem) -> Unit,
+    onSetDescription: (GooglePhotosWebItem, String) -> Unit,
+    onSetTimestamp: (GooglePhotosWebItem, Long) -> Unit,
+    onSetLocation: (GooglePhotosWebItem, Double, Double, String) -> Unit,
+    onRemoveLocation: (GooglePhotosWebItem) -> Unit,
     onSave: (GooglePhotosWebItem) -> Unit,
     onShare: (GooglePhotosWebItem) -> Unit,
     onTrashOrRestore: (GooglePhotosWebItem) -> Unit,
@@ -1366,6 +1385,15 @@ private fun GPhotosFullscreenViewer(
         var showOverflow by remember { mutableStateOf(false) }
         var showInfoSheet by remember { mutableStateOf(false) }
         var isCurrentPageZoomed by remember { mutableStateOf(false) }
+        var captionTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
+        var dateTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
+        var locationTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
+
+        // Back closes the info card first, like the TeleDrive info sheet.
+        BackHandler(enabled = showInfoSheet) {
+            showInfoSheet = false
+            onDismissDetails()
+        }
 
         LaunchedEffect(pagerState.currentPage) {
             isCurrentPageZoomed = false
@@ -1556,20 +1584,49 @@ private fun GPhotosFullscreenViewer(
                                         onSave(currentItem)
                                     }
                                 )
-                                DropdownMenuItem(
-                                    leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
-                                    text = { Text("Share") },
-                                    onClick = {
-                                        showOverflow = false
-                                        onShare(currentItem)
-                                    }
-                                )
+                                if (currentItem.isVideo) {
+                                    DropdownMenuItem(
+                                        leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
+                                        text = { Text("Share") },
+                                        onClick = {
+                                            showOverflow = false
+                                            onShare(currentItem)
+                                        }
+                                    )
+                                }
                                 DropdownMenuItem(
                                     leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
                                     text = { Text("Details") },
                                     onClick = {
                                         showOverflow = false
                                         openInfo()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                                    text = { Text("Edit caption") },
+                                    onClick = {
+                                        showOverflow = false
+                                        onRequestDetails(currentItem)
+                                        captionTarget = currentItem
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(Icons.Outlined.DateRange, contentDescription = null) },
+                                    text = { Text("Edit date & time") },
+                                    onClick = {
+                                        showOverflow = false
+                                        onRequestDetails(currentItem)
+                                        dateTarget = currentItem
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(Icons.Outlined.Place, contentDescription = null) },
+                                    text = { Text("Edit location") },
+                                    onClick = {
+                                        showOverflow = false
+                                        onRequestDetails(currentItem)
+                                        locationTarget = currentItem
                                     }
                                 )
                                 DropdownMenuItem(
@@ -1610,7 +1667,7 @@ private fun GPhotosFullscreenViewer(
                                             onPermanentlyDelete(currentItem)
                                         }
                                     )
-                                } else {
+                                } else if (currentItem.isVideo) {
                                     DropdownMenuItem(
                                         leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
                                         text = { Text("Move to trash") },
@@ -1740,20 +1797,6 @@ private fun GPhotosFullscreenViewer(
                                     IconButton(
                                         onClick = {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onSave(currentItem)
-                                        },
-                                        modifier = Modifier.colorOsSpringPress(0.88f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Download,
-                                            contentDescription = "Save to device",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             onTrashOrRestore(currentItem)
                                         },
                                         modifier = Modifier.colorOsSpringPress(0.88f)
@@ -1801,45 +1844,278 @@ private fun GPhotosFullscreenViewer(
         }
 
         if (showInfoSheet) {
-            GlassModalBottomSheet(
-                onDismissRequest = {
-                    showInfoSheet = false
-                    onDismissDetails()
-                }
-            ) {
-                Column(
+            // Drawn inside the viewer window instead of a separate sheet window, so the liquid
+            // glass samples the photo that is actually open (same behaviour as the TeleDrive viewer).
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
                     modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.30f))
+                        .clickable {
+                            showInfoSheet = false
+                            onDismissDetails()
+                        }
+                )
+                Surface(
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    color = if (backdrop != null && liquidGlass) {
+                        Color.Transparent
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = ColorOsStyle.glassBorder(emphasized = liquidGlass),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .let { m ->
+                            if (backdrop != null && liquidGlass) {
+                                m.liquidGlass(backdrop, GlassStyles.menu(28.dp))
+                            } else {
+                                m
+                            }
+                        }
                 ) {
-                    Text(
-                        text = itemDetails?.fileName ?: "Google Photos Item",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (loadingDetails && itemDetails == null) {
-                        LiquidGlassProgressBar(modifier = Modifier.fillMaxWidth())
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 480.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .width(36.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+                        )
+                        Text(
+                            text = itemDetails?.fileName ?: "Google Photos Item",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (loadingDetails && itemDetails == null) {
+                            LiquidGlassProgressBar(modifier = Modifier.fillMaxWidth())
+                        }
+                        val ts = itemDetails?.timestampMs ?: currentItem.timestampMs
+                        GPhotosInfoRow("Taken", Formatters.dateTime(ts))
+                        itemDetails?.timezoneOffsetSeconds?.let { GPhotosInfoRow("Timezone", formatTimezoneOffset(it)) }
+                        GPhotosInfoRow("Type", if (currentItem.isVideo) "Video" else "Photo")
+                        val w = itemDetails?.width ?: currentItem.width
+                        val h = itemDetails?.height ?: currentItem.height
+                        if (w > 0 && h > 0) GPhotosInfoRow("Resolution", "$w × $h")
+                        itemDetails?.sizeBytes?.let { GPhotosInfoRow("File size", Formatters.bytes(it)) }
+                        (itemDetails?.durationMs ?: currentItem.durationMs)?.let { GPhotosInfoRow("Duration", Formatters.duration(it)) }
+                        itemDetails?.cameraInfo?.let { GPhotosInfoRow("Camera", it) }
+                        itemDetails?.let { details ->
+                            details.isOriginalQuality?.let { original ->
+                                GPhotosInfoRow("Backup quality", if (original) "Original quality" else "Storage saver")
+                            }
+                            details.spaceTakenBytes?.let { space ->
+                                GPhotosInfoRow(
+                                    "Account storage",
+                                    if (space <= 0L) "Doesn't take up space" else Formatters.bytes(space)
+                                )
+                            }
+                            GPhotosInfoRow("Saved to your library", if (details.savedToYourPhotos) "Yes" else "No")
+                            GPhotosInfoRow("Favorite", if (details.isFavorite) "Yes" else "No")
+                            GPhotosInfoRow("Archived", if (details.isArchived) "Yes" else "No")
+                        }
+                        (itemDetails?.locationName ?: currentItem.geoLocationName)?.let { GPhotosInfoRow("Location", it) }
+                        val latitude = itemDetails?.latitude
+                        val longitude = itemDetails?.longitude
+                        if (latitude != null && longitude != null) {
+                            GPhotosInfoRow(
+                                "Coordinates",
+                                String.format(java.util.Locale.US, "%.5f, %.5f", latitude, longitude)
+                            )
+                        }
+                        (itemDetails?.description ?: currentItem.descriptionShort)?.let { GPhotosInfoRow("Caption", it) }
+                        itemDetails?.albumTitles?.takeIf { it.isNotEmpty() }?.let {
+                            GPhotosInfoRow("Albums", it.joinToString(", "))
+                        }
+                        Spacer(Modifier.height(16.dp))
                     }
-                    val ts = itemDetails?.timestampMs ?: currentItem.timestampMs
-                    GPhotosInfoRow("Taken", Formatters.dateTime(ts))
-                    val w = itemDetails?.width ?: currentItem.width
-                    val h = itemDetails?.height ?: currentItem.height
-                    if (w > 0 && h > 0) GPhotosInfoRow("Resolution", "$w × $h")
-                    itemDetails?.sizeBytes?.let { GPhotosInfoRow("Size", Formatters.bytes(it)) }
-                    (itemDetails?.durationMs ?: currentItem.durationMs)?.let { GPhotosInfoRow("Duration", Formatters.duration(it)) }
-                    itemDetails?.cameraInfo?.let { GPhotosInfoRow("Camera", it) }
-                    (itemDetails?.locationName ?: currentItem.geoLocationName)?.let { GPhotosInfoRow("Location", it) }
-                    (itemDetails?.description ?: currentItem.descriptionShort)?.let { GPhotosInfoRow("Description", it) }
-                    itemDetails?.albumTitles?.takeIf { it.isNotEmpty() }?.let {
-                        GPhotosInfoRow("Albums", it.joinToString(", "))
-                    }
-                    Spacer(Modifier.height(16.dp))
                 }
             }
         }
+
+        captionTarget?.let { target ->
+            var caption by remember(target.mediaKey) { mutableStateOf(target.descriptionShort.orEmpty()) }
+            LaunchedEffect(itemDetails?.description) {
+                val loaded = itemDetails?.description
+                if (caption.isBlank() && loaded != null) caption = loaded
+            }
+            GlassAlertDialog(
+                onDismissRequest = { captionTarget = null },
+                title = { Text("Edit caption") },
+                text = {
+                    OutlinedTextField(
+                        value = caption,
+                        onValueChange = { caption = it },
+                        placeholder = { Text("Add a caption") },
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 4
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        onSetDescription(target, caption.trim())
+                        captionTarget = null
+                    }) { Text("Save") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { captionTarget = null }) { Text("Cancel") }
+                }
+            )
+        }
+
+        dateTarget?.let { target ->
+            val initial = itemDetails?.timestampMs
+                ?: target.timestampMs.takeIf { it > 0L }
+                ?: System.currentTimeMillis()
+            var chosen by remember(target.mediaKey, initial) { mutableStateOf(initial) }
+            val dateContext = LocalContext.current
+            GlassAlertDialog(
+                onDismissRequest = { dateTarget = null },
+                title = { Text("Edit date & time") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(Formatters.dateTime(chosen), style = MaterialTheme.typography.bodyLarge)
+                        TextButton(onClick = {
+                            val calendar = java.util.Calendar.getInstance().apply { timeInMillis = chosen }
+                            android.app.DatePickerDialog(
+                                dateContext,
+                                { _, year, month, day ->
+                                    calendar.set(year, month, day)
+                                    android.app.TimePickerDialog(
+                                        dateContext,
+                                        { _, hour, minute ->
+                                            calendar.set(java.util.Calendar.HOUR_OF_DAY, hour)
+                                            calendar.set(java.util.Calendar.MINUTE, minute)
+                                            chosen = calendar.timeInMillis
+                                        },
+                                        calendar.get(java.util.Calendar.HOUR_OF_DAY),
+                                        calendar.get(java.util.Calendar.MINUTE),
+                                        true
+                                    ).show()
+                                },
+                                calendar.get(java.util.Calendar.YEAR),
+                                calendar.get(java.util.Calendar.MONTH),
+                                calendar.get(java.util.Calendar.DAY_OF_MONTH)
+                            ).show()
+                        }) { Text("Change date & time") }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        onSetTimestamp(target, chosen)
+                        dateTarget = null
+                    }) { Text("Save") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { dateTarget = null }) { Text("Cancel") }
+                }
+            )
+        }
+
+        locationTarget?.let { target ->
+            val locationContext = LocalContext.current
+            val locationScope = rememberCoroutineScope()
+            var query by remember(target.mediaKey) { mutableStateOf("") }
+            var searching by remember(target.mediaKey) { mutableStateOf(false) }
+            var found by remember(target.mediaKey) { mutableStateOf<Pair<Double, Double>?>(null) }
+            var foundName by remember(target.mediaKey) { mutableStateOf<String?>(null) }
+            val currentName = itemDetails?.locationName ?: target.geoLocationName
+            val currentLat = itemDetails?.latitude
+            val currentLng = itemDetails?.longitude
+            GlassAlertDialog(
+                onDismissRequest = { locationTarget = null },
+                title = { Text("Location") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (currentName != null || currentLat != null) {
+                            Text(
+                                text = "Current: " + (
+                                    currentName
+                                        ?: String.format(java.util.Locale.US, "%.5f, %.5f", currentLat, currentLng)
+                                    ),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = { Text("Search a place") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        if (searching) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        }
+                        found?.let { (latitude, longitude) ->
+                            Text(
+                                text = "Found: " + (foundName ?: String.format(java.util.Locale.US, "%.5f, %.5f", latitude, longitude)),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = found != null,
+                        onClick = {
+                            found?.let { (latitude, longitude) ->
+                                onSetLocation(target, latitude, longitude, foundName ?: query)
+                            }
+                            locationTarget = null
+                        }
+                    ) { Text("Save") }
+                },
+                dismissButton = {
+                    Row {
+                        if (currentName != null || currentLat != null) {
+                            TextButton(onClick = {
+                                onRemoveLocation(target)
+                                locationTarget = null
+                            }) { Text("Remove") }
+                        }
+                        TextButton(onClick = {
+                            if (query.isNotBlank() && !searching) {
+                                searching = true
+                                locationScope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            @Suppress("DEPRECATION")
+                                            android.location.Geocoder(locationContext, java.util.Locale.getDefault())
+                                                .getFromLocationName(query, 1)
+                                                ?.firstOrNull()
+                                        }.getOrNull()
+                                    }
+                                    searching = false
+                                    if (result != null) {
+                                        found = result.latitude to result.longitude
+                                        foundName = result.locality ?: result.featureName ?: query
+                                    }
+                                }
+                            }
+                        }) { Text("Search") }
+                        TextButton(onClick = { locationTarget = null }) { Text("Cancel") }
+                    }
+                }
+            )
+        }
     }
+}
+
+private fun formatTimezoneOffset(seconds: Int): String {
+    val sign = if (seconds < 0) "-" else "+"
+    val totalMinutes = kotlin.math.abs(seconds) / 60
+    return String.format(java.util.Locale.US, "GMT%s%02d:%02d", sign, totalMinutes / 60, totalMinutes % 60)
 }
 
 @Composable
@@ -1850,9 +2126,17 @@ private fun GPhotosInfoRow(label: String, value: String) {
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Spacer(Modifier.width(16.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium
+        )
     }
 }
 

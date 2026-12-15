@@ -570,7 +570,7 @@ fun PreviewScreen(
                                                         }
                                                     )
                                                 }
-                                                if (currentFile.hasLocalCopy) {
+                                                if (currentFile.hasLocalCopy && currentFile.category != FileCategory.IMAGE) {
                                                     DropdownMenuItem(
                                                         text = { Text(stringResource(Res.string.preview_share_copy)) },
                                                         onClick = {
@@ -640,13 +640,15 @@ fun PreviewScreen(
                                                         renameTarget = currentFile
                                                     }
                                                 )
-                                                DropdownMenuItem(
-                                                    text = { Text(stringResource(Res.string.common_move_trash)) },
-                                                    onClick = {
-                                                        showOverflow = false
-                                                        deleteTarget = currentFile
-                                                    }
-                                                )
+                                                if (currentFile.category != FileCategory.IMAGE) {
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(Res.string.common_move_trash)) },
+                                                        onClick = {
+                                                            showOverflow = false
+                                                            deleteTarget = currentFile
+                                                        }
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -1093,22 +1095,24 @@ private fun PreviewBottomDock(
                             modifier = Modifier.size(23.dp)
                         )
                     }
-                    IconButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onEdit()
-                        },
-                        modifier = Modifier.colorOsSpringPress(0.88f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = if (MimeTypes.isText(currentFile.mimeType)) {
-                                stringResource(Res.string.note_edit_action)
-                            } else {
-                                stringResource(Res.string.common_rename)
+                    if (currentFile.category != FileCategory.IMAGE) {
+                        IconButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onEdit()
                             },
-                            modifier = Modifier.size(22.dp)
-                        )
+                            modifier = Modifier.colorOsSpringPress(0.88f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Edit,
+                                contentDescription = if (MimeTypes.isText(currentFile.mimeType)) {
+                                    stringResource(Res.string.note_edit_action)
+                                } else {
+                                    stringResource(Res.string.common_rename)
+                                },
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                     IconButton(
                         onClick = {

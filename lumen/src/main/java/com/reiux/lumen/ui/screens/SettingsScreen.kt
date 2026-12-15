@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -100,6 +101,7 @@ import com.reiux.lumen.ui.components.groupPositionOf
 import com.reiux.lumen.ui.components.groupedCardShape
 import com.reiux.lumen.ui.components.rememberExpressivePressed
 import com.reiux.lumen.ui.components.rememberHapticClick
+import com.reiux.lumen.ui.GPhotosThumbnailQuality
 import com.reiux.lumen.ui.theme.ColorPreset
 import com.reiux.lumen.util.DeviceConditions
 import kotlinx.coroutines.delay
@@ -539,6 +541,12 @@ private fun StorageAndQualityCard(
     onUpdateNotifications: (Boolean) -> Unit,
     onUpdateAutoSyncAlbums: (Boolean) -> Unit
 ) {
+    val context = LocalContext.current
+    val prefs = remember {
+        context.getSharedPreferences(GPhotosThumbnailQuality.PREFS_NAME, Context.MODE_PRIVATE)
+    }
+    var thumbnailQuality by remember { mutableStateOf(GPhotosThumbnailQuality.read(prefs)) }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -557,6 +565,45 @@ private fun StorageAndQualityCard(
             onCheckedChange = onUpdateNotifications,
             position = GroupPosition.Bottom
         )
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = ColorOsStyle.cardContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = ColorOsStyle.glassBorder()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+            ) {
+                Text(
+                    text = "Thumbnail quality",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Lower quality loads faster and uses less internet data.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GPhotosThumbnailQuality.entries.forEach { quality ->
+                        FilterChip(
+                            selected = thumbnailQuality == quality,
+                            onClick = {
+                                thumbnailQuality = quality
+                                GPhotosThumbnailQuality.write(prefs, quality)
+                            },
+                            label = { Text(quality.label) }
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

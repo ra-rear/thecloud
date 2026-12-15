@@ -1,4 +1,4 @@
-package com.reiux.lumen.ui
+﻿package com.reiux.lumen.ui
 
 import android.app.Application
 import android.content.ContentValues
@@ -14,15 +14,6 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil3.ImageLoader
-import coil3.decode.DataSource
-import coil3.disk.DiskCache
-import coil3.fetch.FetchResult
-import coil3.fetch.Fetcher
-import coil3.fetch.SourceFetchResult
-import coil3.memory.MemoryCache
-import coil3.request.Options
-import coil3.request.crossfade
-import okio.Path.Companion.toOkioPath
 import com.reiux.lumen.LumenEngine
 import com.reiux.lumen.data.model.GoogleAccount
 import com.reiux.lumen.data.network.GPhotosVideoQuality
@@ -57,6 +48,27 @@ enum class GPhotosGalleryTab(val label: String) {
     PHOTOS("Photos"),
     VIDEOS("Videos"),
     ALBUMS("Albums")
+}
+
+/** Thumbnail resolution used by the G-photos grid. */
+enum class GPhotosThumbnailQuality(val label: String, val thumbPx: Int) {
+    LOW("Low", 240),
+    MEDIUM("Medium", 480),
+    HIGH("High", 720);
+
+    companion object {
+        const val PREFS_NAME = "lumen_gphotos_gallery_prefs"
+        private const val KEY = "thumbnail_quality"
+
+        fun read(prefs: SharedPreferences): GPhotosThumbnailQuality {
+            val raw = prefs.getString(KEY, null) ?: return HIGH
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: HIGH
+        }
+
+        fun write(prefs: SharedPreferences, quality: GPhotosThumbnailQuality) {
+            prefs.edit().putString(KEY, quality.name).apply()
+        }
+    }
 }
 
 enum class GPhotosExploreSection(val label: String, val searchQuery: String? = null) {
@@ -97,7 +109,8 @@ data class GPhotosGalleryUiState(
     val itemDetails: GooglePhotosItemDetails? = null,
     val loadingDetails: Boolean = false,
     val busyActionMessage: String? = null,
-    val preferredVideoQuality: GPhotosVideoQuality = GPhotosVideoQuality.AUTO
+    val preferredVideoQuality: GPhotosVideoQuality = GPhotosVideoQuality.AUTO,
+    val thumbnailQuality: GPhotosThumbnailQuality = GPhotosThumbnailQuality.HIGH
 ) {
     val visibleItems: List<GooglePhotosWebItem>
         get() = when (tab) {
@@ -120,6 +133,17 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     val webClient: GooglePhotosWebClient = engine.photosWebClient
     private val galleryPrefs: SharedPreferences =
         application.getSharedPreferences("lumen_gphotos_gallery_prefs", Context.MODE_PRIVATE)
+    private val galleryPrefsListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            _uiState.update {
+                it.copy(
+                    thumbnailQuality = GPhotosThumbnailQuality.read(galleryPrefs),
+                    preferredVideoQuality = GPhotosVideoQuality.fromLabel(
+                        galleryPrefs.getString("preferred_video_quality", null)
+                    )
+                )
+            }
+        }
 
     val accounts: StateFlow<List<GoogleAccount>> = accountRepo.accounts
     val selectedAccount: StateFlow<GoogleAccount?> = accountRepo.selectedAccount
@@ -129,34 +153,20 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         GPhotosGalleryUiState(
             preferredVideoQuality = GPhotosVideoQuality.fromLabel(
                 galleryPrefs.getString("preferred_video_quality", null)
-            )
+            ),
+            thumbnailQuality = GPhotosThumbnailQuality.read(galleryPrefs)
         )
     )
     val uiState: StateFlow<GPhotosGalleryUiState> = _uiState.asStateFlow()
 
-    val authenticatedImageLoader: ImageLoader = ImageLoader.Builder(application)
-        .memoryCache {
-            MemoryCache.Builder()
-                .maxSizePercent(application, 0.12)
-                .build()
-        }
-        .diskCache {
-            DiskCache.Builder()
-                .directory(File(application.cacheDir, "lumen_gphotos_image_cache").toOkioPath())
-                .maxSizeBytes(48L * 1024L * 1024L)
-                .build()
-        }
-        .crossfade(true)
-        .components {
-            add(AuthenticatedPhotosFetcher.Factory(webClient) { selectedAccount.value?.email })
-        }
-        .build()
+    val authenticatedImageLoader: ImageLoader get() = engine.gphotosImageLoader
 
     private val unregisterCacheHook = engine.registerCacheClearHook { clearLocalCaches() }
     private var rangeBase: Set<String>? = null
     private var prefetchJob: Job? = null
 
     override fun onCleared() {
+        galleryPrefs.unregisterOnSharedPreferenceChangeListener(galleryPrefsListener)
         unregisterCacheHook()
         super.onCleared()
     }
@@ -165,6 +175,11 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         val chosen = GPhotosVideoQuality.fromLabel(qualityLabel)
         galleryPrefs.edit().putString("preferred_video_quality", chosen.label).apply()
         _uiState.update { it.copy(preferredVideoQuality = chosen) }
+    }
+
+    fun setThumbnailQuality(quality: GPhotosThumbnailQuality) {
+        GPhotosThumbnailQuality.write(galleryPrefs, quality)
+        _uiState.update { it.copy(thumbnailQuality = quality) }
     }
 
     fun fastVideoUrlsFor(item: GooglePhotosWebItem): List<String> =
@@ -206,7 +221,9 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
 
     fun clearLocalCaches() {
         runCatching { authenticatedImageLoader.memoryCache?.clear() }
-        runCatching { authenticatedImageLoader.diskCache?.clear() }
+        runCatching {
+            File(getApplication<Application>().cacheDir, "lumen_gphotos_fetcher_cache").deleteRecursively()
+        }
         webClient.clearCachedSessions()
     }
 
@@ -214,6 +231,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     private var lastLoadedKey: String? = null
 
     init {
+        galleryPrefs.registerOnSharedPreferenceChangeListener(galleryPrefsListener)
         viewModelScope.launch {
             accountRepo.selectedAccount
                 .distinctUntilChangedBy { it?.email }
@@ -223,7 +241,9 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                             GPhotosGalleryUiState(
                                 loading = false,
                                 needsWebAuthEmail = null,
-                                error = null
+                                error = null,
+                                preferredVideoQuality = it.preferredVideoQuality,
+                                thumbnailQuality = it.thumbnailQuality
                             )
                         }
                         lastLoadedKey = null
@@ -725,6 +745,109 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         _uiState.update { it.copy(itemDetails = null, loadingDetails = false) }
     }
 
+    fun setItemDescription(item: GooglePhotosWebItem, description: String) {
+        val account = selectedAccount.value ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(busyActionMessage = "Updating caption...") }
+            runCatching { webClient.setDescription(account, item.dedupKey, description) }
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            itemDetails = it.itemDetails?.copy(description = description.ifBlank { null }),
+                            busyActionMessage = null
+                        )
+                    }
+                    showToast("Caption updated")
+                }
+                .onFailure {
+                    _uiState.update { it.copy(busyActionMessage = null) }
+                    showToast("Couldn't update caption: ${it.message}")
+                }
+        }
+    }
+
+    fun setItemTimestamp(item: GooglePhotosWebItem, timestampMs: Long) {
+        val account = selectedAccount.value ?: return
+        val timezoneOffset = _uiState.value.itemDetails?.timezoneOffsetSeconds
+            ?: (java.util.TimeZone.getDefault().getOffset(timestampMs) / 1000)
+        viewModelScope.launch {
+            _uiState.update { it.copy(busyActionMessage = "Updating date...") }
+            runCatching { webClient.setItemTimestamp(account, item.dedupKey, timestampMs, timezoneOffset) }
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            itemDetails = it.itemDetails?.copy(timestampMs = timestampMs),
+                            busyActionMessage = null
+                        )
+                    }
+                    showToast("Date updated")
+                }
+                .onFailure {
+                    _uiState.update { it.copy(busyActionMessage = null) }
+                    showToast("Couldn't update date: ${it.message}")
+                }
+        }
+    }
+
+    fun removeItemLocation(item: GooglePhotosWebItem) {
+        val account = selectedAccount.value ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(busyActionMessage = "Removing location...") }
+            runCatching { webClient.deleteGeoData(account, listOf(item.dedupKey)) }
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            itemDetails = it.itemDetails?.copy(locationName = null, latitude = null, longitude = null),
+                            busyActionMessage = null
+                        )
+                    }
+                    showToast("Location removed")
+                }
+                .onFailure {
+                    _uiState.update { it.copy(busyActionMessage = null) }
+                    showToast("Couldn't remove location: ${it.message}")
+                }
+        }
+    }
+
+    fun setItemLocation(item: GooglePhotosWebItem, latitude: Double, longitude: Double, placeName: String) {
+        val account = selectedAccount.value ?: return
+        val center = listOf((latitude * 1e7).toInt(), (longitude * 1e7).toInt())
+        val deltaLat = (0.01 * 1e7).toInt()
+        val deltaLng = (0.01 * 1e7).toInt()
+        viewModelScope.launch {
+            _uiState.update { it.copy(busyActionMessage = "Updating location...") }
+            runCatching {
+                webClient.setGeoData(
+                    account = account,
+                    dedupKeys = listOf(item.dedupKey),
+                    centerPoint = center,
+                    visiblePoint1 = listOf(center[0] - deltaLat, center[1] - deltaLng),
+                    visiblePoint2 = listOf(center[0] + deltaLat, center[1] + deltaLng),
+                    scale = 100,
+                    googlePlaceId = ""
+                )
+            }
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            itemDetails = it.itemDetails?.copy(
+                                locationName = placeName,
+                                latitude = latitude,
+                                longitude = longitude
+                            ),
+                            busyActionMessage = null
+                        )
+                    }
+                    showToast("Location updated")
+                }
+                .onFailure {
+                    _uiState.update { it.copy(busyActionMessage = null) }
+                    showToast("Couldn't update location: ${it.message}")
+                }
+        }
+    }
+
     fun openQuotaDialog() {
         val account = selectedAccount.value ?: return
         _uiState.update { it.copy(showQuotaDialog = true) }
@@ -1038,45 +1161,6 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     private fun showToast(message: String) {
         viewModelScope.launch(Dispatchers.Main) {
             Toast.makeText(getApplication(), message, Toast.LENGTH_SHORT).show()
-        }
-    }
-}
-
-private class AuthenticatedPhotosFetcher(
-    private val url: String,
-    private val webClient: GooglePhotosWebClient,
-    private val emailProvider: () -> String?
-) : Fetcher {
-    override suspend fun fetch(): FetchResult? = withContext(Dispatchers.IO) {
-        val email = emailProvider()
-        val client = if (!email.isNullOrBlank()) {
-            webClient.httpClientFor(email)
-        } else {
-            okhttp3.OkHttpClient()
-        }
-        val req = Request.Builder().url(url).get().build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IllegalStateException("HTTP ${resp.code} loading $url")
-            }
-            val body = resp.body ?: throw IllegalStateException("Empty image body")
-            val buffer = Buffer().apply { writeAll(body.source()) }
-            SourceFetchResult(
-                source = coil3.decode.ImageSource(buffer, okio.FileSystem.SYSTEM),
-                mimeType = body.contentType()?.let { "${it.type}/${it.subtype}" },
-                dataSource = DataSource.NETWORK
-            )
-        }
-    }
-
-    class Factory(
-        private val webClient: GooglePhotosWebClient,
-        private val emailProvider: () -> String?
-    ) : Fetcher.Factory<coil3.Uri> {
-        override fun create(data: coil3.Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
-            val raw = data.toString()
-            if (!raw.startsWith("https://") && !raw.startsWith("http://")) return null
-            return AuthenticatedPhotosFetcher(raw, webClient, emailProvider)
         }
     }
 }
