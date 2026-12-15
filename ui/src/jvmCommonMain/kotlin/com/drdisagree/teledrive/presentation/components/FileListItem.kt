@@ -70,6 +70,7 @@ fun FileListItem(
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
             .background(background)
+            .colorOsSpringPress(0.985f)
             .combinedClickable(
                 onClickLabel = stringResource(
                     if (selectionMode) Res.string.common_select else Res.string.common_open
