@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -95,6 +96,7 @@ import com.drdisagree.teledrive.presentation.common.CollectSnackbarMessages
 import com.drdisagree.teledrive.presentation.common.Formatters
 import com.drdisagree.teledrive.presentation.common.add
 import com.drdisagree.teledrive.presentation.components.BottomBarSnackbarHost
+import com.drdisagree.teledrive.presentation.components.EmptyState
 import com.drdisagree.teledrive.presentation.components.FolderGlyph
 import com.drdisagree.teledrive.presentation.components.glass.GlassScaffold
 import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarItem
@@ -160,6 +162,9 @@ import com.drdisagree.teledrive.resources.home_saving_changes_left
 import com.drdisagree.teledrive.resources.home_saving_folder_changes
 import com.drdisagree.teledrive.resources.home_scan_now
 import com.drdisagree.teledrive.resources.home_scanning
+import com.drdisagree.teledrive.resources.files_add_files
+import com.drdisagree.teledrive.resources.files_back_import_appear
+import com.drdisagree.teledrive.resources.files_nothing_here_yet
 import com.drdisagree.teledrive.resources.home_section_favorites
 import com.drdisagree.teledrive.resources.home_section_recent
 import com.drdisagree.teledrive.resources.home_section_storage
@@ -459,6 +464,19 @@ fun HomeScreen(
                                 modifier = Modifier.focusable(
                                     enabled = LocalPlatformCapabilities.current.usesRemoteControl
                                 )
+                            )
+                        }
+                    }
+                }
+                if (state.totalFiles == 0 && !state.rebuilding && state.favoriteFolders.isEmpty()) {
+                    item(key = "empty") {
+                        Column(Modifier.animateItem()) {
+                            EmptyState(
+                                icon = Icons.Outlined.FolderOff,
+                                title = stringResource(Res.string.files_nothing_here_yet),
+                                description = stringResource(Res.string.files_back_import_appear),
+                                actionLabel = stringResource(Res.string.files_add_files),
+                                onAction = onOpenAllFiles
                             )
                         }
                     }
