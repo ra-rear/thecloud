@@ -446,6 +446,7 @@ private fun CollectionMediaGrid(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(top = contentPadding.calculateTopPadding())
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
