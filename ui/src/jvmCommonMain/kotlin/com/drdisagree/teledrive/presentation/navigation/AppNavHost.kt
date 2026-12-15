@@ -239,6 +239,9 @@ fun AppNavHost(
                 },
                 onOpenFolder = { folderId, fileId ->
                     navController.navigateOnce(Route.Files(folderId, fileId))
+                },
+                onEditNote = { fileId, title ->
+                    navController.navigateOnce(Route.NoteEditor(fileId = fileId, title = title))
                 }
             )
         }

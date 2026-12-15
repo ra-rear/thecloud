@@ -52,6 +52,8 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TopAppBar
+import com.drdisagree.teledrive.presentation.components.FolderGlyph
+import com.drdisagree.teledrive.presentation.components.IconTooltip
 import com.drdisagree.teledrive.presentation.components.glass.SlidingGlassSegmentBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -165,30 +167,38 @@ fun CollectionScreen(
                 },
                 navigationIcon = {
                     GlassToolbarItem {
-                        IconButton(
-                            onClick = { if (selectionMode) viewModel.clearSelection() else onBack() }
-                        ) {
-                            Icon(
-                                imageVector = if (selectionMode) {
-                                    Icons.Filled.Close
-                                } else {
-                                    Icons.AutoMirrored.Filled.ArrowBack
-                                },
-                                contentDescription = if (selectionMode) stringResource(Res.string.common_clear_selection) else stringResource(
-                                    Res.string.common_back
+                        val backLabel = if (selectionMode) {
+                            stringResource(Res.string.common_clear_selection)
+                        } else {
+                            stringResource(Res.string.common_back)
+                        }
+                        IconTooltip(label = backLabel) {
+                            IconButton(
+                                onClick = { if (selectionMode) viewModel.clearSelection() else onBack() }
+                            ) {
+                                Icon(
+                                    imageVector = if (selectionMode) {
+                                        Icons.Filled.Close
+                                    } else {
+                                        Icons.AutoMirrored.Filled.ArrowBack
+                                    },
+                                    contentDescription = backLabel
                                 )
-                            )
+                            }
                         }
                     }
                 },
                 actions = {
                     if (!selectionMode) {
                         GlassToolbarItem {
-                            IconButton(onClick = { onOpenMediaMode(viewModel.type) }) {
-                                Icon(
-                                    imageVector = if (mediaMode) Icons.Filled.Description else Icons.Filled.Image,
-                                    contentDescription = if (mediaMode) "List view" else "Media view"
-                                )
+                            val viewLabel = if (mediaMode) "List view" else "Media view"
+                            IconTooltip(label = viewLabel) {
+                                IconButton(onClick = { onOpenMediaMode(viewModel.type) }) {
+                                    Icon(
+                                        imageVector = if (mediaMode) Icons.Filled.Description else Icons.Filled.Image,
+                                        contentDescription = viewLabel
+                                    )
+                                }
                             }
                         }
                     }
@@ -196,11 +206,13 @@ fun CollectionScreen(
                         GlassToolbarItem {
                             var showSortMenu by remember { mutableStateOf(false) }
                             Box {
-                                IconButton(onClick = { showSortMenu = true }) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.Sort,
-                                        contentDescription = stringResource(Res.string.files_sort)
-                                    )
+                                IconTooltip(label = stringResource(Res.string.files_sort)) {
+                                    IconButton(onClick = { showSortMenu = true }) {
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.Sort,
+                                            contentDescription = stringResource(Res.string.files_sort)
+                                        )
+                                    }
                                 }
                                 SortMenu(
                                     expanded = showSortMenu,
@@ -223,48 +235,60 @@ fun CollectionScreen(
                                     enter = fadeIn() + scaleIn(),
                                     exit = fadeOut() + scaleOut()
                                 ) {
-                                    IconButton(onClick = viewModel::downloadMissing) {
-                                        Icon(
-                                            Icons.Filled.CloudDownload,
-                                            contentDescription = stringResource(
-                                                Res.string.collection_offline_download_missing
+                                    val downloadLabel = stringResource(
+                                        Res.string.collection_offline_download_missing
+                                    )
+                                    IconTooltip(label = downloadLabel) {
+                                        IconButton(onClick = viewModel::downloadMissing) {
+                                            Icon(
+                                                Icons.Filled.CloudDownload,
+                                                contentDescription = downloadLabel
                                             )
-                                        )
+                                        }
                                     }
                                 }
                                 if (selectionMode) {
-                                    IconButton(
-                                        onClick = {
-                                            if (allSelected) viewModel.clearSelection() else viewModel.selectAll()
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = if (allSelected) {
-                                                Icons.Filled.Deselect
-                                            } else {
-                                                Icons.Filled.SelectAll
-                                            },
-                                            contentDescription = if (allSelected) {
-                                                stringResource(Res.string.common_deselect_all)
-                                            } else {
-                                                stringResource(Res.string.common_select_all)
+                                    val selectAllLabel = if (allSelected) {
+                                        stringResource(Res.string.common_deselect_all)
+                                    } else {
+                                        stringResource(Res.string.common_select_all)
+                                    }
+                                    IconTooltip(label = selectAllLabel) {
+                                        IconButton(
+                                            onClick = {
+                                                if (allSelected) viewModel.clearSelection() else viewModel.selectAll()
                                             }
-                                        )
-                                    }
-                                    IconButton(onClick = viewModel::removeFromCollection) {
-                                        Icon(
-                                            Icons.Filled.RemoveCircleOutline,
-                                            contentDescription = stringResource(
-                                                Res.string.collection_remove_from,
-                                                stringResource(viewModel.type.titleRes)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (allSelected) {
+                                                    Icons.Filled.Deselect
+                                                } else {
+                                                    Icons.Filled.SelectAll
+                                                },
+                                                contentDescription = selectAllLabel
                                             )
-                                        )
+                                        }
                                     }
-                                    IconButton(onClick = { confirmTrash = true }) {
-                                        Icon(
-                                            Icons.Filled.Delete,
-                                            contentDescription = stringResource(Res.string.common_move_trash)
-                                        )
+                                    val removeLabel = stringResource(
+                                        Res.string.collection_remove_from,
+                                        stringResource(viewModel.type.titleRes)
+                                    )
+                                    IconTooltip(label = removeLabel) {
+                                        IconButton(onClick = viewModel::removeFromCollection) {
+                                            Icon(
+                                                Icons.Filled.RemoveCircleOutline,
+                                                contentDescription = removeLabel
+                                            )
+                                        }
+                                    }
+                                    val trashLabel = stringResource(Res.string.common_move_trash)
+                                    IconTooltip(label = trashLabel) {
+                                        IconButton(onClick = { confirmTrash = true }) {
+                                            Icon(
+                                                Icons.Filled.Delete,
+                                                contentDescription = trashLabel
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -490,11 +514,7 @@ private fun CollectionMediaGrid(
                             .clickable { onOpenFolder(folder.id) }
                             .padding(8.dp)
                     ) {
-                        Icon(
-                            Icons.Filled.Folder,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                        FolderGlyph(icon = folder.icon)
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = folder.name,

@@ -106,6 +106,8 @@ interface FileRepository {
 
     suspend fun setFolderArchived(id: String, archived: Boolean)
 
+    suspend fun setFolderIcon(id: String, icon: String?)
+
     suspend fun setFolderAvailableOffline(id: String, available: Boolean)
 
     suspend fun importLocalFile(

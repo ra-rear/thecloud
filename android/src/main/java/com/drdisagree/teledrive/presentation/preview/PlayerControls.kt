@@ -56,6 +56,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import com.drdisagree.teledrive.presentation.components.LiquidGlassSlider
+import com.drdisagree.teledrive.presentation.components.IconTooltip
 import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
 import androidx.compose.runtime.Composable
@@ -664,21 +665,23 @@ private fun TransportRow(
         horizontalArrangement = Arrangement.spacedBy(24.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(
-            onClick = {
-                onInteraction()
-                player.seekTo((player.currentPosition - SEEK_STEP_MS).coerceAtLeast(0))
-            },
-            modifier = Modifier.colorOsSpringPress(0.88f, pullStrength = 1.1f),
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = playerSurfaceColor().copy(alpha = TRANSPORT_ALPHA),
-                contentColor = playerContentColor()
-            )
-        ) {
-            Icon(
-                Icons.Filled.Replay10,
-                contentDescription = stringResource(Res.string.preview_back_10_seconds)
-            )
+        IconTooltip(label = stringResource(Res.string.preview_back_10_seconds)) {
+            IconButton(
+                onClick = {
+                    onInteraction()
+                    player.seekTo((player.currentPosition - SEEK_STEP_MS).coerceAtLeast(0))
+                },
+                modifier = Modifier.colorOsSpringPress(0.88f, pullStrength = 1.1f),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = playerSurfaceColor().copy(alpha = TRANSPORT_ALPHA),
+                    contentColor = playerContentColor()
+                )
+            ) {
+                Icon(
+                    Icons.Filled.Replay10,
+                    contentDescription = stringResource(Res.string.preview_back_10_seconds)
+                )
+            }
         }
         FilledIconButton(
             onClick = {
@@ -714,37 +717,42 @@ private fun TransportRow(
                     modifier = Modifier.size(PLAY_ICON_SIZE)
                 )
             } else {
-                Icon(
-                    imageVector = when {
-                        ended -> Icons.Filled.Replay
-                        playing -> Icons.Filled.Pause
-                        else -> Icons.Filled.PlayArrow
-                    },
-                    contentDescription = when {
-                        ended -> stringResource(Res.string.player_replay)
-                        playing -> stringResource(Res.string.player_pause)
-                        else -> stringResource(Res.string.player_play)
-                    },
-                    modifier = Modifier.size(PLAY_ICON_SIZE)
-                )
+                val playLabel = when {
+                    ended -> stringResource(Res.string.player_replay)
+                    playing -> stringResource(Res.string.player_pause)
+                    else -> stringResource(Res.string.player_play)
+                }
+                IconTooltip(label = playLabel) {
+                    Icon(
+                        imageVector = when {
+                            ended -> Icons.Filled.Replay
+                            playing -> Icons.Filled.Pause
+                            else -> Icons.Filled.PlayArrow
+                        },
+                        contentDescription = playLabel,
+                        modifier = Modifier.size(PLAY_ICON_SIZE)
+                    )
+                }
             }
         }
-        IconButton(
-            onClick = {
-                onInteraction()
-                val limit = player.duration.coerceAtLeast(0)
-                player.seekTo((player.currentPosition + SEEK_STEP_MS).coerceAtMost(limit))
-            },
-            modifier = Modifier.colorOsSpringPress(0.88f, pullStrength = 1.1f),
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = playerSurfaceColor().copy(alpha = TRANSPORT_ALPHA),
-                contentColor = playerContentColor()
-            )
-        ) {
-            Icon(
-                Icons.Filled.Forward10,
-                contentDescription = stringResource(Res.string.preview_forward_10_seconds)
-            )
+        IconTooltip(label = stringResource(Res.string.preview_forward_10_seconds)) {
+            IconButton(
+                onClick = {
+                    onInteraction()
+                    val limit = player.duration.coerceAtLeast(0)
+                    player.seekTo((player.currentPosition + SEEK_STEP_MS).coerceAtMost(limit))
+                },
+                modifier = Modifier.colorOsSpringPress(0.88f, pullStrength = 1.1f),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = playerSurfaceColor().copy(alpha = TRANSPORT_ALPHA),
+                    contentColor = playerContentColor()
+                )
+            ) {
+                Icon(
+                    Icons.Filled.Forward10,
+                    contentDescription = stringResource(Res.string.preview_forward_10_seconds)
+                )
+            }
         }
     }
 }
@@ -768,20 +776,22 @@ private fun ControlButton(
     active: Boolean = false,
     enabled: Boolean = true
 ) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.colorOsSpringPress(0.88f, pullStrength = 1.1f),
-        colors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = if (active) {
-                MaterialTheme.colorScheme.primary.copy(alpha = SURFACE_ALPHA)
-            } else {
-                playerSurfaceColor().copy(alpha = SURFACE_ALPHA)
-            },
-            contentColor = playerContentColor()
-        )
-    ) {
-        Icon(imageVector = icon, contentDescription = description)
+    IconTooltip(label = description) {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.colorOsSpringPress(0.88f, pullStrength = 1.1f),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = if (active) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = SURFACE_ALPHA)
+                } else {
+                    playerSurfaceColor().copy(alpha = SURFACE_ALPHA)
+                },
+                contentColor = playerContentColor()
+            )
+        ) {
+            Icon(imageVector = icon, contentDescription = description)
+        }
     }
 }
 

@@ -287,6 +287,16 @@
     <string name="home_scanning">Scanning…</string>
     <string name="home_sync_now">Sync now</string>
     <string name="home_section_favorites">Favorites</string>
+    <string name="home_transfers_done">%1$s done · %2$s of %3$s</string>
+    <string name="home_transfers_failed_hint">Open Transfers to see why</string>
+    <plurals name="home_transfers_failed">
+        <item quantity="one">%1$d transfer failed</item>
+        <item quantity="other">%1$d transfers failed</item>
+    </plurals>
+    <plurals name="home_transfers_in_progress">
+        <item quantity="one">%1$d transfer in progress</item>
+        <item quantity="other">%1$d transfers in progress</item>
+    </plurals>
     <string name="home_section_recent">Recent</string>
     <string name="home_section_storage">Storage</string>
     <string name="home_session_progress">%1$d of %2$d files</string>
@@ -310,6 +320,8 @@
     <string name="files_add_files">Upload files</string>
     <string name="files_add_folder">Upload folder</string>
     <string name="files_archive">Archive</string>
+    <string name="files_change_icon">Change icon</string>
+    <string name="files_default_icon">Default icon</string>
     <string name="files_back_import_appear">Files you back up or import appear here.</string>
     <string name="files_copy">Copy to…</string>
     <string name="files_copy_here">Copy here</string>
@@ -614,7 +626,10 @@
     <string name="channels_rename_drive">Rename drive</string>
     <string name="channels_renames_channel_telegram_well">Renames the channel in Telegram as well.</string>
     <string name="channels_renaming">Renaming</string>
+    <string name="channels_backup_paused">Backup paused</string>
     <string name="channels_change_picture">Change picture</string>
+    <string name="channels_pause_backup">Pause backup</string>
+    <string name="channels_resume_backup">Resume backup</string>
     <string name="channels_choose_from_device">Choose from device</string>
     <string name="channels_remove_picture">Remove picture</string>
     <string name="channels_updating_picture">Updating picture…</string>

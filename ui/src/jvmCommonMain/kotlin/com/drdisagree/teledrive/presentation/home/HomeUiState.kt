@@ -8,6 +8,7 @@ import com.drdisagree.teledrive.domain.model.DriveChannel
 import com.drdisagree.teledrive.domain.model.DriveFile
 import com.drdisagree.teledrive.domain.model.DriveFolder
 import com.drdisagree.teledrive.domain.model.StorageSlice
+import com.drdisagree.teledrive.domain.model.TransferProgress
 
 data class HomeUiState(
     val loading: Boolean = true,
@@ -33,6 +34,8 @@ data class HomeUiState(
     val backupHold: BackupHold? = null,
     val activeChannel: DriveChannel? = null,
     val storage: List<StorageSlice> = emptyList(),
+    val transferProgress: TransferProgress = TransferProgress(),
+    val failedTransferCount: Int = 0,
     val autoBackupEnabled: Boolean = false,
     val lastBackupAt: Long? = null
 )

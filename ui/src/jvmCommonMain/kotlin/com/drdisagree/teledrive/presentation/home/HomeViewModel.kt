@@ -15,6 +15,8 @@ import com.drdisagree.teledrive.data.repository.ActiveChannel
 import com.drdisagree.teledrive.domain.model.BackupTrigger
 import com.drdisagree.teledrive.domain.model.DriveChannel
 import com.drdisagree.teledrive.domain.model.StorageSlice
+import com.drdisagree.teledrive.domain.model.TransferProgress
+import com.drdisagree.teledrive.domain.model.TransferSection
 import com.drdisagree.teledrive.domain.model.UserPreferences
 import com.drdisagree.teledrive.domain.repository.BackupRepository
 import com.drdisagree.teledrive.domain.repository.ChannelRepository
@@ -127,11 +129,16 @@ class HomeViewModel(
         backupRepository.observeLastBackupAt()
     ) { totals, slices, lastBackupAt -> Triple(totals, slices, lastBackupAt) }
 
+    private val transfers: Flow<Pair<TransferProgress, Int>> = combine(
+        transferRepository.observeActiveProgress(),
+        transferRepository.observeSectionCount(TransferSection.FAILED)
+    ) { progress, failed -> progress to failed }
+
     val uiState: StateFlow<HomeUiState> = combine(
         countsAndStorage,
         fileRepository.observeRecent(12),
         fileRepository.observeFavoriteFolders(),
-        transferRepository.observeActiveCount(),
+        transfers,
         combine(
             backupRepository.observeActiveSession(),
             telegramAuthRepository.connectionState,
@@ -160,7 +167,8 @@ class HomeViewModel(
                 BackupGate.hold(prefs, network, charging)
             )
         }
-    ) { countsWithStorage, recents, favorites, activeTransfers, misc ->
+    ) { countsWithStorage, recents, favorites, transferState, misc ->
+        val (transferProgress, failedTransfers) = transferState
         val (counts, storage, lastBackupAt) = countsWithStorage
         val (syncing, session, connection, network, missing, drive) = misc
         val showArchived = misc.showArchivedSection
@@ -188,7 +196,9 @@ class HomeViewModel(
             showArchivedSection = showArchived,
             showHiddenSection = showHidden,
             showRecentSection = misc.showRecentSection,
-            activeTransferCount = activeTransfers,
+            activeTransferCount = transferProgress.count,
+            transferProgress = transferProgress,
+            failedTransferCount = failedTransfers,
             offlineBytes = counts.offlineBytes,
             backupHold = misc.backupHold
         )
@@ -223,6 +233,10 @@ class HomeViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PendingSync())
 
     fun syncNow() = publishScheduler.kick()
+
+    fun retryFailedTransfers() {
+        viewModelScope.launch { transferRepository.retryFailed() }
+    }
 
     val sections: StateFlow<HomeSections> = settingsRepository.preferences
         .map(HomeSections::of)

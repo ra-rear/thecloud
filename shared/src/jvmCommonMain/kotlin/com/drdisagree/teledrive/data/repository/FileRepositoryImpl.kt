@@ -442,7 +442,7 @@ class FileRepositoryImpl(
             remoteFileId = remoteFileId,
             fileName = if (copy.isEncrypted) "${copy.id}.tde" else copy.name,
             mimeType = if (copy.isEncrypted) "application/octet-stream" else copy.mimeType,
-            caption = manifestCodec.encode(manifest, copy.isEncrypted)
+            caption = manifestCodec.encode(manifest)
         )
         AppResult.Success(
             copy.copy(
@@ -563,6 +563,10 @@ class FileRepositoryImpl(
     override suspend fun setFolderArchived(id: String, archived: Boolean) {
         folderDao.setArchived(id, archived, System.currentTimeMillis())
         markFolderStateDirty()
+    }
+
+    override suspend fun setFolderIcon(id: String, icon: String?) {
+        folderDao.setIcon(id, icon, System.currentTimeMillis())
     }
 
     override suspend fun importLocalFile(
