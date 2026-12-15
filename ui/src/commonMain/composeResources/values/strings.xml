@@ -287,6 +287,16 @@
     <string name="home_scanning">Scanning…</string>
     <string name="home_sync_now">Sync now</string>
     <string name="home_section_favorites">Favorites</string>
+    <string name="home_transfers_done">%1$s done · %2$s of %3$s</string>
+    <string name="home_transfers_failed_hint">Open Transfers to see why</string>
+    <plurals name="home_transfers_failed">
+        <item quantity="one">%1$d transfer failed</item>
+        <item quantity="other">%1$d transfers failed</item>
+    </plurals>
+    <plurals name="home_transfers_in_progress">
+        <item quantity="one">%1$d transfer in progress</item>
+        <item quantity="other">%1$d transfers in progress</item>
+    </plurals>
     <string name="home_section_recent">Recent</string>
     <string name="home_section_storage">Storage</string>
     <string name="home_session_progress">%1$d of %2$d files</string>
