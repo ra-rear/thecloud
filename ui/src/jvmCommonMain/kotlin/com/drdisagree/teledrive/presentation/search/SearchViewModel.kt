@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.domain.model.FileCategory
 import com.drdisagree.teledrive.domain.model.DriveFile
 import com.drdisagree.teledrive.domain.model.FileQuerySpec
@@ -20,6 +21,8 @@ import com.drdisagree.teledrive.presentation.files.ShareRequest
 import com.drdisagree.teledrive.presentation.navigation.Route
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.files_share_needs_local
+import com.drdisagree.teledrive.resources.note_edit_action
+import com.drdisagree.teledrive.resources.note_not_editable
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.NonCancellable
@@ -67,6 +70,9 @@ class SearchViewModel(
 
     private val _shareRequests = MutableSharedFlow<ShareRequest>(extraBufferCapacity = 2)
     val shareRequests = _shareRequests.asSharedFlow()
+
+    private val _noteEditRequests = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 2)
+    val noteEditRequests = _noteEditRequests.asSharedFlow()
 
     private val query = MutableStateFlow("")
     private val folderScope = MutableStateFlow(savedStateHandle.toRoute<Route.Search>().folderId)
@@ -231,6 +237,19 @@ class SearchViewModel(
 
     fun dismissRename() {
         _renameTarget.value = null
+    }
+
+    fun editSelectedNote() {
+        val fileId = selection.value.singleOrNull() ?: return
+        clearSelection()
+        viewModelScope.launch {
+            val file = fileRepository.getFiles(listOf(fileId)).firstOrNull() ?: return@launch
+            if (!MimeTypes.isText(file.mimeType)) {
+                _messages.tryEmit(UiText.Resource(Res.string.note_not_editable))
+                return@launch
+            }
+            _noteEditRequests.tryEmit(fileId to file.name)
+        }
     }
 
     fun shareSelected() {

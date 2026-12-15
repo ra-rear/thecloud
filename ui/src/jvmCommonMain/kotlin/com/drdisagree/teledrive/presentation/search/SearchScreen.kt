@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OfflinePin
@@ -117,6 +118,7 @@ import com.drdisagree.teledrive.resources.common_select_all
 import com.drdisagree.teledrive.resources.files_archive
 import com.drdisagree.teledrive.resources.files_hide
 import com.drdisagree.teledrive.resources.info_details
+import com.drdisagree.teledrive.resources.note_edit_action
 import com.drdisagree.teledrive.resources.common_rename
 import com.drdisagree.teledrive.resources.common_share
 import com.drdisagree.teledrive.resources.files_rename_file
@@ -134,6 +136,7 @@ fun SearchScreen(
     onBack: () -> Unit,
     onOpenFile: (String, PreviewSequence) -> Unit,
     onOpenFolder: (String, String?) -> Unit,
+    onEditNote: (String, String) -> Unit,
     viewModel: SearchViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -170,6 +173,9 @@ fun SearchScreen(
         viewModel.shareRequests.collect { request ->
             fileSharer.share(request.paths, request.mimeType, shareChooserTitle)
         }
+    }
+    LaunchedEffect(Unit) {
+        viewModel.noteEditRequests.collect { (fileId, title) -> onEditNote(fileId, title) }
     }
 
     AppBackHandler(enabled = state.selectionMode) { viewModel.clearSelection() }
@@ -589,6 +595,14 @@ private fun searchSelectionActions(
                     label = stringResource(Res.string.common_rename),
                     icon = Icons.Filled.DriveFileRenameOutline
                 ) { viewModel.requestRenameSelected() }
+            )
+        }
+        if (state.capabilities.canEditNote) {
+            add(
+                MenuAction(
+                    label = stringResource(Res.string.note_edit_action),
+                    icon = Icons.Filled.EditNote
+                ) { viewModel.editSelectedNote() }
             )
         }
         add(
