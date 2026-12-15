@@ -1,9 +1,11 @@
 package com.drdisagree.teledrive.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.drdisagree.teledrive.core.files.NaturalOrder
 import com.drdisagree.teledrive.domain.model.BackupState
 import com.drdisagree.teledrive.domain.model.FileCategory
 
@@ -26,7 +28,8 @@ import com.drdisagree.teledrive.domain.model.FileCategory
         Index("remoteUniqueId"),
         Index(value = ["localPath"], unique = false),
         Index(value = ["contentHash"]),
-        Index("pendingPublish")
+        Index("pendingPublish"),
+        Index("nameKey")
     ]
 )
 data class FileEntity(
@@ -60,5 +63,8 @@ data class FileEntity(
     val modifiedAt: Long,
     val addedAt: Long,
     val manifestExtra: String? = null,
-    val remoteBase: String? = null
+    val remoteBase: String? = null,
+    /** [name] folded for natural sort order; keep it in step whenever the name changes. */
+    @ColumnInfo(defaultValue = "")
+    val nameKey: String = NaturalOrder.key(name)
 )

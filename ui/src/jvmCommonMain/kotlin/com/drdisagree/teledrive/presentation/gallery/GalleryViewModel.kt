@@ -9,6 +9,7 @@ import androidx.paging.cachedIn
 import androidx.paging.map
 import com.drdisagree.teledrive.core.common.AppError
 import com.drdisagree.teledrive.core.common.AppResult
+import com.drdisagree.teledrive.core.files.NaturalOrder
 import com.drdisagree.teledrive.domain.model.DriveFile
 import com.drdisagree.teledrive.domain.model.DriveFolder
 import com.drdisagree.teledrive.domain.model.FileCategory
@@ -161,7 +162,7 @@ class GalleryViewModel(
     ): List<MediaAlbum> {
         val sorted = when (field) {
             FileSortField.NAME ->
-                albums.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name.orEmpty() })
+                albums.sortedWith(compareBy { NaturalOrder.key(it.name.orEmpty()) })
 
             else -> albums.sortedBy { it.latestAt }
         }

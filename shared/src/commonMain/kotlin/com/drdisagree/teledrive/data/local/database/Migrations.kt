@@ -4,7 +4,47 @@ import androidx.room.migration.Migration
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 import com.drdisagree.teledrive.core.files.MimeTypes
+import com.drdisagree.teledrive.core.files.NaturalOrder
 import com.drdisagree.teledrive.domain.model.FileCategory
+
+/**
+ * Adds the natural-sort key to files and folders. Existing rows are backfilled from their name so
+ * the first launch after the update already sorts naturally.
+ */
+val MIGRATION_22_23 = object : Migration(22, 23) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE `files` ADD COLUMN `nameKey` TEXT NOT NULL DEFAULT ''")
+        connection.execSQL("ALTER TABLE `folders` ADD COLUMN `nameKey` TEXT NOT NULL DEFAULT ''")
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_files_nameKey` ON `files` (`nameKey`)")
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_folders_nameKey` ON `folders` (`nameKey`)")
+        backfill(connection, "files")
+        backfill(connection, "folders")
+    }
+
+    private fun backfill(connection: SQLiteConnection, table: String) {
+        val rows = mutableListOf<Pair<String, String>>()
+        val cursor = connection.prepare("SELECT `id`, `name` FROM `$table`")
+        try {
+            while (cursor.step()) {
+                rows += cursor.getText(0) to NaturalOrder.key(cursor.getText(1))
+            }
+        } finally {
+            cursor.close()
+        }
+        val update = connection.prepare("UPDATE `$table` SET `nameKey` = ? WHERE `id` = ?")
+        try {
+            for ((id, key) in rows) {
+                update.bindText(1, key)
+                update.bindText(2, id)
+                update.step()
+                update.reset()
+                update.clearBindings()
+            }
+        } finally {
+            update.close()
+        }
+    }
+}
 
 val MIGRATION_21_22 = object : Migration(21, 22) {
     override fun migrate(connection: SQLiteConnection) {
