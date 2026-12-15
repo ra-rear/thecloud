@@ -23,17 +23,24 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -44,8 +51,11 @@ import androidx.compose.material3.OutlinedTextField
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassBackdrop
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,14 +72,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drdisagree.teledrive.domain.model.FileCategory
 import com.drdisagree.teledrive.presentation.common.AppBackHandler
+import com.drdisagree.teledrive.presentation.common.CollectSnackbarMessages
 import com.drdisagree.teledrive.presentation.components.ActionMenu
 import com.drdisagree.teledrive.presentation.components.CollectionShortcuts
 import com.drdisagree.teledrive.presentation.components.EmptyState
 import com.drdisagree.teledrive.presentation.components.FileListItem
+import com.drdisagree.teledrive.presentation.components.FileInfoSheet
 import com.drdisagree.teledrive.presentation.components.FolderRow
+import com.drdisagree.teledrive.presentation.files.FolderPickerHost
 import com.drdisagree.teledrive.presentation.components.HorizontalScrollbar
 import com.drdisagree.teledrive.presentation.components.LazyIndexLocator
 import com.drdisagree.teledrive.presentation.components.MenuAction
+import com.drdisagree.teledrive.presentation.components.RenameDialog
 import com.drdisagree.teledrive.presentation.components.PointerMenu
 import com.drdisagree.teledrive.presentation.components.VerticalScrollbar
 import com.drdisagree.teledrive.presentation.components.dpadExit
@@ -85,7 +99,9 @@ import com.drdisagree.teledrive.presentation.components.rememberKeyboardCollecti
 import com.drdisagree.teledrive.presentation.components.rememberPointerItems
 import com.drdisagree.teledrive.presentation.components.rememberToolbarLift
 import com.drdisagree.teledrive.presentation.components.skeleton.CollectionSkeleton
+import com.drdisagree.teledrive.presentation.platform.LocalDeleteConsentLauncher
 import com.drdisagree.teledrive.presentation.platform.LocalPlatformCapabilities
+import com.drdisagree.teledrive.presentation.platform.LocalFileSharer
 import com.drdisagree.teledrive.presentation.preview.PreviewSequence
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.app_backed_up
@@ -96,6 +112,7 @@ import com.drdisagree.teledrive.resources.app_search_drive
 import com.drdisagree.teledrive.resources.app_search_files
 import com.drdisagree.teledrive.resources.app_search_name_filter_type
 import com.drdisagree.teledrive.resources.common_actions
+import com.drdisagree.teledrive.resources.common_free_space
 import com.drdisagree.teledrive.resources.common_add_favorites
 import com.drdisagree.teledrive.resources.common_back
 import com.drdisagree.teledrive.resources.common_clear
@@ -106,6 +123,16 @@ import com.drdisagree.teledrive.resources.common_remove_from_offline
 import com.drdisagree.teledrive.resources.common_select_all
 import com.drdisagree.teledrive.resources.files_archive
 import com.drdisagree.teledrive.resources.files_hide
+import com.drdisagree.teledrive.resources.info_details
+import com.drdisagree.teledrive.resources.note_edit_action
+import com.drdisagree.teledrive.resources.common_rename
+import com.drdisagree.teledrive.resources.common_share
+import com.drdisagree.teledrive.resources.files_copy
+import com.drdisagree.teledrive.resources.files_copy_to
+import com.drdisagree.teledrive.resources.files_move_here
+import com.drdisagree.teledrive.resources.files_move_to
+import com.drdisagree.teledrive.resources.files_rename_file
+import com.drdisagree.teledrive.resources.preview_share_chooser_title
 import com.drdisagree.teledrive.resources.preview_remove_favorites
 import com.drdisagree.teledrive.resources.search_open_folder
 import com.drdisagree.teledrive.resources.search_section_files
@@ -119,6 +146,7 @@ fun SearchScreen(
     onBack: () -> Unit,
     onOpenFile: (String, PreviewSequence) -> Unit,
     onOpenFolder: (String, String?) -> Unit,
+    onEditNote: (String, String) -> Unit,
     viewModel: SearchViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -126,6 +154,70 @@ fun SearchScreen(
     val listState = rememberLazyListState()
     val lifted by rememberToolbarLift(listState)
     var showSelectionMenu by remember { mutableStateOf(false) }
+    var showMovePicker by remember { mutableStateOf(false) }
+    var showCopyPicker by remember { mutableStateOf(false) }
+
+    if (showMovePicker || showCopyPicker) {
+        val moving = showMovePicker
+        FolderPickerHost(
+            title = stringResource(
+                if (moving) Res.string.files_move_to else Res.string.files_copy_to
+            ),
+            confirmLabel = stringResource(Res.string.files_move_here),
+            loadChildren = viewModel::childFolders,
+            createFolder = viewModel::createFolderIn,
+            onConfirm = { target ->
+                showMovePicker = false
+                showCopyPicker = false
+                if (moving) viewModel.moveSelected(target) else viewModel.copySelected(target)
+            },
+            onDismiss = {
+                showMovePicker = false
+                showCopyPicker = false
+            }
+        )
+    }
+
+    val infoTarget by viewModel.infoTarget.collectAsStateWithLifecycle()
+    infoTarget?.let { target ->
+        FileInfoSheet(
+            file = target.file,
+            folderPath = target.folderPath,
+            onDismiss = viewModel::dismissInfo
+        )
+    }
+
+    val renameTarget by viewModel.renameTarget.collectAsStateWithLifecycle()
+    renameTarget?.let { target ->
+        RenameDialog(
+            title = stringResource(Res.string.files_rename_file),
+            initialValue = target.name,
+            confirmLabel = stringResource(Res.string.common_rename),
+            onConfirm = viewModel::confirmRename,
+            onDismiss = viewModel::dismissRename
+        )
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    CollectSnackbarMessages(viewModel.messages, snackbarHostState)
+    val fileSharer = LocalFileSharer.current
+    val shareChooserTitle = stringResource(Res.string.preview_share_chooser_title)
+    LaunchedEffect(Unit) {
+        viewModel.shareRequests.collect { request ->
+            fileSharer.share(request.paths, request.mimeType, shareChooserTitle)
+        }
+    }
+    LaunchedEffect(Unit) {
+        viewModel.noteEditRequests.collect { (fileId, title) -> onEditNote(fileId, title) }
+    }
+    val deleteConsentLauncher = LocalDeleteConsentLauncher.current
+    LaunchedEffect(Unit) {
+        viewModel.deleteConsentRequests.collect { request ->
+            deleteConsentLauncher.launch(request) { granted ->
+                if (granted) viewModel.retryLocalCopyRemoval()
+            }
+        }
+    }
 
     AppBackHandler(enabled = state.selectionMode) { viewModel.clearSelection() }
 
@@ -140,7 +232,7 @@ fun SearchScreen(
         index >= fileStart || index in folderStart until folderStart + state.folders.size
     }
     val selectionActions = if (state.selectionMode) {
-        searchSelectionActions(state, viewModel, onOpenFolder)
+        searchSelectionActions(state, viewModel, onOpenFolder, onMove = { showMovePicker = true }, onCopy = { showCopyPicker = true })
     } else {
         emptyList()
     }
@@ -214,6 +306,7 @@ fun SearchScreen(
             }
         )
         GlassScaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 Column {
                 if (state.selectionMode && !plainClick) {
@@ -475,7 +568,9 @@ private fun SearchFilterChip(selected: Boolean, onClick: () -> Unit, label: Stri
 private fun searchSelectionActions(
     state: SearchUiState,
     viewModel: SearchViewModel,
-    onOpenFolder: (String, String?) -> Unit
+    onOpenFolder: (String, String?) -> Unit,
+    onMove: () -> Unit,
+    onCopy: () -> Unit
 ): List<MenuAction> {
     val selectedFile = state.selectedFiles.singleOrNull()
     val folderId = selectedFile?.folderId
@@ -523,6 +618,56 @@ private fun searchSelectionActions(
                 icon = Icons.Filled.Archive
             ) { viewModel.setSelectedArchived(true) }
         )
+        if (state.selection.size == 1) {
+            add(
+                MenuAction(
+                    label = stringResource(Res.string.info_details),
+                    icon = Icons.Outlined.Info
+                ) { viewModel.showInfoForSelection() }
+            )
+        }
+        add(
+            MenuAction(
+                label = stringResource(Res.string.common_share),
+                icon = Icons.Filled.Share
+            ) { viewModel.shareSelected() }
+        )
+        if (state.selection.size == 1) {
+            add(
+                MenuAction(
+                    label = stringResource(Res.string.common_rename),
+                    icon = Icons.Filled.DriveFileRenameOutline
+                ) { viewModel.requestRenameSelected() }
+            )
+        }
+        if (state.capabilities.canEditNote) {
+            add(
+                MenuAction(
+                    label = stringResource(Res.string.note_edit_action),
+                    icon = Icons.Filled.EditNote
+                ) { viewModel.editSelectedNote() }
+            )
+        }
+        add(
+            MenuAction(
+                label = stringResource(Res.string.files_move_to),
+                icon = Icons.AutoMirrored.Filled.DriveFileMove
+            ) { onMove() }
+        )
+        add(
+            MenuAction(
+                label = stringResource(Res.string.files_copy),
+                icon = Icons.Filled.ContentCopy
+            ) { onCopy() }
+        )
+        if (state.capabilities.canFreeUpSpace) {
+            add(
+                MenuAction(
+                    label = stringResource(Res.string.common_free_space),
+                    icon = Icons.Filled.CleaningServices
+                ) { viewModel.deleteLocalCopies() }
+            )
+        }
         add(
             MenuAction(
                 label = stringResource(

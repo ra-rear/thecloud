@@ -24,12 +24,7 @@ internal class SyncHarness : AutoCloseable {
     val settings = FakeSettings(UserPreferences(storageChatId = TEST_CHAT))
     val telegram = FakeTelegram()
     val scheduler = CountingScheduler()
-    val codec = ManifestCodec(
-        StreamCrypto(),
-        object : WrappedKeyRepository by unused() {
-            override fun exists(name: String): Boolean = false
-        }
-    )
+    val codec = ManifestCodec()
     val activeChannel = ActiveChannel(settings)
     val folderPaths = FolderPathResolver(
         database.folderDao(),
@@ -81,7 +76,7 @@ internal class SyncHarness : AutoCloseable {
         database = database
     )
 
-    fun caption(manifest: RemoteFileManifest) = codec.encode(manifest, encrypt = false)
+    fun caption(manifest: RemoteFileManifest) = codec.encode(manifest)
 
     override fun close() {
         database.close()

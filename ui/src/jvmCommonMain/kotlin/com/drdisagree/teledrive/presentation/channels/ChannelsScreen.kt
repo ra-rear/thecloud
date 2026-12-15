@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +41,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.PlayArrow
 import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -98,6 +103,9 @@ import com.drdisagree.teledrive.presentation.platform.LocalImagePicker
 import com.drdisagree.teledrive.presentation.platform.PickResult
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.channels_change_picture
+import com.drdisagree.teledrive.resources.channels_backup_paused
+import com.drdisagree.teledrive.resources.channels_pause_backup
+import com.drdisagree.teledrive.resources.channels_resume_backup
 import com.drdisagree.teledrive.resources.channels_channel_container
 import com.drdisagree.teledrive.resources.channels_create_one_teledrive_store
 import com.drdisagree.teledrive.resources.channels_creates_private_channel_account
@@ -292,6 +300,9 @@ fun ChannelsScreen(
                         onRename = { renameTarget = channel },
                         onChangePicture = { pictureTarget = channel },
                         onDelete = { deleteTarget = channel },
+                        onBackupPaused = { paused ->
+                            viewModel.setBackupPaused(channel.chatId, paused)
+                        },
                         canDelete = channels.size > 1,
                         actionsFocusable = keyboard.current == index,
                         modifier = Modifier
@@ -319,6 +330,7 @@ private fun ChannelRow(
     onRename: () -> Unit,
     onChangePicture: () -> Unit,
     onDelete: () -> Unit,
+    onBackupPaused: (Boolean) -> Unit,
     canDelete: Boolean,
     actionsFocusable: Boolean,
     modifier: Modifier = Modifier
@@ -362,6 +374,25 @@ private fun ChannelRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (channel.backupPaused) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PauseCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(Res.string.channels_backup_paused),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
             Text(
                 text = channelSubtitle(
                     channel,
@@ -406,6 +437,29 @@ private fun ChannelRow(
                         onClick = {
                             showMenu = false
                             onRename()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (channel.backupPaused) {
+                                        Res.string.channels_resume_backup
+                                    } else {
+                                        Res.string.channels_pause_backup
+                                    }
+                                )
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                if (channel.backupPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            showMenu = false
+                            onBackupPaused(!channel.backupPaused)
                         }
                     )
                     DropdownMenuItem(

@@ -27,9 +27,11 @@ import com.drdisagree.teledrive.domain.repository.TrashRepository
 import com.drdisagree.teledrive.domain.usecase.MakeAvailableOfflineUseCase
 import com.drdisagree.teledrive.presentation.common.Formatters
 import com.drdisagree.teledrive.presentation.common.ListPosition
+import com.drdisagree.teledrive.presentation.common.folderPathOf
 import com.drdisagree.teledrive.presentation.common.UiText
 import com.drdisagree.teledrive.presentation.common.toUiText
 import com.drdisagree.teledrive.presentation.components.GridZoomLevel
+import com.drdisagree.teledrive.presentation.components.FileInfoTarget
 import com.drdisagree.teledrive.presentation.components.MAX_GRID_COLUMNS
 import com.drdisagree.teledrive.presentation.components.MIN_GRID_COLUMNS
 import com.drdisagree.teledrive.presentation.components.SelectionCapabilities
@@ -472,6 +474,22 @@ class GalleryViewModel(
 
     private val _albumInfo = MutableStateFlow<DriveFolder?>(null)
     val albumInfo: StateFlow<DriveFolder?> = _albumInfo.asStateFlow()
+
+    private val _infoTarget = MutableStateFlow<FileInfoTarget?>(null)
+    val infoTarget: StateFlow<FileInfoTarget?> = _infoTarget.asStateFlow()
+
+    fun showInfoForSelection() {
+        val id = selection.value.singleOrNull() ?: return
+        viewModelScope.launch {
+            val file = fileRepository.getFiles(listOf(id)).firstOrNull() ?: return@launch
+            _infoTarget.value = FileInfoTarget(file, fileRepository.folderPathOf(file.folderId))
+        }
+        clearSelection()
+    }
+
+    fun dismissInfo() {
+        _infoTarget.value = null
+    }
 
     fun openAlbumMenu(folderId: String) {
         viewModelScope.launch { _albumFolder.value = fileRepository.getFolderWithCounts(folderId) }

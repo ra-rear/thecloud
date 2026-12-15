@@ -3,7 +3,6 @@ package com.drdisagree.teledrive.data.repository
 import com.drdisagree.teledrive.core.common.AppError
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.common.SafeLog
-import com.drdisagree.teledrive.core.crypto.KeyBackupCodec
 import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.core.files.NoteStore
 import com.drdisagree.teledrive.core.publish.PublishScheduler
@@ -195,10 +194,6 @@ class SyncRepositoryImpl(
                     if (indexSnapshot.isSnapshot(document)) snapshots += document
                     if (isInternalDocument(document)) continue
                     channelDocuments += document
-                    if (manifestCodec.isLocked(document.caption)) {
-                        locked++
-                        continue
-                    }
                     if (incremental && !isNewToLocal(document, known)) {
                         reachedKnown = true
                         break
@@ -242,7 +237,7 @@ class SyncRepositoryImpl(
             .onFailure { SafeLog.w(TAG, "Index snapshot load failed", it) }
             .getOrNull()
             .orEmpty()
-            .filter { !isInternalDocument(it) && !manifestCodec.isLocked(it.caption) }
+            .filter { !isInternalDocument(it) }
         if (documents.isEmpty()) return 0
         val folderCache = mutableMapOf<String, String?>()
         var inserted = 0
@@ -334,9 +329,7 @@ class SyncRepositoryImpl(
                 if (folderDao.pendingPublishCount() > 0) publishScheduler.kick()
             }
 
-            val files = documents.filter {
-                !isInternalDocument(it) && !manifestCodec.isLocked(it.caption)
-            }
+            val files = documents.filter { !isInternalDocument(it) }
             if (files.isNotEmpty()) {
                 val repairsBefore = captionRepairsQueued.size
                 val known = existingForPage(files)
@@ -362,7 +355,7 @@ class SyncRepositoryImpl(
     /** App-managed bookkeeping documents must never surface as user files. */
     private fun isInternalDocument(document: RemoteDocument): Boolean =
         document.fileName == RemoteFolderState.FILE_NAME ||
-                document.fileName == KeyBackupCodec.BACKUP_FILE_NAME ||
+                document.fileName == "teledrive.keybackup" ||
                 document.fileName == IndexSnapshotFile.FILE_NAME ||
                 document.caption.startsWith(RemoteFolderState.MARKER) ||
                 document.caption.startsWith(IndexSnapshotFile.MARKER) ||
@@ -547,8 +540,7 @@ class SyncRepositoryImpl(
             isFavorite = local?.isFavorite?.takeIf { choice.keepsLocal { it.favorite } }
                 ?: manifest?.favorite ?: existing?.isFavorite ?: false,
             isAvailableOffline = existing?.isAvailableOffline == true,
-            isEncrypted = manifest?.encrypted
-                ?: manifestCodec.isEncryptedManifest(document.caption),
+            isEncrypted = manifest?.encrypted ?: false,
             width = manifest?.width ?: existing?.width,
             height = manifest?.height ?: existing?.height,
             durationMs = manifest?.durationMs ?: existing?.durationMs,

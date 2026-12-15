@@ -4,7 +4,12 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.drdisagree.teledrive.core.common.AppResult
+import com.drdisagree.teledrive.core.files.DeleteConsentRequest
+import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.domain.model.FileCategory
+import com.drdisagree.teledrive.domain.model.DriveFile
+import com.drdisagree.teledrive.domain.model.DriveFolder
 import com.drdisagree.teledrive.domain.model.FileQuerySpec
 import com.drdisagree.teledrive.domain.model.FileSortField
 import com.drdisagree.teledrive.domain.model.SortDirection
@@ -12,13 +17,30 @@ import com.drdisagree.teledrive.domain.repository.FileRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.domain.repository.TrashRepository
 import com.drdisagree.teledrive.domain.usecase.MakeAvailableOfflineUseCase
+import com.drdisagree.teledrive.presentation.common.UiText
+import com.drdisagree.teledrive.presentation.common.toUiText
+import com.drdisagree.teledrive.presentation.components.FileInfoTarget
+import com.drdisagree.teledrive.presentation.common.folderPathOf
+import com.drdisagree.teledrive.presentation.files.ShareRequest
 import com.drdisagree.teledrive.presentation.navigation.Route
+import com.drdisagree.teledrive.resources.Res
+import com.drdisagree.teledrive.resources.files_share_needs_local
+import com.drdisagree.teledrive.resources.files_copied_all
+import com.drdisagree.teledrive.resources.files_copied_partial
+import com.drdisagree.teledrive.resources.files_kept_offline_copies
+import com.drdisagree.teledrive.resources.files_removed_local_copies
+import com.drdisagree.teledrive.resources.message_moved_count
+import com.drdisagree.teledrive.resources.note_edit_action
+import com.drdisagree.teledrive.resources.note_not_editable
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -46,6 +68,21 @@ class SearchViewModel(
     private val selection = MutableStateFlow<Set<String>>(emptySet())
     private val _clickSelection = MutableStateFlow(false)
     val clickSelection: StateFlow<Boolean> = _clickSelection.asStateFlow()
+
+    private val _infoTarget = MutableStateFlow<FileInfoTarget?>(null)
+    val infoTarget: StateFlow<FileInfoTarget?> = _infoTarget.asStateFlow()
+
+    private val _renameTarget = MutableStateFlow<DriveFile?>(null)
+    val renameTarget: StateFlow<DriveFile?> = _renameTarget.asStateFlow()
+
+    private val _messages = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
+    val messages = _messages.asSharedFlow()
+
+    private val _shareRequests = MutableSharedFlow<ShareRequest>(extraBufferCapacity = 2)
+    val shareRequests = _shareRequests.asSharedFlow()
+
+    private val _noteEditRequests = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 2)
+    val noteEditRequests = _noteEditRequests.asSharedFlow()
 
     private val query = MutableStateFlow("")
     private val folderScope = MutableStateFlow(savedStateHandle.toRoute<Route.Search>().folderId)
@@ -181,6 +218,150 @@ class SearchViewModel(
         val ids = selection.value.toList()
         clearSelection()
         viewModelScope.launch { fileRepository.setFilesArchived(ids, archived) }
+    }
+
+    fun showInfoForSelection() {
+        val id = selection.value.singleOrNull() ?: return
+        clearSelection()
+        viewModelScope.launch {
+            val file = fileRepository.getFiles(listOf(id)).firstOrNull() ?: return@launch
+            _infoTarget.value = FileInfoTarget(file, fileRepository.folderPathOf(file.folderId))
+        }
+    }
+
+    fun dismissInfo() {
+        _infoTarget.value = null
+    }
+
+    fun requestRenameSelected() {
+        val id = selection.value.singleOrNull() ?: return
+        clearSelection()
+        viewModelScope.launch { _renameTarget.value = fileRepository.getFile(id) }
+    }
+
+    fun confirmRename(newName: String) {
+        val target = _renameTarget.value ?: return
+        _renameTarget.value = null
+        viewModelScope.launch { fileRepository.renameFile(target.id, newName) }
+    }
+
+    fun dismissRename() {
+        _renameTarget.value = null
+    }
+
+    private val _deleteConsentRequests =
+        MutableSharedFlow<DeleteConsentRequest>(extraBufferCapacity = 1)
+    val deleteConsentRequests = _deleteConsentRequests.asSharedFlow()
+    private var pendingLocalCopyIds: List<String> = emptyList()
+
+    fun deleteLocalCopies() {
+        val ids = selection.value.toList()
+        clearSelection()
+        removeLocalCopies(ids)
+    }
+
+    fun retryLocalCopyRemoval() {
+        removeLocalCopies(pendingLocalCopyIds)
+    }
+
+    private fun removeLocalCopies(ids: List<String>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            when (val result = fileRepository.deleteLocalCopy(ids)) {
+                is AppResult.Success -> {
+                    val consent = result.value.consentRequest
+                    if (consent != null) {
+                        pendingLocalCopyIds = ids
+                        _deleteConsentRequests.tryEmit(consent)
+                    } else {
+                        pendingLocalCopyIds = emptyList()
+                        val kept = result.value.keptOffline
+                        _messages.tryEmit(
+                            if (kept > 0 && result.value.deletedCount == 0) {
+                                UiText.Resource(Res.string.files_kept_offline_copies, kept)
+                            } else {
+                                UiText.Resource(
+                                    Res.string.files_removed_local_copies,
+                                    result.value.deletedCount
+                                )
+                            }
+                        )
+                    }
+                }
+
+                is AppResult.Failure -> _messages.tryEmit(result.error.toUiText())
+            }
+        }
+    }
+
+    fun moveSelected(targetFolderId: String?) {
+        val ids = selection.value.toList()
+        if (ids.isEmpty()) return
+        clearSelection()
+        viewModelScope.launch {
+            when (val result = fileRepository.moveFiles(ids, targetFolderId)) {
+                is AppResult.Success ->
+                    _messages.tryEmit(UiText.Resource(Res.string.message_moved_count, ids.size))
+
+                is AppResult.Failure -> _messages.tryEmit(result.error.toUiText())
+            }
+        }
+    }
+
+    fun copySelected(targetFolderId: String?) {
+        val ids = selection.value.toList()
+        if (ids.isEmpty()) return
+        clearSelection()
+        viewModelScope.launch {
+            when (val result = fileRepository.copyFiles(ids, targetFolderId)) {
+                is AppResult.Success -> _messages.tryEmit(
+                    if (result.value == ids.size) {
+                        UiText.Resource(Res.string.files_copied_all, result.value)
+                    } else {
+                        UiText.Resource(Res.string.files_copied_partial, result.value, ids.size)
+                    }
+                )
+
+                is AppResult.Failure -> _messages.tryEmit(result.error.toUiText())
+            }
+        }
+    }
+
+    suspend fun childFolders(parentId: String?): List<DriveFolder> =
+        fileRepository.observeFolders(parentId, showHidden = true, showArchived = true).first()
+
+    suspend fun createFolderIn(parentId: String?, name: String): Boolean =
+        fileRepository.createFolder(parentId, name) is AppResult.Success
+
+    fun editSelectedNote() {        val fileId = selection.value.singleOrNull() ?: return
+        clearSelection()
+        viewModelScope.launch {
+            val file = fileRepository.getFiles(listOf(fileId)).firstOrNull() ?: return@launch
+            if (!MimeTypes.isText(file.mimeType)) {
+                _messages.tryEmit(UiText.Resource(Res.string.note_not_editable))
+                return@launch
+            }
+            _noteEditRequests.tryEmit(fileId to file.name)
+        }
+    }
+
+    fun shareSelected() {
+        val ids = selection.value.toList()
+        if (ids.isEmpty()) return
+        clearSelection()
+        viewModelScope.launch {
+            val files = fileRepository.getFiles(ids)
+            val paths = files.mapNotNull { it.localPath }
+            if (paths.isEmpty()) {
+                _messages.tryEmit(UiText.Resource(Res.string.files_share_needs_local))
+                return@launch
+            }
+            val mimeType = files.map { it.mimeType }.distinct().singleOrNull() ?: "*/*"
+            _shareRequests.tryEmit(ShareRequest(paths, mimeType))
+            if (paths.size < files.size) {
+                _messages.tryEmit(UiText.Resource(Res.string.files_share_needs_local))
+            }
+        }
     }
 
     fun setSelectedAvailableOffline(available: Boolean) {

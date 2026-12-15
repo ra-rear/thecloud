@@ -95,28 +95,12 @@ class PreviewUploader(
     }
 
     private suspend fun upload(chatId: Long, encrypt: Boolean, thumbnailPath: String): String? {
-        var staging: File? = null
         return try {
-            val uploadPath: String
-            val fileName: String
-            val mimeType: String
-            if (encrypt) {
-                val key = wrappedKeyRepository.getOrCreate(CryptoKeys.CONTENT)
-                val sealed = streamCrypto.encryptBytes(key, File(thumbnailPath).readBytes())
-                fileName = "${UUID.randomUUID()}.tde"
-                staging = File(stagingDir(), fileName).apply { writeBytes(sealed) }
-                uploadPath = staging.absolutePath
-                mimeType = "application/octet-stream"
-            } else {
-                uploadPath = thumbnailPath
-                fileName = "${UUID.randomUUID()}.jpg"
-                mimeType = "image/jpeg"
-            }
             val completed = telegramClient.uploadDocument(
                 chatId = chatId,
-                localPath = uploadPath,
-                fileName = fileName,
-                mimeType = mimeType,
+                localPath = thumbnailPath,
+                fileName = "${UUID.randomUUID()}.jpg",
+                mimeType = "image/jpeg",
                 caption = ICON_CAPTION,
                 thumbnailPath = null
             ).first { it is TelegramUploadEvent.Completed } as TelegramUploadEvent.Completed
@@ -125,8 +109,6 @@ class PreviewUploader(
             throw cancelled
         } catch (_: Throwable) {
             null
-        } finally {
-            staging?.delete()
         }
     }
 

@@ -147,7 +147,7 @@ class DownloadDestinationTest {
         copy: String? = null
     ): TransferExecutor {
         val settings = FakeSettings(prefs)
-        val codec = ManifestCodec(StreamCrypto(), unused())
+        val codec = ManifestCodec()
         val telegram = object : TelegramClient by unused() {
             override fun downloadDocument(remoteFileId: String): Flow<TelegramDownloadEvent> {
                 fetched += remoteFileId

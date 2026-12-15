@@ -107,7 +107,7 @@ class DownloadCacheCleanupTest {
 
     private fun executor(writes: Boolean): TransferExecutor {
         val settings = FakeSettings(UserPreferences())
-        val codec = ManifestCodec(StreamCrypto(), unused())
+        val codec = ManifestCodec()
         val telegram = object : TelegramClient by unused() {
             override fun downloadDocument(remoteFileId: String): Flow<TelegramDownloadEvent> {
                 val file = File(workDir, "tdlib-$remoteFileId").apply { writeBytes(byteArrayOf(1, 2, 3)) }

@@ -646,7 +646,7 @@ private fun BackupSection(
                 }
             )
         }
-        add {
+        add(visible = prefs.autoBackupEnabled) {
             SettingsClickRow(
                  icon = Icons.Outlined.Schedule,
                 title = stringResource(Res.string.settings_backup_interval),
@@ -986,10 +986,7 @@ private fun SecuritySection(state: SettingsUiState, viewModel: SettingsViewModel
     val prefs = state.preferences
     val capabilities = LocalPlatformCapabilities.current
     val deviceOwnerGate = LocalDeviceOwnerGate.current
-    val keyHint by viewModel.keyHint.collectAsStateWithLifecycle()
     var showLockTimeout by remember { mutableStateOf(false) }
-    var showRestoreKey by remember { mutableStateOf(false) }
-    var showCreateKey by remember { mutableStateOf(false) }
     val lockTimeoutOptions = listOf(0, 1, 5, 10, 15, 30)
 
     if (showLockTimeout) {
@@ -1031,89 +1028,7 @@ private fun SecuritySection(state: SettingsUiState, viewModel: SettingsViewModel
         )
     }
 
-    if (showRestoreKey) {
-        var passphrase by remember { mutableStateOf("") }
-        GlassAlertDialog(
-            onDismissRequest = { showRestoreKey = false },
-            title = { Text(stringResource(Res.string.settings_restore_encryption_key)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    keyHint?.let {
-                        Text("Hint: $it", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    OutlinedTextField(
-                        value = passphrase,
-                        onValueChange = { passphrase = it },
-                        label = { Text("Passphrase") },
-                        singleLine = true,
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = passphrase.isNotBlank(),
-                    onClick = {
-                        viewModel.restoreEncryptionKey(passphrase.toCharArray())
-                        showRestoreKey = false
-                    }
-                ) { Text("Restore") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRestoreKey = false }) { Text("Cancel") }
-            }
-        )
-    }
-
     val lockPromptSubtitle = stringResource(Res.string.settings_confirm_removing_lock)
-    if (showCreateKey) {
-        var passphrase by remember { mutableStateOf("") }
-        var hint by remember { mutableStateOf("") }
-        GlassAlertDialog(
-            onDismissRequest = { showCreateKey = false },
-            title = { Text(stringResource(Res.string.settings_encrypt_uploads)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Your files are sealed with this passphrase before they leave the device. Keep it safe - without it (or a key backup) encrypted files cannot be opened.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    OutlinedTextField(
-                        value = passphrase,
-                        onValueChange = { passphrase = it },
-                        label = { Text("Passphrase") },
-                        singleLine = true,
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = hint,
-                        onValueChange = { hint = it },
-                        label = { Text("Hint (optional)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = passphrase.isNotBlank(),
-                    onClick = {
-                        viewModel.createEncryptionKey(
-                            passphrase.toCharArray(),
-                            hint.ifBlank { null },
-                            enableEncryption = true
-                        )
-                        showCreateKey = false
-                    }
-                ) { Text("Enable") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreateKey = false }) { Text("Cancel") }
-            }
-        )
-    }
 
     SettingsGroup(stringResource(Res.string.settings_group_privacy)) {
         if (capabilities.supportsAppLock) add {
@@ -1161,48 +1076,6 @@ private fun SecuritySection(state: SettingsUiState, viewModel: SettingsViewModel
                 checked = prefs.blockScreenCapture || prefs.appLockEnabled,
                 onChange = { value ->
                     viewModel.update { it.copy(blockScreenCapture = value) }
-                }
-            )
-        }
-        add {
-            SettingsSwitchRow(
-                 icon = Icons.Outlined.EnhancedEncryption,
-                title = stringResource(Res.string.settings_encrypt_thumbnails),
-                subtitle = stringResource(Res.string.settings_protects_cached_previews_device),
-                checked = prefs.encryptThumbnails,
-                onChange = { value ->
-                    viewModel.update { it.copy(encryptThumbnails = value) }
-                }
-            )
-        }
-    }
-    SettingsGroup(stringResource(Res.string.settings_group_encryption)) {
-        add {
-            SettingsSwitchRow(
-                 icon = Icons.Outlined.Security,
-                title = stringResource(Res.string.settings_encrypt_uploads),
-                subtitle = stringResource(Res.string.settings_files_sealed_leaving_device),
-                checked = prefs.encryptFiles,
-                onChange = { value ->
-                    when {
-                        !value -> viewModel.update { it.copy(encryptFiles = false) }
-                        prefs.keyBackupCreated -> viewModel.update { it.copy(encryptFiles = true) }
-                        else -> showCreateKey = true
-                    }
-                }
-            )
-        }
-        add {
-            SettingsClickRow(
-                 icon = Icons.Outlined.Key,
-                title = stringResource(Res.string.settings_restore_encryption_key),
-                subtitle = when {
-                    !keyHint.isNullOrBlank() -> "Hint: $keyHint"
-                    else -> stringResource(Res.string.settings_looking_for_key_backup)
-                },
-                onClick = {
-                    viewModel.loadKeyHint()
-                    showRestoreKey = true
                 }
             )
         }

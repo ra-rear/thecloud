@@ -63,12 +63,7 @@ class UploadVerifier(
         }
         val remote = fetchPrefix(document.remoteFileId, fetchSize)
             ?: return UploadCheck.UNVERIFIED
-        val plain = if (encrypted) {
-            val key = wrappedKeyRepository.get(CryptoKeys.CONTENT) ?: return UploadCheck.UNVERIFIED
-            decryptFirstFrame(key, remote) ?: return UploadCheck.DAMAGED
-        } else {
-            remote
-        }
+        val plain = remote
         return if (plain.contentEquals(readLocal(source, piece.plainOffset, sampleSize))) {
             UploadCheck.VERIFIED
         } else {

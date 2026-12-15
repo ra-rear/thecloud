@@ -72,11 +72,7 @@ class FolderStateSynchronizer(
         applyLocally(chatId, state)
 
         val staging = File(storagePaths.cacheDir, RemoteFolderState.FILE_NAME)
-        val payload = FolderStateCodec.encode(state).toByteArray(Charsets.UTF_8)
-        val prefs = settingsRepository.preferences.first()
-        staging.writeBytes(
-            if (prefs.encryptFiles && prefs.keyBackupCreated) seal(payload) else payload
-        )
+        staging.writeBytes(FolderStateCodec.encode(state).toByteArray(Charsets.UTF_8))
         try {
             telegramClient.uploadDocument(
                 chatId = chatId,
@@ -97,27 +93,7 @@ class FolderStateSynchronizer(
         indexMessageId = state.indexMessageId
     }
 
-    /**
-     * Sealed with the content key when encryption is on; older plaintext documents stay readable by
-     * the magic header.
-     */
-    private fun seal(payload: ByteArray): ByteArray {
-        val key = wrappedKeyRepository.get(CryptoKeys.CONTENT) ?: return payload
-        return MAGIC + streamCrypto.encryptBytes(key, payload)
-    }
-
-    private fun unseal(blob: ByteArray): String? {
-        if (!blob.copyOfRange(0, minOf(MAGIC.size, blob.size)).contentEquals(MAGIC)) {
-            return String(blob, Charsets.UTF_8)
-        }
-        val key = wrappedKeyRepository.get(CryptoKeys.CONTENT) ?: return null
-        return runCatching {
-            String(
-                streamCrypto.decryptBytes(key, blob.copyOfRange(MAGIC.size, blob.size)),
-                Charsets.UTF_8
-            )
-        }.getOrNull()
-    }
+    private fun unseal(blob: ByteArray): String? = String(blob, Charsets.UTF_8)
 
     /** Never publishes, so applying other devices' changes cannot echo back. */
     suspend fun pull(): Int = mutex.withLock {
@@ -217,8 +193,11 @@ class FolderStateSynchronizer(
         tombstoneDao.inChat(chatId).map { it.id }.filterNot { it in keep }
             .chunked(SQL_BATCH)
             .forEach { tombstoneDao.delete(chatId, it) }
+        val pending = tombstoneDao.pendingIds().toSet()
         tombstoneDao.upsert(
-            state.deleted.map { FolderTombstoneEntity(it.id, chatId, it.deletedAt) }
+            state.deleted.map {
+                FolderTombstoneEntity(it.id, chatId, it.deletedAt, pendingPublish = it.id in pending)
+            }
         )
         changed += folderMerger.mergeDuplicates(chatId)
         val all = folderDao.allFolders(chatId)

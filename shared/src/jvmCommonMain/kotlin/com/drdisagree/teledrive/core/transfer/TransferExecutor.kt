@@ -136,7 +136,8 @@ class TransferExecutor(
                 }
             }
 
-        val encrypt = prefs.encryptFiles && prefs.keyBackupCreated
+        // File encryption was removed: uploads leave the device as they are.
+        val encrypt = false
         val uploadSize = sourceFile.length()
         val sizeChanged = entity.sizeBytes != uploadSize
         val previousIcon = entity.iconFileId
@@ -185,7 +186,7 @@ class TransferExecutor(
             height = entity.height,
             durationMs = entity.durationMs
         )
-        val caption = manifestCodec.encode(manifest, encrypt)
+        val caption = manifestCodec.encode(manifest)
 
         fileDao.setBackupState(entity.id, BackupState.UPLOADING)
 

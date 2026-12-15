@@ -37,24 +37,6 @@ class UploadVerifierTest {
     }
 
     @Test
-    fun `an encrypted part that decrypts to the local bytes is verified`() = runBlocking {
-        val piece = store(offset = 1024 * 1024, size = 2L * 1024 * 1024, encrypt = true)
-
-        assertEquals(UploadCheck.VERIFIED, verifier().verify(source, listOf(piece), true))
-    }
-
-    @Test
-    fun `an encrypted part sealed with another key is damaged`() = runBlocking {
-        val piece = store(offset = 0, size = 1024 * 1024, encrypt = true)
-
-        val otherKey = ByteArray(32) { 9 }
-        assertEquals(
-            UploadCheck.DAMAGED,
-            verifier(otherKey).verify(source, listOf(piece), true)
-        )
-    }
-
-    @Test
     fun `a part stored with the wrong size is damaged`() = runBlocking {
         val piece = store(offset = 0, size = 1024 * 1024, encrypt = false)
         reportedSize -= 1
