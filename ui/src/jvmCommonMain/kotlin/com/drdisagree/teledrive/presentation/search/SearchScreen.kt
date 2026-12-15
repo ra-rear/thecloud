@@ -27,10 +27,12 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -45,8 +47,11 @@ import androidx.compose.material3.OutlinedTextField
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassBackdrop
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drdisagree.teledrive.domain.model.FileCategory
 import com.drdisagree.teledrive.presentation.common.AppBackHandler
+import com.drdisagree.teledrive.presentation.common.CollectSnackbarMessages
 import com.drdisagree.teledrive.presentation.components.ActionMenu
 import com.drdisagree.teledrive.presentation.components.CollectionShortcuts
 import com.drdisagree.teledrive.presentation.components.EmptyState
@@ -72,6 +78,7 @@ import com.drdisagree.teledrive.presentation.components.FolderRow
 import com.drdisagree.teledrive.presentation.components.HorizontalScrollbar
 import com.drdisagree.teledrive.presentation.components.LazyIndexLocator
 import com.drdisagree.teledrive.presentation.components.MenuAction
+import com.drdisagree.teledrive.presentation.components.RenameDialog
 import com.drdisagree.teledrive.presentation.components.PointerMenu
 import com.drdisagree.teledrive.presentation.components.VerticalScrollbar
 import com.drdisagree.teledrive.presentation.components.dpadExit
@@ -88,6 +95,7 @@ import com.drdisagree.teledrive.presentation.components.rememberPointerItems
 import com.drdisagree.teledrive.presentation.components.rememberToolbarLift
 import com.drdisagree.teledrive.presentation.components.skeleton.CollectionSkeleton
 import com.drdisagree.teledrive.presentation.platform.LocalPlatformCapabilities
+import com.drdisagree.teledrive.presentation.platform.LocalFileSharer
 import com.drdisagree.teledrive.presentation.preview.PreviewSequence
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.app_backed_up
@@ -109,6 +117,10 @@ import com.drdisagree.teledrive.resources.common_select_all
 import com.drdisagree.teledrive.resources.files_archive
 import com.drdisagree.teledrive.resources.files_hide
 import com.drdisagree.teledrive.resources.info_details
+import com.drdisagree.teledrive.resources.common_rename
+import com.drdisagree.teledrive.resources.common_share
+import com.drdisagree.teledrive.resources.files_rename_file
+import com.drdisagree.teledrive.resources.preview_share_chooser_title
 import com.drdisagree.teledrive.resources.preview_remove_favorites
 import com.drdisagree.teledrive.resources.search_open_folder
 import com.drdisagree.teledrive.resources.search_section_files
@@ -137,6 +149,27 @@ fun SearchScreen(
             folderPath = target.folderPath,
             onDismiss = viewModel::dismissInfo
         )
+    }
+
+    val renameTarget by viewModel.renameTarget.collectAsStateWithLifecycle()
+    renameTarget?.let { target ->
+        RenameDialog(
+            title = stringResource(Res.string.files_rename_file),
+            initialValue = target.name,
+            confirmLabel = stringResource(Res.string.common_rename),
+            onConfirm = viewModel::confirmRename,
+            onDismiss = viewModel::dismissRename
+        )
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    CollectSnackbarMessages(viewModel.messages, snackbarHostState)
+    val fileSharer = LocalFileSharer.current
+    val shareChooserTitle = stringResource(Res.string.preview_share_chooser_title)
+    LaunchedEffect(Unit) {
+        viewModel.shareRequests.collect { request ->
+            fileSharer.share(request.paths, request.mimeType, shareChooserTitle)
+        }
     }
 
     AppBackHandler(enabled = state.selectionMode) { viewModel.clearSelection() }
@@ -226,6 +259,7 @@ fun SearchScreen(
             }
         )
         GlassScaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 Column {
                 if (state.selectionMode && !plainClick) {
@@ -541,6 +575,20 @@ private fun searchSelectionActions(
                     label = stringResource(Res.string.info_details),
                     icon = Icons.Outlined.Info
                 ) { viewModel.showInfoForSelection() }
+            )
+        }
+        add(
+            MenuAction(
+                label = stringResource(Res.string.common_share),
+                icon = Icons.Filled.Share
+            ) { viewModel.shareSelected() }
+        )
+        if (state.selection.size == 1) {
+            add(
+                MenuAction(
+                    label = stringResource(Res.string.common_rename),
+                    icon = Icons.Filled.DriveFileRenameOutline
+                ) { viewModel.requestRenameSelected() }
             )
         }
         add(
