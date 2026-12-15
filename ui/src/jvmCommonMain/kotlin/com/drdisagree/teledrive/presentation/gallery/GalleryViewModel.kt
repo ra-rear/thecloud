@@ -119,10 +119,14 @@ class GalleryViewModel(
         FileQuerySpec(
             folderId = albumFolderId,
             filterByFolder = isAlbumView && !favorites && collection == null,
-            categories = when (currentTab) {
-                GalleryTab.PHOTOS -> listOf(FileCategory.IMAGE)
-                GalleryTab.VIDEOS -> listOf(FileCategory.VIDEO)
-                else -> listOf(FileCategory.IMAGE, FileCategory.VIDEO)
+            categories = if (collection != null) {
+                listOf(FileCategory.IMAGE, FileCategory.VIDEO)
+            } else {
+                when (currentTab) {
+                    GalleryTab.PHOTOS -> listOf(FileCategory.IMAGE)
+                    GalleryTab.VIDEOS -> listOf(FileCategory.VIDEO)
+                    else -> listOf(FileCategory.IMAGE, FileCategory.VIDEO)
+                }
             },
             favoritesOnly = favorites || collection == CollectionType.FAVORITES,
             hiddenOnly = collection == CollectionType.HIDDEN,
@@ -190,16 +194,28 @@ class GalleryViewModel(
     }
 
     private val albumsWithFavorites: Flow<List<MediaAlbum>> =
-        combine(albums, favoritesAlbum) { list, favorite -> listOfNotNull(favorite) + list }
+        combine(albums, favoritesAlbum) { list, favorite ->
+            list + listOfNotNull(favorite) + listOf(
+                MediaAlbum(OFFLINE_ALBUM_ID, "Offline files", -1, null, Long.MIN_VALUE),
+                MediaAlbum(ARCHIVED_ALBUM_ID, "Archive", -1, null, Long.MIN_VALUE),
+                MediaAlbum(HIDDEN_ALBUM_ID, "Hidden", -1, null, Long.MIN_VALUE),
+                MediaAlbum(TRANSFERS_ALBUM_ID, "Transfer history", -1, null, Long.MIN_VALUE),
+                MediaAlbum(TRASH_ALBUM_ID, "Trash", -1, null, Long.MIN_VALUE)
+            )
+        }
 
     val previewSequence: StateFlow<PreviewSequence> = combine(tab, sort) { current, (field, dir) ->
         PreviewSequence(
             folderId = albumFolderId,
             filterByFolder = isAlbumView && !favorites && collection == null,
-            categories = when (current) {
-                GalleryTab.PHOTOS -> listOf(FileCategory.IMAGE)
-                GalleryTab.VIDEOS -> listOf(FileCategory.VIDEO)
-                else -> listOf(FileCategory.IMAGE, FileCategory.VIDEO)
+            categories = if (collection != null) {
+                listOf(FileCategory.IMAGE, FileCategory.VIDEO)
+            } else {
+                when (current) {
+                    GalleryTab.PHOTOS -> listOf(FileCategory.IMAGE)
+                    GalleryTab.VIDEOS -> listOf(FileCategory.VIDEO)
+                    else -> listOf(FileCategory.IMAGE, FileCategory.VIDEO)
+                }
             },
             favoritesOnly = favorites || collection == CollectionType.FAVORITES,
             hiddenOnly = collection == CollectionType.HIDDEN,

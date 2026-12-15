@@ -17,7 +17,12 @@ import com.drdisagree.teledrive.presentation.channels.ChannelsScreen
 import com.drdisagree.teledrive.presentation.collection.CollectionScreen
 import com.drdisagree.teledrive.presentation.files.FilesScreen
 import com.drdisagree.teledrive.presentation.gallery.GalleryScreen
+import com.drdisagree.teledrive.presentation.gallery.ARCHIVED_ALBUM_ID
 import com.drdisagree.teledrive.presentation.gallery.FAVORITES_ALBUM_ID
+import com.drdisagree.teledrive.presentation.gallery.HIDDEN_ALBUM_ID
+import com.drdisagree.teledrive.presentation.gallery.OFFLINE_ALBUM_ID
+import com.drdisagree.teledrive.presentation.gallery.TRANSFERS_ALBUM_ID
+import com.drdisagree.teledrive.presentation.gallery.TRASH_ALBUM_ID
 import com.drdisagree.teledrive.presentation.home.HomeScreen
 import com.drdisagree.teledrive.presentation.navigateTopLevel
 import com.drdisagree.teledrive.presentation.platform.LocalPlatformScreens
@@ -163,13 +168,31 @@ fun AppNavHost(
                         navController.navigateOnce(sequence.routeFor(id))
                     },
                     onOpenAlbum = { album ->
-                        navController.navigateOnce(
-                            if (album.folderId == FAVORITES_ALBUM_ID) {
+                        when (album.folderId) {
+                            FAVORITES_ALBUM_ID -> navController.navigateOnce(
                                 Route.GalleryAlbum(null, album.name ?: "Favorites", favorites = true)
-                            } else {
+                            )
+
+                            OFFLINE_ALBUM_ID -> navController.navigateOnce(
+                                Route.GalleryAlbum(null, album.name ?: "Offline files", collection = "AVAILABLE_OFFLINE")
+                            )
+
+                            ARCHIVED_ALBUM_ID -> navController.navigateOnce(
+                                Route.GalleryAlbum(null, album.name ?: "Archive", collection = "ARCHIVED")
+                            )
+
+                            HIDDEN_ALBUM_ID -> navController.navigateOnce(
+                                Route.GalleryAlbum(null, album.name ?: "Hidden", collection = "HIDDEN")
+                            )
+
+                            TRANSFERS_ALBUM_ID -> navController.navigateOnce(Route.Transfers)
+
+                            TRASH_ALBUM_ID -> navController.navigateOnce(Route.Trash)
+
+                            else -> navController.navigateOnce(
                                 Route.GalleryAlbum(album.folderId, album.name ?: unfiledAlbumName)
-                            }
-                        )
+                            )
+                        }
                     },
                     onOpenFolder = { folderId, fileId ->
                         navController.navigateOnce(Route.Files(folderId, fileId))
