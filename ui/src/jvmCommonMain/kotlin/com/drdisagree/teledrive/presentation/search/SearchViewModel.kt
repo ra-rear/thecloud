@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.drdisagree.teledrive.domain.model.FileCategory
+import com.drdisagree.teledrive.domain.model.DriveFile
 import com.drdisagree.teledrive.domain.model.FileQuerySpec
 import com.drdisagree.teledrive.domain.model.FileSortField
 import com.drdisagree.teledrive.domain.model.SortDirection
@@ -12,15 +13,21 @@ import com.drdisagree.teledrive.domain.repository.FileRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.domain.repository.TrashRepository
 import com.drdisagree.teledrive.domain.usecase.MakeAvailableOfflineUseCase
+import com.drdisagree.teledrive.presentation.common.UiText
 import com.drdisagree.teledrive.presentation.components.FileInfoTarget
 import com.drdisagree.teledrive.presentation.common.folderPathOf
+import com.drdisagree.teledrive.presentation.files.ShareRequest
 import com.drdisagree.teledrive.presentation.navigation.Route
+import com.drdisagree.teledrive.resources.Res
+import com.drdisagree.teledrive.resources.files_share_needs_local
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -51,6 +58,15 @@ class SearchViewModel(
 
     private val _infoTarget = MutableStateFlow<FileInfoTarget?>(null)
     val infoTarget: StateFlow<FileInfoTarget?> = _infoTarget.asStateFlow()
+
+    private val _renameTarget = MutableStateFlow<DriveFile?>(null)
+    val renameTarget: StateFlow<DriveFile?> = _renameTarget.asStateFlow()
+
+    private val _messages = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
+    val messages = _messages.asSharedFlow()
+
+    private val _shareRequests = MutableSharedFlow<ShareRequest>(extraBufferCapacity = 2)
+    val shareRequests = _shareRequests.asSharedFlow()
 
     private val query = MutableStateFlow("")
     private val folderScope = MutableStateFlow(savedStateHandle.toRoute<Route.Search>().folderId)
@@ -199,6 +215,41 @@ class SearchViewModel(
 
     fun dismissInfo() {
         _infoTarget.value = null
+    }
+
+    fun requestRenameSelected() {
+        val id = selection.value.singleOrNull() ?: return
+        clearSelection()
+        viewModelScope.launch { _renameTarget.value = fileRepository.getFile(id) }
+    }
+
+    fun confirmRename(newName: String) {
+        val target = _renameTarget.value ?: return
+        _renameTarget.value = null
+        viewModelScope.launch { fileRepository.renameFile(target.id, newName) }
+    }
+
+    fun dismissRename() {
+        _renameTarget.value = null
+    }
+
+    fun shareSelected() {
+        val ids = selection.value.toList()
+        if (ids.isEmpty()) return
+        clearSelection()
+        viewModelScope.launch {
+            val files = fileRepository.getFiles(ids)
+            val paths = files.mapNotNull { it.localPath }
+            if (paths.isEmpty()) {
+                _messages.tryEmit(UiText.Resource(Res.string.files_share_needs_local))
+                return@launch
+            }
+            val mimeType = files.map { it.mimeType }.distinct().singleOrNull() ?: "*/*"
+            _shareRequests.tryEmit(ShareRequest(paths, mimeType))
+            if (paths.size < files.size) {
+                _messages.tryEmit(UiText.Resource(Res.string.files_share_needs_local))
+            }
+        }
     }
 
     fun setSelectedAvailableOffline(available: Boolean) {
