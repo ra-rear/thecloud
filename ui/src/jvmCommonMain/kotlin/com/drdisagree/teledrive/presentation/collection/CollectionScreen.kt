@@ -453,11 +453,21 @@ private fun CollectionMediaGrid(
                 .padding(top = contentPadding.calculateTopPadding(), bottom = 4.dp),
             contentAlignment = Alignment.Center
         ) {
-            SlidingGlassSegmentBar(
-                labels = entries.map { it.label },
-                selectedIndex = entries.indexOf(filter).coerceAtLeast(0),
-                onSelectIndex = { index -> onFilter(entries[index]) }
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                entries.forEach { entry ->
+                    FilterChip(
+                        selected = filter == entry,
+                        onClick = { onFilter(entry) },
+                        label = { Text(entry.label) }
+                    )
+                }
+            }
         }
         if (filter == CollectionMediaFilter.ALBUMS) {
             LazyVerticalGrid(
