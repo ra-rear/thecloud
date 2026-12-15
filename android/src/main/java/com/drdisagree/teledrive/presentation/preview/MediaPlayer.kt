@@ -136,6 +136,8 @@ fun MediaPlayer(
     onPreferredAudioLanguage: (String) -> Unit = {},
     onPreferredSubtitleLanguage: (String) -> Unit = {},
     onControlsVisibilityChanged: (Boolean) -> Unit = {},
+    resumePosition: suspend () -> Long = { 0L },
+    onSavePosition: (Long, Long) -> Unit = { _, _ -> },
     session: PlayerSession = remember { PlayerSession() },
     modifier: Modifier = Modifier
 ) {
@@ -144,6 +146,13 @@ fun MediaPlayer(
     val notifyControls by rememberUpdatedState(onControlsVisibilityChanged)
     val audioLanguage by rememberUpdatedState(preferredAudioLanguage)
     val subtitleLanguage by rememberUpdatedState(preferredSubtitleLanguage)
+    val savePosition by rememberUpdatedState(onSavePosition)
+    val rememberPosition: (ExoPlayer) -> Unit = { current ->
+        val duration = current.duration
+        if (duration != C.TIME_UNSET && duration > 0) {
+            savePosition(current.currentPosition, duration)
+        }
+    }
 
     val holder = remember(content) { mutableStateOf<ExoPlayer?>(null) }
     val player = holder.value
@@ -151,6 +160,7 @@ fun MediaPlayer(
 
     LaunchedEffect(holder, isActivePage) {
         if (!isActivePage || holder.value != null) return@LaunchedEffect
+        val startAt = resumePosition()
         val renderers = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
@@ -190,17 +200,26 @@ fun MediaPlayer(
 
                 else -> Unit
             }
+            if (startAt > 0) seekTo(startAt)
             prepare()
             playWhenReady = true
         }
     }
 
     DisposableEffect(holder) {
-        onDispose { holder.value?.release() }
+        onDispose {
+            holder.value?.let { current ->
+                rememberPosition(current)
+                current.release()
+            }
+        }
     }
 
     DisposableEffect(player, isActivePage) {
-        if (!isActivePage) player?.pause()
+        if (!isActivePage) player?.let { current ->
+            current.pause()
+            rememberPosition(current)
+        }
         onDispose { }
     }
 
@@ -209,7 +228,10 @@ fun MediaPlayer(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && !backgroundAllowed) {
-                player?.pause()
+                player?.let { current ->
+                    current.pause()
+                    rememberPosition(current)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

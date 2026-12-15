@@ -17,6 +17,7 @@ import com.drdisagree.teledrive.domain.model.FileSortField
 import com.drdisagree.teledrive.domain.model.LinkMetadata
 import com.drdisagree.teledrive.domain.model.SortDirection
 import com.drdisagree.teledrive.domain.repository.FileRepository
+import com.drdisagree.teledrive.domain.repository.PlaybackPositionRepository
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.domain.repository.TrashRepository
@@ -66,6 +67,7 @@ class PreviewViewModel(
     private val trashRepository: TrashRepository,
     private val transferRepository: TransferRepository,
     private val settingsRepository: SettingsRepository,
+    private val playbackPositions: PlaybackPositionRepository,
     private val contentResolver: PreviewContentResolver,
     private val mediaSourceFactory: MediaSourceFactory,
     private val localStreamServer: LocalStreamServer,
@@ -237,6 +239,11 @@ class PreviewViewModel(
         val remaining = files.filterNot { it.id == fileId }
         _uiState.update { it.copy(files = remaining, closed = remaining.isEmpty()) }
     }
+
+    suspend fun resumePosition(fileId: String): Long = playbackPositions.resumePosition(fileId)
+
+    fun savePlaybackPosition(fileId: String, positionMs: Long, durationMs: Long) =
+        playbackPositions.save(fileId, positionMs, durationMs)
 
     fun download(file: DriveFile) {
         viewModelScope.launch {

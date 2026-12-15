@@ -434,6 +434,10 @@ fun PreviewScreen(
                     onZoomedChanged = { zoomed ->
                         if (pagerState.currentPage == page) isCurrentPageZoomed = zoomed
                     },
+                    resumePosition = { viewModel.resumePosition(file.id) },
+                    onSavePosition = { positionMs, durationMs ->
+                        viewModel.savePlaybackPosition(file.id, positionMs, durationMs)
+                    },
                     playerSession = playerSession
                 )
             }
@@ -796,6 +800,8 @@ private fun PreviewPage(
     onChromeRequested: (Boolean) -> Unit,
     onSwipeUpInfo: () -> Unit,
     onZoomedChanged: (Boolean) -> Unit = {},
+    resumePosition: suspend () -> Long = { 0L },
+    onSavePosition: (Long, Long) -> Unit = { _, _ -> },
     loadLinkMetadata: suspend (String) -> LinkMetadata?,
     playerSession: PlayerSession,
     storedTextScale: Float,
@@ -893,6 +899,8 @@ private fun PreviewPage(
                 onPreferredAudioLanguage = onPreferredAudioLanguage,
                 onPreferredSubtitleLanguage = onPreferredSubtitleLanguage,
                 onControlsVisibilityChanged = onChromeRequested,
+                resumePosition = resumePosition,
+                onSavePosition = onSavePosition,
                 session = playerSession
             )
 
