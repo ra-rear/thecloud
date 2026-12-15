@@ -160,12 +160,7 @@ class PartUploader(
             val ranged = RangeInputStream(input, plainSize)
             val hashed = hasher?.wrap(ranged) ?: ranged
             target.outputStream().buffered().use { output ->
-                if (encrypt) {
-                    val key = wrappedKeyRepository.getOrCreate(CryptoKeys.CONTENT)
-                    streamCrypto.encryptStream(key, hashed, output)
-                } else {
-                    hashed.copyTo(output)
-                }
+                hashed.copyTo(output)
             }
         }
     }
