@@ -474,7 +474,7 @@ class GalleryViewModel(
     val albumInfo: StateFlow<DriveFolder?> = _albumInfo.asStateFlow()
 
     fun openAlbumMenu(folderId: String) {
-        viewModelScope.launch { _albumFolder.value = fileRepository.getFolder(folderId) }
+        viewModelScope.launch { _albumFolder.value = fileRepository.getFolderWithCounts(folderId) }
     }
 
     fun dismissAlbumMenu() {

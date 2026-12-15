@@ -250,6 +250,9 @@ class FileRepositoryImpl(
 
     override suspend fun getFolder(id: String): DriveFolder? = folderDao.byId(id)?.toDomain()
 
+    override suspend fun getFolderWithCounts(id: String): DriveFolder? =
+        folderDao.byIdWithCounts(id, activeChannel.id())?.toDomain()
+
     override fun observeFavoriteFolders(): Flow<List<DriveFolder>> =
         activeChannel.observe().flatMapLatest { chatId ->
             folderDao.observeFavorites(chatId).map { list -> list.map { it.toDomain() } }

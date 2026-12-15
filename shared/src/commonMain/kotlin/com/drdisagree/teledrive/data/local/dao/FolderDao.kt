@@ -41,6 +41,18 @@ interface FolderDao {
     @Query("SELECT * FROM folders WHERE id = :id")
     suspend fun byId(id: String): FolderEntity?
 
+    @Query(
+        """SELECT folders.*,
+                  (SELECT COUNT(*) FROM files
+                    WHERE files.folderId = folders.id AND files.trashedAt IS NULL
+                      AND files.chatId IS :chatId) AS fileCount,
+                  (SELECT COUNT(*) FROM folders AS child
+                    WHERE child.parentId = folders.id AND child.trashedAt IS NULL
+                      AND child.chatId IS :chatId) AS folderCount
+             FROM folders WHERE id = :id"""
+    )
+    suspend fun byIdWithCounts(id: String, chatId: Long?): FolderWithCount?
+
     @Query("SELECT * FROM folders WHERE id = :id")
     fun observeById(id: String): Flow<FolderEntity?>
 
