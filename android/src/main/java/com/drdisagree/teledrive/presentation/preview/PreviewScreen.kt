@@ -180,6 +180,7 @@ import com.drdisagree.teledrive.presentation.platform.LocalImageClipboard
 import com.drdisagree.teledrive.presentation.platform.rememberIsTv
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.common_actions
+import com.drdisagree.teledrive.resources.info_details
 import com.drdisagree.teledrive.resources.common_back
 import com.drdisagree.teledrive.resources.common_collapse
 import com.drdisagree.teledrive.resources.common_download
@@ -522,6 +523,15 @@ fun PreviewScreen(
                         actions = {
                             GlassToolbarItem {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { viewModel.showInfo(currentFile) },
+                                        modifier = Modifier.colorOsSpringPress(0.90f)
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Info,
+                                            contentDescription = stringResource(Res.string.info_details)
+                                        )
+                                    }
                                     Box {
                                         IconButton(
                                             onClick = { showOverflow = true },
@@ -537,6 +547,13 @@ fun PreviewScreen(
                                             onDismissRequest = { showOverflow = false }
                                         ) {
                                             FocusRingHost {
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(Res.string.info_details)) },
+                                                    onClick = {
+                                                        showOverflow = false
+                                                        viewModel.showInfo(currentFile)
+                                                    }
+                                                )
                                                 DropdownMenuItem(
                                                     text = {
                                                         Text(
