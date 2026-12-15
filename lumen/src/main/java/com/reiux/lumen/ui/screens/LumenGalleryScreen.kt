@@ -1864,7 +1864,7 @@ private fun GPhotosFullscreenViewer(
                         .fillMaxWidth()
                         .let { m ->
                             if (backdrop != null && liquidGlass) {
-                                m.liquidGlass(backdrop, GlassStyles.bar(null, MaterialTheme.colorScheme.surfaceContainerHigh))
+                                m.liquidGlass(backdrop, GlassStyles.menu(28.dp))
                             } else {
                                 m
                             }
