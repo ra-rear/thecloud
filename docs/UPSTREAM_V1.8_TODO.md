@@ -37,17 +37,25 @@ Branch: `feat/collection-redesign` (created from `main` after PR #8 was merged).
 ## Remaining upstream items after that
 
 - Per-drive key store: use `ownKey`/`sharedKey`/`encryptUploads` columns; keep the global key as fallback
-- Natural name sorting (needs a `nameKey` column + migration, like upstream)
-- Apps/Books storage categories on Home (#179), See-all favorites row, Home empty state
 - Hidden: separate file/media sections; Archived: gallery view with tabs
 - Folder icon/color presets, full file actions in search (#160)
-- Encrypted/split video thumbnails (#146), download SHA-256 verification, FileProvider scoping
+- Encrypted/split video thumbnails (#146), FileProvider scoping
 - Remaining security hardening (thumbnail sealing, sealed proxy credentials, KDF)
-- Settings icons for every entry across all sections
+- Home empty state
+
+## Done on `feat/collection-redesign` (PR #9)
+
+- Natural name sorting: `nameKey` on files and folders (Room 22 -> 23, indexed and
+  backfilled in the migration); SQL and in-memory sorts use it
+- Apps/Books storage categories (Room 23 -> 24, data-only reclassification)
+- See-all action on the Home favorites section
+- Settings icons for every switch/click/slider row in the main sections, Appearance and About
+- Download SHA-256 verification was already implemented in `TransferExecutor`
+  (`finalizeDownload` hashes while writing); nothing to port
 
 ## Notes
 
 - Only Android matters; desktop items are skipped.
 - Do not modify upload mechanisms; call them only.
-- Room is at version 22; add new migrations with matching `@ColumnInfo(defaultValue = ...)`
+- Room is at version 24; add new migrations with matching `@ColumnInfo(defaultValue = ...)`
   on entities, and never change an entity's defaults after a version ships (identity hash).
