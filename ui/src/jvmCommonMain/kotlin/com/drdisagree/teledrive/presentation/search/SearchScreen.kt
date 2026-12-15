@@ -23,7 +23,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
@@ -76,6 +78,7 @@ import com.drdisagree.teledrive.presentation.components.EmptyState
 import com.drdisagree.teledrive.presentation.components.FileListItem
 import com.drdisagree.teledrive.presentation.components.FileInfoSheet
 import com.drdisagree.teledrive.presentation.components.FolderRow
+import com.drdisagree.teledrive.presentation.files.FolderPickerHost
 import com.drdisagree.teledrive.presentation.components.HorizontalScrollbar
 import com.drdisagree.teledrive.presentation.components.LazyIndexLocator
 import com.drdisagree.teledrive.presentation.components.MenuAction
@@ -121,6 +124,10 @@ import com.drdisagree.teledrive.resources.info_details
 import com.drdisagree.teledrive.resources.note_edit_action
 import com.drdisagree.teledrive.resources.common_rename
 import com.drdisagree.teledrive.resources.common_share
+import com.drdisagree.teledrive.resources.files_copy
+import com.drdisagree.teledrive.resources.files_copy_to
+import com.drdisagree.teledrive.resources.files_move_here
+import com.drdisagree.teledrive.resources.files_move_to
 import com.drdisagree.teledrive.resources.files_rename_file
 import com.drdisagree.teledrive.resources.preview_share_chooser_title
 import com.drdisagree.teledrive.resources.preview_remove_favorites
@@ -144,6 +151,29 @@ fun SearchScreen(
     val listState = rememberLazyListState()
     val lifted by rememberToolbarLift(listState)
     var showSelectionMenu by remember { mutableStateOf(false) }
+    var showMovePicker by remember { mutableStateOf(false) }
+    var showCopyPicker by remember { mutableStateOf(false) }
+
+    if (showMovePicker || showCopyPicker) {
+        val moving = showMovePicker
+        FolderPickerHost(
+            title = stringResource(
+                if (moving) Res.string.files_move_to else Res.string.files_copy_to
+            ),
+            confirmLabel = stringResource(Res.string.files_move_here),
+            loadChildren = viewModel::childFolders,
+            createFolder = viewModel::createFolderIn,
+            onConfirm = { target ->
+                showMovePicker = false
+                showCopyPicker = false
+                if (moving) viewModel.moveSelected(target) else viewModel.copySelected(target)
+            },
+            onDismiss = {
+                showMovePicker = false
+                showCopyPicker = false
+            }
+        )
+    }
 
     val infoTarget by viewModel.infoTarget.collectAsStateWithLifecycle()
     infoTarget?.let { target ->
@@ -191,7 +221,7 @@ fun SearchScreen(
         index >= fileStart || index in folderStart until folderStart + state.folders.size
     }
     val selectionActions = if (state.selectionMode) {
-        searchSelectionActions(state, viewModel, onOpenFolder)
+        searchSelectionActions(state, viewModel, onOpenFolder, onMove = { showMovePicker = true }, onCopy = { showCopyPicker = true })
     } else {
         emptyList()
     }
@@ -527,7 +557,9 @@ private fun SearchFilterChip(selected: Boolean, onClick: () -> Unit, label: Stri
 private fun searchSelectionActions(
     state: SearchUiState,
     viewModel: SearchViewModel,
-    onOpenFolder: (String, String?) -> Unit
+    onOpenFolder: (String, String?) -> Unit,
+    onMove: () -> Unit,
+    onCopy: () -> Unit
 ): List<MenuAction> {
     val selectedFile = state.selectedFiles.singleOrNull()
     val folderId = selectedFile?.folderId
@@ -605,6 +637,18 @@ private fun searchSelectionActions(
                 ) { viewModel.editSelectedNote() }
             )
         }
+        add(
+            MenuAction(
+                label = stringResource(Res.string.files_move_to),
+                icon = Icons.AutoMirrored.Filled.DriveFileMove
+            ) { onMove() }
+        )
+        add(
+            MenuAction(
+                label = stringResource(Res.string.files_copy),
+                icon = Icons.Filled.ContentCopy
+            ) { onCopy() }
+        )
         add(
             MenuAction(
                 label = stringResource(

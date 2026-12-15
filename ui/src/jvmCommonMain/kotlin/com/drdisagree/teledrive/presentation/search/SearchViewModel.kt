@@ -4,9 +4,11 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.domain.model.FileCategory
 import com.drdisagree.teledrive.domain.model.DriveFile
+import com.drdisagree.teledrive.domain.model.DriveFolder
 import com.drdisagree.teledrive.domain.model.FileQuerySpec
 import com.drdisagree.teledrive.domain.model.FileSortField
 import com.drdisagree.teledrive.domain.model.SortDirection
@@ -15,12 +17,16 @@ import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.domain.repository.TrashRepository
 import com.drdisagree.teledrive.domain.usecase.MakeAvailableOfflineUseCase
 import com.drdisagree.teledrive.presentation.common.UiText
+import com.drdisagree.teledrive.presentation.common.toUiText
 import com.drdisagree.teledrive.presentation.components.FileInfoTarget
 import com.drdisagree.teledrive.presentation.common.folderPathOf
 import com.drdisagree.teledrive.presentation.files.ShareRequest
 import com.drdisagree.teledrive.presentation.navigation.Route
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.files_share_needs_local
+import com.drdisagree.teledrive.resources.files_copied_all
+import com.drdisagree.teledrive.resources.files_copied_partial
+import com.drdisagree.teledrive.resources.message_moved_count
 import com.drdisagree.teledrive.resources.note_edit_action
 import com.drdisagree.teledrive.resources.note_not_editable
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -28,6 +34,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -239,8 +246,46 @@ class SearchViewModel(
         _renameTarget.value = null
     }
 
-    fun editSelectedNote() {
-        val fileId = selection.value.singleOrNull() ?: return
+    fun moveSelected(targetFolderId: String?) {
+        val ids = selection.value.toList()
+        if (ids.isEmpty()) return
+        clearSelection()
+        viewModelScope.launch {
+            when (val result = fileRepository.moveFiles(ids, targetFolderId)) {
+                is AppResult.Success ->
+                    _messages.tryEmit(UiText.Resource(Res.string.message_moved_count, ids.size))
+
+                is AppResult.Failure -> _messages.tryEmit(result.error.toUiText())
+            }
+        }
+    }
+
+    fun copySelected(targetFolderId: String?) {
+        val ids = selection.value.toList()
+        if (ids.isEmpty()) return
+        clearSelection()
+        viewModelScope.launch {
+            when (val result = fileRepository.copyFiles(ids, targetFolderId)) {
+                is AppResult.Success -> _messages.tryEmit(
+                    if (result.value == ids.size) {
+                        UiText.Resource(Res.string.files_copied_all, result.value)
+                    } else {
+                        UiText.Resource(Res.string.files_copied_partial, result.value, ids.size)
+                    }
+                )
+
+                is AppResult.Failure -> _messages.tryEmit(result.error.toUiText())
+            }
+        }
+    }
+
+    suspend fun childFolders(parentId: String?): List<DriveFolder> =
+        fileRepository.observeFolders(parentId, showHidden = true, showArchived = true).first()
+
+    suspend fun createFolderIn(parentId: String?, name: String): Boolean =
+        fileRepository.createFolder(parentId, name) is AppResult.Success
+
+    fun editSelectedNote() {        val fileId = selection.value.singleOrNull() ?: return
         clearSelection()
         viewModelScope.launch {
             val file = fileRepository.getFiles(listOf(fileId)).firstOrNull() ?: return@launch
