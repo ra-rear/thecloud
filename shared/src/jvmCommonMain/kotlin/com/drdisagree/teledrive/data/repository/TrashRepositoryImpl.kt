@@ -263,7 +263,7 @@ class TrashRepositoryImpl(
         if (folders.isEmpty()) return
         val deletedAt = System.currentTimeMillis()
         tombstoneDao.upsert(
-            folders.map { (id, chatId) -> FolderTombstoneEntity(id, chatId, deletedAt) }
+            folders.map { (id, chatId) -> FolderTombstoneEntity(id, chatId, deletedAt, pendingPublish = true) }
         )
     }
 

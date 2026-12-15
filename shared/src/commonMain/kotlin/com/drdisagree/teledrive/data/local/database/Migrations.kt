@@ -11,6 +11,14 @@ import com.drdisagree.teledrive.domain.model.FileCategory
  * Adds the natural-sort key to files and folders. Existing rows are backfilled from their name so
  * the first launch after the update already sorts naturally.
  */
+val MIGRATION_26_27 = object : Migration(26, 27) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "ALTER TABLE `folder_tombstones` ADD COLUMN `pendingPublish` INTEGER NOT NULL DEFAULT 0"
+        )
+    }
+}
+
 val MIGRATION_25_26 = object : Migration(25, 26) {
     override fun migrate(connection: SQLiteConnection) {
         connection.execSQL("ALTER TABLE `folders` ADD COLUMN `icon` TEXT")
