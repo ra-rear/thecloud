@@ -36,6 +36,7 @@ import com.drdisagree.teledrive.presentation.components.zoomedIn
 import com.drdisagree.teledrive.presentation.components.zoomedOut
 import com.drdisagree.teledrive.presentation.files.CutItems
 import com.drdisagree.teledrive.presentation.files.FileClipboard
+import com.drdisagree.teledrive.presentation.collection.CollectionType
 import com.drdisagree.teledrive.presentation.navigation.Route
 import com.drdisagree.teledrive.presentation.preview.PreviewSequence
 import com.drdisagree.teledrive.resources.Res
@@ -92,6 +93,9 @@ class GalleryViewModel(
     private val albumFolderId: String? = route?.folderId
     private val isAlbumView: Boolean = route != null
     private val favorites: Boolean = route?.favorites == true
+    private val collection: CollectionType? = route?.collection?.let { name ->
+        CollectionType.entries.firstOrNull { it.name == name }
+    }
 
     private val tab = MutableStateFlow(GalleryTab.ALL)
     private val sort = settingsRepository.preferences
@@ -120,9 +124,12 @@ class GalleryViewModel(
                 GalleryTab.VIDEOS -> listOf(FileCategory.VIDEO)
                 else -> listOf(FileCategory.IMAGE, FileCategory.VIDEO)
             },
-            favoritesOnly = favorites,
-            showHidden = false,
-            showArchived = false,
+            favoritesOnly = favorites || collection == CollectionType.FAVORITES,
+            hiddenOnly = collection == CollectionType.HIDDEN,
+            archivedOnly = collection == CollectionType.ARCHIVED,
+            availableOfflineOnly = collection == CollectionType.AVAILABLE_OFFLINE,
+            showHidden = collection == CollectionType.HIDDEN,
+            showArchived = collection == CollectionType.ARCHIVED,
             sortField = field,
             sortDirection = direction
         )
@@ -194,7 +201,10 @@ class GalleryViewModel(
                 GalleryTab.VIDEOS -> listOf(FileCategory.VIDEO)
                 else -> listOf(FileCategory.IMAGE, FileCategory.VIDEO)
             },
-            favoritesOnly = favorites,
+            favoritesOnly = favorites || collection == CollectionType.FAVORITES,
+            hiddenOnly = collection == CollectionType.HIDDEN,
+            archivedOnly = collection == CollectionType.ARCHIVED,
+            availableOfflineOnly = collection == CollectionType.AVAILABLE_OFFLINE,
             sortField = field,
             sortDirection = dir
         )

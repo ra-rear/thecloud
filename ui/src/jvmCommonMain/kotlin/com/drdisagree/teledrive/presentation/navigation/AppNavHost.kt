@@ -225,7 +225,14 @@ fun AppNavHost(
                 onOpenFile = { id, sequence ->
                     navController.navigateOnce(sequence.routeFor(id))
                 },
-                onOpenFolder = { navController.navigateOnce(Route.Files(it)) }
+                onOpenFolder = { navController.navigateOnce(Route.Files(it)) },
+                onOpenMediaMode = { type ->
+                    val title = type.name.lowercase().replace('_', ' ')
+                        .replaceFirstChar { it.uppercase() }
+                    navController.navigateOnce(
+                        Route.GalleryAlbum(folderId = null, title = title, collection = type.name)
+                    )
+                }
             )
         }
         composable<Route.NoteEditor> {

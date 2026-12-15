@@ -108,6 +108,7 @@ fun CollectionScreen(
     onBack: () -> Unit,
     onOpenFile: (String, PreviewSequence) -> Unit,
     onOpenFolder: (String) -> Unit,
+    onOpenMediaMode: (CollectionType) -> Unit,
     viewModel: CollectionViewModel = koinViewModel()
 ) {
     val files = viewModel.files.collectAsLazyPagingItems()
@@ -181,9 +182,9 @@ fun CollectionScreen(
                     }
                 },
                 actions = {
-                    if (!selectionMode) {
+                    if (!selectionMode && viewModel.type != CollectionType.TRASH) {
                         GlassToolbarItem {
-                            IconButton(onClick = { mediaMode = !mediaMode }) {
+                            IconButton(onClick = { onOpenMediaMode(viewModel.type) }) {
                                 Icon(
                                     imageVector = if (mediaMode) Icons.Filled.Description else Icons.Filled.Image,
                                     contentDescription = if (mediaMode) "List view" else "Media view"
