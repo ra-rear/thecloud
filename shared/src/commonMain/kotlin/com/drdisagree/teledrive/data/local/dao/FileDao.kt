@@ -531,8 +531,8 @@ interface FileDao {
            LEFT JOIN folders fo ON fo.id = f.folderId
            WHERE f.trashedAt IS NULL AND f.chatId IS :chatId
              AND f.category IN ('IMAGE', 'VIDEO')
-             AND (:showHidden = 1 OR f.isHidden = 0)
-             AND (:showArchived = 1 OR f.isArchived = 0)
+             AND (:showHidden = 1 OR (f.isHidden = 0 AND COALESCE(fo.isHidden, 0) = 0))
+             AND (:showArchived = 1 OR (f.isArchived = 0 AND COALESCE(fo.isArchived, 0) = 0))
            GROUP BY f.folderId
            ORDER BY latestAt DESC"""
     )
