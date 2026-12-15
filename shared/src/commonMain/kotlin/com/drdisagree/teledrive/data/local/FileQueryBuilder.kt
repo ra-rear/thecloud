@@ -34,15 +34,22 @@ object FileQueryBuilder {
     fun buildGalleryDays(spec: FileQuerySpec): RoomRawQuery {
         val filters = filters(spec)
         val tables = filters.trees + galleryBase(spec, filters)
+        // Pinned media sits in its own section above the timeline, so it is one
+        // more group with a null day (the UI labels it "Pinned").
         val sql = "WITH RECURSIVE ${tables.joinToString(", ")} " +
-                "SELECT day, COUNT(*) AS count FROM base GROUP BY day ORDER BY day ${directionOf(spec)}"
+                "SELECT day, count FROM (" +
+                "SELECT 0 AS section, NULL AS day, COUNT(*) AS count FROM base WHERE isPinned = 1 " +
+                "HAVING COUNT(*) > 0 " +
+                "UNION ALL " +
+                "SELECT 1, day, COUNT(*) FROM base WHERE isPinned = 0 GROUP BY day" +
+                ") ORDER BY section ASC, day ${directionOf(spec)}"
         return raw(sql, filters.args)
     }
 
     private fun galleryBase(spec: FileQuerySpec, filters: QueryFilters): String {
         val column = if (spec.sortField == FileSortField.DATE_ADDED) "addedAt" else "createdAt"
         val day = "date($column / 1000, 'unixepoch', 'localtime')"
-        return "base AS (SELECT id, $column AS sortValue, $day AS day " +
+        return "base AS (SELECT id, isPinned, $column AS sortValue, $day AS day " +
                 "FROM files WHERE ${filters.where})"
     }
 
@@ -51,13 +58,23 @@ object FileQueryBuilder {
         val direction = directionOf(spec)
         val tables = filters.trees + listOf(
             galleryBase(spec, filters),
-            "entries AS (SELECT 0 AS isHeader, day, sortValue, id AS fileId FROM base " +
-                    "UNION ALL SELECT 1, day, NULL, NULL FROM base GROUP BY day)"
+            "entries AS (" +
+                    "SELECT 0 AS bucket, 0 AS kind, NULL AS day, NULL AS sortValue, NULL AS fileId " +
+                    "WHERE EXISTS(SELECT 1 FROM base WHERE isPinned = 1) " +
+                    "UNION ALL " +
+                    "SELECT 0, 1, day, sortValue, id FROM base WHERE isPinned = 1 " +
+                    "UNION ALL " +
+                    "SELECT 1, 2, day, NULL, NULL FROM base WHERE isPinned = 0 GROUP BY day " +
+                    "UNION ALL " +
+                    "SELECT 1, 3, day, sortValue, id FROM base WHERE isPinned = 0" +
+                    ")"
         )
         val sql = "WITH RECURSIVE ${tables.joinToString(", ")} " +
-                "SELECT entries.isHeader AS isHeader, entries.day AS day, files.* " +
+                "SELECT entries.kind AS isHeader, entries.day AS day, files.* " +
                 "FROM entries LEFT JOIN files ON files.id = entries.fileId " +
-                "ORDER BY entries.day $direction, entries.isHeader DESC, " +
+                "ORDER BY entries.bucket ASC, " +
+                "CASE WHEN entries.bucket = 0 THEN entries.kind END ASC, " +
+                "entries.day $direction, entries.kind ASC, " +
                 "entries.sortValue $direction, entries.fileId ASC"
         return raw(sql, filters.args)
     }
@@ -79,7 +96,7 @@ object FileQueryBuilder {
             "WITH RECURSIVE ${filters.trees.joinToString(", ")} "
         }
         val sql = prefix + "SELECT $projection FROM files WHERE ${filters.where} " +
-                "ORDER BY $orderColumn ${directionOf(spec)}, id ${directionOf(spec)}"
+                "ORDER BY isPinned DESC, $orderColumn ${directionOf(spec)}, id ${directionOf(spec)}"
         return raw(sql, filters.args)
     }
 

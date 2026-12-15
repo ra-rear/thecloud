@@ -132,7 +132,8 @@ class FileRepositoryImpl(
             ).flow.map { paging ->
                 paging.map { row ->
                     row.file?.let { GalleryEntry.Item(it.toDomain()) }
-                        ?: GalleryEntry.Day(dayStartOf(row.day))
+                        ?: row.day?.let { GalleryEntry.Day(dayStartOf(it)) }
+                        ?: GalleryEntry.PinnedHeader
                 }
             }
         }
@@ -140,7 +141,15 @@ class FileRepositoryImpl(
     override fun galleryDays(spec: FileQuerySpec): Flow<List<GalleryDay>> =
         activeChannel.observe().flatMapLatest { chatId ->
             fileDao.observeGalleryDays(FileQueryBuilder.buildGalleryDays(spec.copy(chatId = chatId)))
-                .map { rows -> rows.map { GalleryDay(dayStartOf(it.day), it.count) } }
+                .map { rows ->
+                    rows.map {
+                        GalleryDay(
+                            dayStartMillis = it.day?.let(::dayStartOf) ?: 0L,
+                            count = it.count,
+                            isPinned = it.day == null
+                        )
+                    }
+                }
         }
 
     private fun dayStartOf(day: String): Long =
@@ -208,19 +217,24 @@ class FileRepositoryImpl(
 
     /**
      * Folders carry no size, type or backup state, so those fields fall back to
-     * the name while still honouring the chosen direction.
+     * the name while still honouring the chosen direction. Pinned folders stay on
+     * top whichever direction is chosen.
      */
     private fun List<DriveFolder>.sortedBy(
         field: FileSortField,
         direction: SortDirection
     ): List<DriveFolder> {
-        val ordered = when (field) {
-            FileSortField.DATE_MODIFIED -> sortedBy { it.modifiedAt }
-            FileSortField.DATE_ADDED -> sortedBy { it.createdAt }
-            FileSortField.SIZE -> sortedBy { it.fileCount + it.folderCount }
-            else -> sortedWith(compareBy { NaturalOrder.key(it.name) })
+        fun List<DriveFolder>.byField(): List<DriveFolder> {
+            val ordered = when (field) {
+                FileSortField.DATE_MODIFIED -> sortedBy { it.modifiedAt }
+                FileSortField.DATE_ADDED -> sortedBy { it.createdAt }
+                FileSortField.SIZE -> sortedBy { it.fileCount + it.folderCount }
+                else -> sortedWith(compareBy { NaturalOrder.key(it.name) })
+            }
+            return if (direction == SortDirection.ASCENDING) ordered else ordered.reversed()
         }
-        return if (direction == SortDirection.ASCENDING) ordered else ordered.reversed()
+        val (pinned, rest) = partition { it.isPinned }
+        return pinned.byField() + rest.byField()
     }
 
     override fun searchFolders(
@@ -538,6 +552,14 @@ class FileRepositoryImpl(
     override suspend fun setFilesFavorite(ids: List<String>, favorite: Boolean) {
         ids.chunked(SQL_BATCH).forEach { fileDao.setFavorite(it, favorite) }
         markFilesDirty(ids)
+    }
+
+    override suspend fun setFilesPinned(ids: List<String>, pinned: Boolean) {
+        ids.chunked(SQL_BATCH).forEach { fileDao.setPinned(it, pinned) }
+    }
+
+    override suspend fun setFolderPinned(id: String, pinned: Boolean) {
+        folderDao.setPinned(id, pinned)
     }
 
     override suspend fun setFilesHidden(ids: List<String>, hidden: Boolean) {

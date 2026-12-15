@@ -7,6 +7,14 @@ import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.core.files.NaturalOrder
 import com.drdisagree.teledrive.domain.model.FileCategory
 
+/** Pin state is local-only, so both tables start unpinned. */
+val MIGRATION_27_28 = object : Migration(27, 28) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE `files` ADD COLUMN `isPinned` INTEGER NOT NULL DEFAULT 0")
+        connection.execSQL("ALTER TABLE `folders` ADD COLUMN `isPinned` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 /**
  * Adds the natural-sort key to files and folders. Existing rows are backfilled from their name so
  * the first launch after the update already sorts naturally.

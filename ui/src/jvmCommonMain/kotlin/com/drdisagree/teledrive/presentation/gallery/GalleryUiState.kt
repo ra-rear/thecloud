@@ -23,4 +23,5 @@ data class GalleryUiState(
     val selectionMode: Boolean get() = selection.isNotEmpty()
     val allSelectedFavorite: Boolean get() = selectionMode && !capabilities.anyUnfavorited
     val allSelectedAvailableOffline: Boolean get() = selectionMode && !capabilities.anyNotAvailableOffline
+    val allSelectedPinned: Boolean get() = selectionMode && !capabilities.anyUnpinned
 }
