@@ -36,6 +36,42 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.DataUsage
+import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.EnhancedEncryption
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.FlashOn
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.HideImage
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.VpnLock
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
@@ -568,6 +604,7 @@ private fun BackupSection(
     SettingsGroup(stringResource(Res.string.settings_group_schedule)) {
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.Backup,
                 title = stringResource(Res.string.settings_automatic_backup),
                 checked = prefs.autoBackupEnabled,
                 onChange = { value ->
@@ -577,6 +614,7 @@ private fun BackupSection(
         }
         add(visible = prefs.autoBackupEnabled) {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.FlashOn,
                 title = stringResource(
                     if (capabilities.supportsBackupConditions) {
                         Res.string.settings_back_new_media_instantly
@@ -599,6 +637,7 @@ private fun BackupSection(
         }
         add(visible = prefs.autoBackupEnabled && capabilities.supportsStartWithComputer) {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.Computer,
                 title = stringResource(Res.string.settings_start_with_computer),
                 subtitle = stringResource(Res.string.settings_start_with_computer_summary),
                 checked = prefs.startWithComputer,
@@ -609,6 +648,7 @@ private fun BackupSection(
         }
         add {
             SettingsClickRow(
+                 icon = Icons.Outlined.Schedule,
                 title = stringResource(Res.string.settings_backup_interval),
                 subtitle = if (prefs.instantBackupEnabled && prefs.autoBackupEnabled) {
                     stringResource(
@@ -625,6 +665,7 @@ private fun BackupSection(
     SettingsGroup(stringResource(Res.string.settings_group_rules)) {
         add(visible = capabilities.supportsBackupConditions) {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.Wifi,
                 title = stringResource(Res.string.settings_wi_fi_only),
                 subtitle = stringResource(Res.string.settings_wi_fi_only_summary),
                 checked = prefs.backupWifiOnly,
@@ -633,6 +674,7 @@ private fun BackupSection(
         }
         add(visible = capabilities.supportsBackupConditions) {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.BatteryChargingFull,
                 title = stringResource(Res.string.settings_only_charging),
                 checked = prefs.backupChargingOnly,
                 onChange = { value ->
@@ -642,6 +684,7 @@ private fun BackupSection(
         }
         add {
             SettingsClickRow(
+                 icon = Icons.Outlined.FilterAlt,
                 title = stringResource(Res.string.settings_skip_files_larger_than),
                 subtitle = sizeLimitLabel(prefs.backupMaxFileSizeMb),
                 onClick = { showSizeLimitDialog = true }
@@ -649,6 +692,7 @@ private fun BackupSection(
         }
         add {
             SettingsClickRow(
+                 icon = Icons.Outlined.Block,
                 title = stringResource(Res.string.settings_exclusions),
                 subtitle = stringResource(Res.string.settings_files_folders_skipped_backup),
                 onClick = onOpenExclusions
@@ -685,6 +729,7 @@ private fun BackupSection(
         standardFolders.forEach { folder ->
             add {
                 SettingsSwitchRow(
+                     icon = Icons.Outlined.Folder,
                     title = stringResource(folder.label),
                     subtitle = folder.path,
                     checked = folder.path in backupFolders,
@@ -701,6 +746,7 @@ private fun BackupSection(
         customFolders.forEach { folder ->
             add {
                 SettingsClickRow(
+                     icon = Icons.Outlined.FolderOpen,
                     title = folder.trimEnd('/', '\\')
                         .substringAfterLast('/')
                         .substringAfterLast('\\'),
@@ -719,6 +765,7 @@ private fun BackupSection(
         }
         add {
             SettingsClickRow(
+                 icon = Icons.Outlined.CreateNewFolder,
                 title = stringResource(Res.string.settings_add_another_folder),
                 subtitle = stringResource(Res.string.settings_choose_folder_device),
                 onClick = { onPickBackupFolder() }
@@ -787,6 +834,7 @@ private fun StorageSection(
     SettingsGroup(stringResource(Res.string.settings_group_files)) {
         add(visible = downloadLocationConfigurable) {
             SettingsClickRow(
+                 icon = Icons.Outlined.Download,
                 title = stringResource(Res.string.settings_download_location),
                 subtitle = prefs.downloadDirectory
                     ?: stringResource(Res.string.settings_download_location_default),
@@ -801,6 +849,7 @@ private fun StorageSection(
         }
         add(visible = downloadLocationConfigurable && prefs.downloadDirectory != null) {
             SettingsClickRow(
+                 icon = Icons.Outlined.RestartAlt,
                 title = stringResource(Res.string.settings_download_location_reset),
                 subtitle = stringResource(Res.string.settings_download_location_default),
                 onClick = { viewModel.update { it.copy(downloadDirectory = null) } }
@@ -808,6 +857,7 @@ private fun StorageSection(
         }
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.AccountTree,
                 title = stringResource(Res.string.settings_keep_folder_structure),
                 subtitle = stringResource(Res.string.settings_keep_folder_structure_summary),
                 checked = prefs.keepFolderStructure,
@@ -818,6 +868,7 @@ private fun StorageSection(
         }
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.DeleteSweep,
                 title = stringResource(Res.string.settings_delete_after_upload),
                 subtitle = stringResource(Res.string.settings_delete_after_upload_summary),
                 checked = prefs.deleteAfterUpload,
@@ -830,6 +881,7 @@ private fun StorageSection(
     SettingsGroup(stringResource(Res.string.settings_group_space)) {
         add {
             SettingsClickRow(
+                 icon = Icons.Outlined.PieChart,
                 title = stringResource(Res.string.common_free_space),
                 subtitle = if (reclaimable > 0) {
                     stringResource(
@@ -850,6 +902,7 @@ private fun StorageSection(
         }
         add {
             SettingsClickRow(
+                 icon = Icons.Outlined.CleaningServices,
                 title = stringResource(Res.string.settings_clear_cache_action),
                 subtitle = stringResource(
                     Res.string.settings_cache_current_size,
@@ -860,6 +913,7 @@ private fun StorageSection(
         }
         add {
             SettingsClickRow(
+                 icon = Icons.Outlined.HideImage,
                 title = stringResource(Res.string.settings_clear_thumbnails_action),
                 subtitle = Formatters.bytes(state.cacheStats.thumbnailBytes),
                 onClick = { confirmClearThumbnails = true }
@@ -867,6 +921,7 @@ private fun StorageSection(
         }
         add {
             SettingsSliderRow(
+                 icon = Icons.Outlined.DataUsage,
                 title = stringResource(Res.string.settings_cache_limit),
                 value = prefs.maxCacheSizeMb / 256,
                 range = 1..16,
@@ -878,6 +933,7 @@ private fun StorageSection(
         }
         add {
             SettingsClickRow(
+                 icon = Icons.Outlined.DeleteForever,
                 title = stringResource(Res.string.settings_auto_clear_trash),
                 subtitle = trashDaysLabel(prefs.trashAutoClearDays),
                 onClick = { showTrashDialog = true }
@@ -892,6 +948,7 @@ private fun PlaybackSection(state: SettingsUiState, viewModel: SettingsViewModel
     SettingsGroup {
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.CloudDownload,
                 title = stringResource(Res.string.settings_stream_downloading),
                 subtitle = stringResource(Res.string.settings_play_videos_load_instead),
                 checked = prefs.streamBeforeDownload,
@@ -902,6 +959,7 @@ private fun PlaybackSection(state: SettingsUiState, viewModel: SettingsViewModel
         }
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.PlayCircle,
                 title = stringResource(Res.string.settings_background_playback),
                 checked = prefs.backgroundPlayback,
                 onChange = { value ->
@@ -911,6 +969,7 @@ private fun PlaybackSection(state: SettingsUiState, viewModel: SettingsViewModel
         }
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.Restore,
                 title = stringResource(Res.string.settings_resume_playback),
                 subtitle = stringResource(Res.string.settings_resume_playback_summary),
                 checked = prefs.resumePlayback,
@@ -1059,6 +1118,7 @@ private fun SecuritySection(state: SettingsUiState, viewModel: SettingsViewModel
     SettingsGroup(stringResource(Res.string.settings_group_privacy)) {
         if (capabilities.supportsAppLock) add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.Lock,
                 title = stringResource(Res.string.settings_app_lock),
                 subtitle = stringResource(Res.string.settings_require_fingerprint_screen_lock),
                 checked = prefs.appLockEnabled,
@@ -1079,6 +1139,7 @@ private fun SecuritySection(state: SettingsUiState, viewModel: SettingsViewModel
         }
         if (capabilities.supportsAppLock && prefs.appLockEnabled) add {
             SettingsClickRow(
+                 icon = Icons.Outlined.Timer,
                 title = stringResource(Res.string.settings_auto_lock),
                 subtitle = if (prefs.autoLockTimeoutMinutes == 0) {
                     "Immediately"
@@ -1090,6 +1151,7 @@ private fun SecuritySection(state: SettingsUiState, viewModel: SettingsViewModel
         }
         if (capabilities.supportsScreenCaptureBlocking) add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.VisibilityOff,
                 title = stringResource(Res.string.settings_block_screenshots),
                 subtitle = if (prefs.appLockEnabled) {
                     stringResource(Res.string.settings_block_screenshots_app_lock)
@@ -1104,6 +1166,7 @@ private fun SecuritySection(state: SettingsUiState, viewModel: SettingsViewModel
         }
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.EnhancedEncryption,
                 title = stringResource(Res.string.settings_encrypt_thumbnails),
                 subtitle = stringResource(Res.string.settings_protects_cached_previews_device),
                 checked = prefs.encryptThumbnails,
@@ -1116,6 +1179,7 @@ private fun SecuritySection(state: SettingsUiState, viewModel: SettingsViewModel
     SettingsGroup(stringResource(Res.string.settings_group_encryption)) {
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.Security,
                 title = stringResource(Res.string.settings_encrypt_uploads),
                 subtitle = stringResource(Res.string.settings_files_sealed_leaving_device),
                 checked = prefs.encryptFiles,
@@ -1130,6 +1194,7 @@ private fun SecuritySection(state: SettingsUiState, viewModel: SettingsViewModel
         }
         add {
             SettingsClickRow(
+                 icon = Icons.Outlined.Key,
                 title = stringResource(Res.string.settings_restore_encryption_key),
                 subtitle = when {
                     !keyHint.isNullOrBlank() -> "Hint: $keyHint"
@@ -1150,6 +1215,7 @@ private fun NotificationsSection(state: SettingsUiState, viewModel: SettingsView
     SettingsGroup {
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.CheckCircle,
                 title = stringResource(Res.string.settings_backup_results),
                 checked = prefs.backupNotifications,
                 onChange = { value ->
@@ -1159,6 +1225,7 @@ private fun NotificationsSection(state: SettingsUiState, viewModel: SettingsView
         }
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.ErrorOutline,
                 title = stringResource(Res.string.settings_failures),
                 checked = prefs.failureNotifications,
                 onChange = { value ->
@@ -1179,6 +1246,7 @@ private fun AdvancedSection(
     SettingsGroup(stringResource(Res.string.settings_group_network)) {
         add {
             SettingsClickRow(
+                 icon = Icons.Outlined.VpnLock,
                 title = stringResource(Res.string.settings_proxy),
                 subtitle = stringResource(Res.string.settings_proxy_subtitle),
                 onClick = onOpenProxy
@@ -1186,6 +1254,7 @@ private fun AdvancedSection(
         }
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.Wifi,
                 title = stringResource(Res.string.settings_transfers_wi_fi_only),
                 subtitle = stringResource(Res.string.settings_transfers_wi_fi_only_summary),
                 checked = !prefs.allowMeteredTransfers,
@@ -1198,6 +1267,7 @@ private fun AdvancedSection(
     SettingsGroup(stringResource(Res.string.settings_group_transfers)) {
         add {
             SettingsSliderRow(
+                 icon = Icons.Outlined.Speed,
                 title = stringResource(Res.string.settings_parallel_transfers),
                 value = prefs.transferConcurrency,
                 range = 1..6,
@@ -1208,6 +1278,7 @@ private fun AdvancedSection(
         }
         add {
             SettingsSliderRow(
+                 icon = Icons.Outlined.Replay,
                 title = stringResource(Res.string.settings_retry_attempts),
                 value = prefs.transferRetryCount,
                 range = 0..10,
@@ -1220,6 +1291,7 @@ private fun AdvancedSection(
     SettingsGroup(stringResource(Res.string.settings_group_debugging)) {
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.BugReport,
                 title = stringResource(Res.string.settings_debug_logging),
                 checked = prefs.debugLogging,
                 onChange = { value -> viewModel.update { it.copy(debugLogging = value) } }
@@ -1228,6 +1300,7 @@ private fun AdvancedSection(
         if (prefs.debugLogging) {
             add {
                 SettingsClickRow(
+                     icon = Icons.Outlined.Share,
                     title = stringResource(Res.string.settings_share_debug_log),
                     subtitle = stringResource(Res.string.settings_share_debug_log_subtitle),
                     onClick = viewModel::shareDebugLog
