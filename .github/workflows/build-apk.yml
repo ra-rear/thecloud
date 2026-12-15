@@ -164,6 +164,4 @@ jobs:
           fail_on_unmatched_files: true
           body: |
             Signed with the same **The Cloud** release key
-            (SHA-256 `bd:79:9b:3d:â€¦:89:00:cd:0e`, `arm64-v8a`, Android 10â€“17).
-
-            Install this APK directly over any earlier release â€” no uninstall needed.
+            (SHA-256 `bd:79:9b:3d:29:e8:1c:ce:ec:6f:59:2e:30:c7:28:53:e2:eb:0a:2b:bb:e5:e8:32:07:3c:7a:47:89:00:cd:0e`, `arm64-v8a`, Android 10+).
