@@ -1859,17 +1859,34 @@ private fun GPhotosFullscreenViewer(
                 }
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    // Keep the glass backed by the photo that is open, not by the gallery window
-                    // underneath the viewer dialog.
+                    // Opaque photo background: the viewer is a separate dialog window, so the
+                    // glass backdrop can resolve to the gallery behind it. Drawing the open photo
+                    // here guarantees the card is backed by the real image, like TeleDrive.
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(MaterialTheme.colorScheme.surface)
+                    )
                     AsyncImage(
-                        model = currentItem.previewImageUrl(480),
+                        model = currentItem.previewImageUrl(960),
                         imageLoader = imageLoader,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .matchParentSize()
-                            .blur(28.dp)
-                            .alpha(0.55f)
+                            .blur(24.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Black.copy(alpha = 0.42f),
+                                        Color.Black.copy(alpha = 0.66f)
+                                    )
+                                )
+                            )
                     )
                     Column(
                         modifier = Modifier
@@ -1881,7 +1898,8 @@ private fun GPhotosFullscreenViewer(
                         Text(
                             text = itemDetails?.fileName ?: "Google Photos Item",
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
                         )
                         if (loadingDetails && itemDetails == null) {
                             LiquidGlassProgressBar(modifier = Modifier.fillMaxWidth())
@@ -2112,9 +2130,18 @@ private fun GPhotosInfoRow(label: String, value: String) {
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White.copy(alpha = 0.72f)
+        )
         Spacer(Modifier.width(16.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = Color.White
+        )
     }
 }
 
