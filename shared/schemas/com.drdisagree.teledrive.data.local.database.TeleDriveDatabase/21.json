@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 21,
-    "identityHash": "3720466f811f16e3131271ec7b0c87bb",
+    "identityHash": "30833f9f08d60aa3c41911ca394f46fb",
     "entities": [
       {
         "tableName": "files",
@@ -954,7 +954,7 @@
       },
       {
         "tableName": "storage_channels",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`chatId` INTEGER NOT NULL, `title` TEXT NOT NULL, `backupFolders` TEXT NOT NULL, `pausedBackupFolders` TEXT NOT NULL, `replacingBackupFolders` TEXT NOT NULL, `backupPaused` INTEGER NOT NULL, `ownKey` INTEGER NOT NULL, `sharedKey` INTEGER NOT NULL, `encryptUploads` INTEGER, `photoPath` TEXT, `defaultsSeeded` INTEGER NOT NULL, `remoteFileCount` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, `lastOpenedAt` INTEGER NOT NULL, PRIMARY KEY(`chatId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`chatId` INTEGER NOT NULL, `title` TEXT NOT NULL, `backupFolders` TEXT NOT NULL, `pausedBackupFolders` TEXT NOT NULL, `replacingBackupFolders` TEXT NOT NULL DEFAULT '', `backupPaused` INTEGER NOT NULL DEFAULT 0, `ownKey` INTEGER NOT NULL DEFAULT 0, `sharedKey` INTEGER NOT NULL DEFAULT 0, `encryptUploads` INTEGER DEFAULT NULL, `photoPath` TEXT, `defaultsSeeded` INTEGER NOT NULL, `remoteFileCount` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, `lastOpenedAt` INTEGER NOT NULL, PRIMARY KEY(`chatId`))",
         "fields": [
           {
             "fieldPath": "chatId",
@@ -984,30 +984,35 @@
             "fieldPath": "replacingBackupFolders",
             "columnName": "replacingBackupFolders",
             "affinity": "TEXT",
-            "notNull": true
+            "notNull": true,
+            "defaultValue": "''"
           },
           {
             "fieldPath": "backupPaused",
             "columnName": "backupPaused",
             "affinity": "INTEGER",
-            "notNull": true
+            "notNull": true,
+            "defaultValue": "0"
           },
           {
             "fieldPath": "ownKey",
             "columnName": "ownKey",
             "affinity": "INTEGER",
-            "notNull": true
+            "notNull": true,
+            "defaultValue": "0"
           },
           {
             "fieldPath": "sharedKey",
             "columnName": "sharedKey",
             "affinity": "INTEGER",
-            "notNull": true
+            "notNull": true,
+            "defaultValue": "0"
           },
           {
             "fieldPath": "encryptUploads",
             "columnName": "encryptUploads",
-            "affinity": "INTEGER"
+            "affinity": "INTEGER",
+            "defaultValue": "NULL"
           },
           {
             "fieldPath": "photoPath",
@@ -1291,7 +1296,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '3720466f811f16e3131271ec7b0c87bb')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '30833f9f08d60aa3c41911ca394f46fb')"
     ]
   }
 }

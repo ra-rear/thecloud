@@ -10,5 +10,8 @@ interface ImageClipboard {
 }
 
 val LocalImageClipboard = staticCompositionLocalOf<ImageClipboard> {
-    error("ImageClipboard is not provided")
+    object : ImageClipboard {
+        override val confirmsCopy: Boolean = false
+        override suspend fun copy(path: String, mimeType: String): Boolean = false
+    }
 }

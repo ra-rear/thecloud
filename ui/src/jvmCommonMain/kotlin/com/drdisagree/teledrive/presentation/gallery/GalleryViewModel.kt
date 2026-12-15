@@ -91,6 +91,7 @@ class GalleryViewModel(
 
     private val albumFolderId: String? = route?.folderId
     private val isAlbumView: Boolean = route != null
+    private val favorites: Boolean = route?.favorites == true
 
     private val tab = MutableStateFlow(GalleryTab.ALL)
     private val sort = settingsRepository.preferences
@@ -113,13 +114,13 @@ class GalleryViewModel(
     ) { currentTab, (field, direction), _ ->
         FileQuerySpec(
             folderId = albumFolderId,
-            filterByFolder = isAlbumView,
+            filterByFolder = isAlbumView && !favorites,
             categories = when (currentTab) {
                 GalleryTab.PHOTOS -> listOf(FileCategory.IMAGE)
                 GalleryTab.VIDEOS -> listOf(FileCategory.VIDEO)
                 else -> listOf(FileCategory.IMAGE, FileCategory.VIDEO)
             },
-            favoritesOnly = currentTab == GalleryTab.FAVORITES,
+            favoritesOnly = favorites,
             archivedOnly = currentTab == GalleryTab.ARCHIVED,
             showHidden = false,
             showArchived = currentTab == GalleryTab.ARCHIVED,
@@ -157,16 +158,44 @@ class GalleryViewModel(
         return if (direction == SortDirection.DESCENDING) sorted.reversed() else sorted
     }
 
+    /** The Favorites album shown first in the album grid, like the official app. */
+    private val favoritesAlbum: Flow<MediaAlbum?> = if (isAlbumView) {
+        flowOf(null)
+    } else {
+        fileRepository.observeFiles(
+            FileQuerySpec(
+                favoritesOnly = true,
+                categories = listOf(FileCategory.IMAGE, FileCategory.VIDEO),
+                showArchived = false,
+                showHidden = false,
+                sortField = FileSortField.DATE_TAKEN,
+                sortDirection = SortDirection.DESCENDING
+            )
+        ).map { items ->
+            val first = items.firstOrNull() ?: return@map null
+            MediaAlbum(
+                folderId = FAVORITES_ALBUM_ID,
+                name = "Favorites",
+                itemCount = items.size,
+                coverFileId = first.id,
+                latestAt = first.createdAt
+            )
+        }
+    }
+
+    private val albumsWithFavorites: Flow<List<MediaAlbum>> =
+        combine(albums, favoritesAlbum) { list, favorite -> listOfNotNull(favorite) + list }
+
     val previewSequence: StateFlow<PreviewSequence> = combine(tab, sort) { current, (field, dir) ->
         PreviewSequence(
             folderId = albumFolderId,
-            filterByFolder = isAlbumView,
+            filterByFolder = isAlbumView && !favorites,
             categories = when (current) {
                 GalleryTab.PHOTOS -> listOf(FileCategory.IMAGE)
                 GalleryTab.VIDEOS -> listOf(FileCategory.VIDEO)
                 else -> listOf(FileCategory.IMAGE, FileCategory.VIDEO)
             },
-            favoritesOnly = current == GalleryTab.FAVORITES,
+            favoritesOnly = favorites,
             archivedOnly = current == GalleryTab.ARCHIVED,
             sortField = field,
             sortDirection = dir
@@ -194,7 +223,7 @@ class GalleryViewModel(
             .map { it.galleryGridSize to it.albumGridSize }
             .distinctUntilChanged(),
         combine(
-            albums,
+            albumsWithFavorites,
             settingsRepository.preferences.map { it.galleryViewMode }.distinctUntilChanged()
         ) { albumList, mode -> albumList to mode }
     ) { currentTab, (field, direction), selectionState, sizes, extras ->

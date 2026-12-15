@@ -17,6 +17,7 @@ import com.drdisagree.teledrive.presentation.channels.ChannelsScreen
 import com.drdisagree.teledrive.presentation.collection.CollectionScreen
 import com.drdisagree.teledrive.presentation.files.FilesScreen
 import com.drdisagree.teledrive.presentation.gallery.GalleryScreen
+import com.drdisagree.teledrive.presentation.gallery.FAVORITES_ALBUM_ID
 import com.drdisagree.teledrive.presentation.home.HomeScreen
 import com.drdisagree.teledrive.presentation.navigateTopLevel
 import com.drdisagree.teledrive.presentation.platform.LocalPlatformScreens
@@ -163,7 +164,11 @@ fun AppNavHost(
                     },
                     onOpenAlbum = { album ->
                         navController.navigateOnce(
-                            Route.GalleryAlbum(album.folderId, album.name ?: unfiledAlbumName)
+                            if (album.folderId == FAVORITES_ALBUM_ID) {
+                                Route.GalleryAlbum(null, album.name ?: "Favorites", favorites = true)
+                            } else {
+                                Route.GalleryAlbum(album.folderId, album.name ?: unfiledAlbumName)
+                            }
                         )
                     },
                     onOpenFolder = { folderId, fileId ->
