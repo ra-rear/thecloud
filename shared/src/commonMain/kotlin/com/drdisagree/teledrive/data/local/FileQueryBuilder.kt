@@ -79,7 +79,7 @@ object FileQueryBuilder {
             "WITH RECURSIVE ${filters.trees.joinToString(", ")} "
         }
         val sql = prefix + "SELECT $projection FROM files WHERE ${filters.where} " +
-                "ORDER BY $orderColumn ${directionOf(spec)}, id ASC"
+                "ORDER BY $orderColumn ${directionOf(spec)}, id ${directionOf(spec)}"
         return raw(sql, filters.args)
     }
 

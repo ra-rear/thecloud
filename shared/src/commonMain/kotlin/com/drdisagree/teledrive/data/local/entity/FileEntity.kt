@@ -29,7 +29,10 @@ import com.drdisagree.teledrive.domain.model.FileCategory
         Index(value = ["localPath"], unique = false),
         Index(value = ["contentHash"]),
         Index("pendingPublish"),
-        Index("nameKey")
+        // The paged list queries filter on drive + trash and sort by date or name, so the
+        // filter and the sort order share one index instead of sorting in a temp b-tree.
+        Index(value = ["chatId", "trashedAt", "addedAt", "id"]),
+        Index(value = ["chatId", "trashedAt", "nameKey", "id"])
     ]
 )
 data class FileEntity(

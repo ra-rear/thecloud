@@ -57,5 +57,5 @@ Branch: `feat/collection-redesign` (created from `main` after PR #8 was merged).
 
 - Only Android matters; desktop items are skipped.
 - Do not modify upload mechanisms; call them only.
-- Room is at version 24; add new migrations with matching `@ColumnInfo(defaultValue = ...)`
+- Room is at version 25; add new migrations with matching `@ColumnInfo(defaultValue = ...)`
   on entities, and never change an entity's defaults after a version ships (identity hash).
