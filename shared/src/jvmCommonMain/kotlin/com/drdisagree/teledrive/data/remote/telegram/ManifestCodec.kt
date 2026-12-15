@@ -22,20 +22,13 @@ class ManifestCodec(
         encodeDefaults = false
     }
 
-    fun encode(manifest: RemoteFileManifest, encrypt: Boolean): String {
+    fun encode(manifest: RemoteFileManifest): String {
         val fields = json.encodeToJsonElement(RemoteFileManifest.serializer(), manifest).jsonObject
         val payload = json.encodeToString(
             JsonObject.serializer(),
             ExtraFields.appendTo(fields, manifest.extra)
         )
-        return if (encrypt) {
-            val key = wrappedKeyRepository.getOrCreate(CryptoKeys.CONTENT)
-            PREFIX_ENCRYPTED + Base64.encode(
-                streamCrypto.encryptBytes(key, payload.toByteArray(Charsets.UTF_8))
-            )
-        } else {
-            PREFIX_PLAIN + payload
-        }
+        return PREFIX_PLAIN + payload
     }
 
     fun decode(caption: String): RemoteFileManifest? = runCatching {
