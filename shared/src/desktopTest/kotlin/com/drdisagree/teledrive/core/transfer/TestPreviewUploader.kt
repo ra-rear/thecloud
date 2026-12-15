@@ -29,7 +29,7 @@ internal fun testPreviewUploader(
     },
     manifestPublisher = FileManifestPublisher(
         telegram,
-        ManifestCodec(StreamCrypto(), unused()),
+        ManifestCodec(),
         FolderPathResolver(
             database.folderDao(),
             ActiveChannel(unused()),

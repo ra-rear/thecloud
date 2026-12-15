@@ -130,7 +130,7 @@ class BackupHoldDrainTest {
         network: NetworkStatus = NetworkStatus.UNMETERED
     ): TransferQueueDrainer {
         val settings = FakeSettings(prefs.copy(transferRetryCount = 0))
-        val codec = ManifestCodec(StreamCrypto(), unused())
+        val codec = ManifestCodec()
         val executor = TransferExecutor(
             messages = namedErrorMessages(),
             storagePaths = unused(),
