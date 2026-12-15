@@ -1838,54 +1838,58 @@ private fun GPhotosFullscreenViewer(
         }
 
         if (showInfoSheet) {
-            GlassModalBottomSheet(
-                onDismissRequest = {
-                    showInfoSheet = false
-                    onDismissDetails()
-                }
-            ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    // Opaque photo background: the viewer is a separate dialog window, so the
-                    // glass backdrop can resolve to the gallery behind it. Drawing the open photo
-                    // here guarantees the card is backed by the real image, like TeleDrive.
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(MaterialTheme.colorScheme.surface)
-                    )
-                    AsyncImage(
-                        model = currentItem.previewImageUrl(960),
-                        imageLoader = imageLoader,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .matchParentSize()
-                            .blur(24.dp)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.Black.copy(alpha = 0.42f),
-                                        Color.Black.copy(alpha = 0.66f)
-                                    )
-                                )
-                            )
-                    )
+            // Drawn inside the viewer window instead of a separate sheet window, so the liquid
+            // glass samples the photo that is actually open (same behaviour as the TeleDrive viewer).
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.30f))
+                        .clickable {
+                            showInfoSheet = false
+                            onDismissDetails()
+                        }
+                )
+                Surface(
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    color = if (backdrop != null && liquidGlass) {
+                        Color.Transparent
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = ColorOsStyle.glassBorder(emphasized = liquidGlass),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .let { m ->
+                            if (backdrop != null && liquidGlass) {
+                                m.liquidGlass(backdrop, GlassStyles.bar(null, MaterialTheme.colorScheme.surfaceContainerHigh))
+                            } else {
+                                m
+                            }
+                        }
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(max = 480.dp)
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 24.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .width(36.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+                        )
                         Text(
                             text = itemDetails?.fileName ?: "Google Photos Item",
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            fontWeight = FontWeight.Bold
                         )
                         if (loadingDetails && itemDetails == null) {
                             LiquidGlassProgressBar(modifier = Modifier.fillMaxWidth())
@@ -2119,14 +2123,13 @@ private fun GPhotosInfoRow(label: String, value: String) {
         Text(
             label,
             style = MaterialTheme.typography.bodyMedium,
-            color = Color.White.copy(alpha = 0.72f)
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.width(16.dp))
         Text(
             value,
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = Color.White
+            fontWeight = FontWeight.Medium
         )
     }
 }
