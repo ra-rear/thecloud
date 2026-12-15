@@ -12,6 +12,25 @@ import com.drdisagree.teledrive.domain.model.FileCategory
  * the first launch after the update already sorts naturally.
  */
 /**
+ * The paged list queries filter on drive + trash and sort, and the plain single-column indices
+ * let SQLite pick a filter index and then sort in a temp b-tree. These composite indices keep
+ * the filter and the sort order in one index; the old `nameKey` index is superseded.
+ */
+val MIGRATION_24_25 = object : Migration(24, 25) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("DROP INDEX IF EXISTS `index_files_nameKey`")
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_files_chatId_trashedAt_addedAt_id` " +
+                    "ON `files` (`chatId`, `trashedAt`, `addedAt`, `id`)"
+        )
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_files_chatId_trashedAt_nameKey_id` " +
+                    "ON `files` (`chatId`, `trashedAt`, `nameKey`, `id`)"
+        )
+    }
+}
+
+/**
  * Rows saved before Apps and Books existed keep the category they were filed under, so they are
  * reclassified here from their mime type or file name.
  */
