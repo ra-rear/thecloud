@@ -419,6 +419,7 @@ fun CloudAboutSection(
             }
             add {
                 SettingsSwitchRow(
+                     icon = Icons.Rounded.SystemUpdate,
                     title = "Auto-detect updates",
                     subtitle = "Automatically check GitHub releases on startup and show update sheet",
                     checked = updaterState?.autoCheckEnabled ?: prefs.updateCheckEnabled,

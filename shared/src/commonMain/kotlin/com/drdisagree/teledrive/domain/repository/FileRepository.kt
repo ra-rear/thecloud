@@ -59,6 +59,7 @@ interface FileRepository {
     fun observeFolder(id: String): Flow<DriveFolder?>
 
     suspend fun getFolder(id: String): DriveFolder?
+    suspend fun getFolderWithCounts(id: String): DriveFolder?
 
     fun observeFavoriteFolders(): Flow<List<DriveFolder>>
 

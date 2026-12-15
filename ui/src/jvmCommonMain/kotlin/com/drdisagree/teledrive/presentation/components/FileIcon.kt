@@ -25,6 +25,8 @@ fun iconFor(category: FileCategory): ImageVector = when (category) {
     FileCategory.AUDIO -> Icons.Outlined.AudioFile
     FileCategory.DOCUMENT -> Icons.Outlined.Description
     FileCategory.ARCHIVE -> Icons.Outlined.Archive
+    FileCategory.APPS -> Icons.Outlined.Android
+    FileCategory.BOOKS -> Icons.AutoMirrored.Outlined.MenuBook
     FileCategory.OTHER -> Icons.AutoMirrored.Outlined.InsertDriveFile
 }
 

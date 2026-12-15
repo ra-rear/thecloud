@@ -9,6 +9,7 @@ import androidx.paging.cachedIn
 import androidx.paging.map
 import com.drdisagree.teledrive.core.common.AppError
 import com.drdisagree.teledrive.core.common.AppResult
+import com.drdisagree.teledrive.core.files.NaturalOrder
 import com.drdisagree.teledrive.domain.model.DriveFile
 import com.drdisagree.teledrive.domain.model.DriveFolder
 import com.drdisagree.teledrive.domain.model.FileCategory
@@ -36,6 +37,7 @@ import com.drdisagree.teledrive.presentation.components.zoomedIn
 import com.drdisagree.teledrive.presentation.components.zoomedOut
 import com.drdisagree.teledrive.presentation.files.CutItems
 import com.drdisagree.teledrive.presentation.files.FileClipboard
+import com.drdisagree.teledrive.presentation.collection.CollectionType
 import com.drdisagree.teledrive.presentation.navigation.Route
 import com.drdisagree.teledrive.presentation.preview.PreviewSequence
 import com.drdisagree.teledrive.resources.Res
@@ -92,6 +94,9 @@ class GalleryViewModel(
     private val albumFolderId: String? = route?.folderId
     private val isAlbumView: Boolean = route != null
     private val favorites: Boolean = route?.favorites == true
+    private val collection: CollectionType? = route?.collection?.let { name ->
+        CollectionType.entries.firstOrNull { it.name == name }
+    }
 
     private val tab = MutableStateFlow(GalleryTab.ALL)
     private val sort = settingsRepository.preferences
@@ -114,15 +119,22 @@ class GalleryViewModel(
     ) { currentTab, (field, direction), _ ->
         FileQuerySpec(
             folderId = albumFolderId,
-            filterByFolder = isAlbumView && !favorites,
-            categories = when (currentTab) {
-                GalleryTab.PHOTOS -> listOf(FileCategory.IMAGE)
-                GalleryTab.VIDEOS -> listOf(FileCategory.VIDEO)
-                else -> listOf(FileCategory.IMAGE, FileCategory.VIDEO)
+            filterByFolder = isAlbumView && !favorites && collection == null,
+            categories = if (collection != null) {
+                listOf(FileCategory.IMAGE, FileCategory.VIDEO)
+            } else {
+                when (currentTab) {
+                    GalleryTab.PHOTOS -> listOf(FileCategory.IMAGE)
+                    GalleryTab.VIDEOS -> listOf(FileCategory.VIDEO)
+                    else -> listOf(FileCategory.IMAGE, FileCategory.VIDEO)
+                }
             },
-            favoritesOnly = favorites,
-            showHidden = false,
-            showArchived = false,
+            favoritesOnly = favorites || collection == CollectionType.FAVORITES,
+            hiddenOnly = collection == CollectionType.HIDDEN,
+            archivedOnly = collection == CollectionType.ARCHIVED,
+            availableOfflineOnly = collection == CollectionType.AVAILABLE_OFFLINE,
+            showHidden = collection == CollectionType.HIDDEN,
+            showArchived = collection == CollectionType.ARCHIVED,
             sortField = field,
             sortDirection = direction
         )
@@ -150,7 +162,7 @@ class GalleryViewModel(
     ): List<MediaAlbum> {
         val sorted = when (field) {
             FileSortField.NAME ->
-                albums.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name.orEmpty() })
+                albums.sortedWith(compareBy { NaturalOrder.key(it.name.orEmpty()) })
 
             else -> albums.sortedBy { it.latestAt }
         }
@@ -183,18 +195,33 @@ class GalleryViewModel(
     }
 
     private val albumsWithFavorites: Flow<List<MediaAlbum>> =
-        combine(albums, favoritesAlbum) { list, favorite -> listOfNotNull(favorite) + list }
+        combine(albums, favoritesAlbum) { list, favorite ->
+            list + listOfNotNull(favorite) + listOf(
+                MediaAlbum(OFFLINE_ALBUM_ID, "Offline files", -1, null, Long.MIN_VALUE),
+                MediaAlbum(ARCHIVED_ALBUM_ID, "Archive", -1, null, Long.MIN_VALUE),
+                MediaAlbum(HIDDEN_ALBUM_ID, "Hidden", -1, null, Long.MIN_VALUE),
+                MediaAlbum(TRANSFERS_ALBUM_ID, "Transfer history", -1, null, Long.MIN_VALUE),
+                MediaAlbum(TRASH_ALBUM_ID, "Trash", -1, null, Long.MIN_VALUE)
+            )
+        }
 
     val previewSequence: StateFlow<PreviewSequence> = combine(tab, sort) { current, (field, dir) ->
         PreviewSequence(
             folderId = albumFolderId,
-            filterByFolder = isAlbumView && !favorites,
-            categories = when (current) {
-                GalleryTab.PHOTOS -> listOf(FileCategory.IMAGE)
-                GalleryTab.VIDEOS -> listOf(FileCategory.VIDEO)
-                else -> listOf(FileCategory.IMAGE, FileCategory.VIDEO)
+            filterByFolder = isAlbumView && !favorites && collection == null,
+            categories = if (collection != null) {
+                listOf(FileCategory.IMAGE, FileCategory.VIDEO)
+            } else {
+                when (current) {
+                    GalleryTab.PHOTOS -> listOf(FileCategory.IMAGE)
+                    GalleryTab.VIDEOS -> listOf(FileCategory.VIDEO)
+                    else -> listOf(FileCategory.IMAGE, FileCategory.VIDEO)
+                }
             },
-            favoritesOnly = favorites,
+            favoritesOnly = favorites || collection == CollectionType.FAVORITES,
+            hiddenOnly = collection == CollectionType.HIDDEN,
+            archivedOnly = collection == CollectionType.ARCHIVED,
+            availableOfflineOnly = collection == CollectionType.AVAILABLE_OFFLINE,
             sortField = field,
             sortDirection = dir
         )
@@ -447,7 +474,7 @@ class GalleryViewModel(
     val albumInfo: StateFlow<DriveFolder?> = _albumInfo.asStateFlow()
 
     fun openAlbumMenu(folderId: String) {
-        viewModelScope.launch { _albumFolder.value = fileRepository.getFolder(folderId) }
+        viewModelScope.launch { _albumFolder.value = fileRepository.getFolderWithCounts(folderId) }
     }
 
     fun dismissAlbumMenu() {

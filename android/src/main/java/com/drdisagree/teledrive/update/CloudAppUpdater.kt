@@ -88,6 +88,9 @@ class CloudAppUpdater private constructor(
     private var candidateDownloadUrl: String? = null
     private var candidateApkFile: File? = null
 
+    /** A cold start always looks for a release, ignoring the persisted hourly throttle. */
+    private var forceCheck = false
+
     init {
         // Stat calls only; the updates directory scan and stale-APK cleanup run from
         // checkOnLaunch() on Dispatchers.IO (see TeleDriveApplication).
@@ -96,7 +99,12 @@ class CloudAppUpdater private constructor(
 
     fun checkOnLaunch() {
         discardInstalledOrStaleApks()
-        checkIfDue("launch")
+        forceCheck = true
+        try {
+            checkIfDue("launch")
+        } finally {
+            forceCheck = false
+        }
     }
 
     override fun checkIfDue(reason: String) {
@@ -115,7 +123,7 @@ class CloudAppUpdater private constructor(
 
         val lastCheckedAt = prefs.getLong(KEY_CHECKED_AT, 0L)
         val nowElapsed = SystemClock.elapsedRealtime()
-        if (!isAutoCheckDue(System.currentTimeMillis(), lastCheckedAt, nowElapsed, autoCheckAtMs)) {
+        if (!forceCheck && !isAutoCheckDue(System.currentTimeMillis(), lastCheckedAt, nowElapsed, autoCheckAtMs)) {
             if (current.phase == CloudUpdatePhase.AVAILABLE && shouldPromptLocked(current)) {
                 markPrompted(current.latestTag.orEmpty())
                 _state.update {

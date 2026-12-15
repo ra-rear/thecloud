@@ -110,7 +110,6 @@ private fun applyBehindBlur(view: View, active: Boolean, blurFraction: Float) {
             ?: (generateSequence(view.parent) { (it as? View)?.parent }
                 .mapNotNull { it as? DialogWindowProvider }
                 .firstOrNull()?.window)
-            ?: (view.context as? android.app.Dialog)?.window
 
         if (dialogWindow != null) {
             if (active) {

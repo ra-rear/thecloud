@@ -1,5 +1,6 @@
 package com.drdisagree.teledrive.data.repository
 
+import com.drdisagree.teledrive.core.files.NaturalOrder
 import com.drdisagree.teledrive.data.local.entity.FileEntity
 import com.drdisagree.teledrive.data.local.entity.FolderEntity
 import com.drdisagree.teledrive.data.remote.telegram.RemoteFolderEntry
@@ -196,7 +197,7 @@ class RemoteChangesSyncTest {
         assertEquals(6_000L, dao.byId("x")!!.changedAt)
         assertEquals(1_000L, dao.byId("x")!!.modifiedAt)
 
-        dao.rename("x", "Jobs", 7_000)
+        dao.rename("x", "Jobs", 7_000, NaturalOrder.key("Jobs"))
         assertEquals(7_000L, dao.byId("x")!!.changedAt)
         assertEquals(7_000L, dao.byId("x")!!.modifiedAt)
 

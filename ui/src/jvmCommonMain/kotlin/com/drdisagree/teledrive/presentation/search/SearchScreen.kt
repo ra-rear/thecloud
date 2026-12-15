@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
@@ -30,7 +31,9 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarOutline
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -101,6 +104,9 @@ import com.drdisagree.teledrive.resources.common_make_available_offline
 import com.drdisagree.teledrive.resources.common_move_trash
 import com.drdisagree.teledrive.resources.common_remove_from_offline
 import com.drdisagree.teledrive.resources.common_select_all
+import com.drdisagree.teledrive.resources.files_archive
+import com.drdisagree.teledrive.resources.files_hide
+import com.drdisagree.teledrive.resources.preview_remove_favorites
 import com.drdisagree.teledrive.resources.search_open_folder
 import com.drdisagree.teledrive.resources.search_section_files
 import com.drdisagree.teledrive.resources.search_section_folders
@@ -495,9 +501,27 @@ private fun searchSelectionActions(
         }
         add(
             MenuAction(
-                label = stringResource(Res.string.common_add_favorites),
-                icon = Icons.Filled.StarOutline
+                label = stringResource(
+                    if (state.allSelectedFavorite) {
+                        Res.string.preview_remove_favorites
+                    } else {
+                        Res.string.common_add_favorites
+                    }
+                ),
+                icon = if (state.allSelectedFavorite) Icons.Filled.Star else Icons.Filled.StarOutline
             ) { viewModel.favoriteSelected() }
+        )
+        add(
+            MenuAction(
+                label = stringResource(Res.string.files_hide),
+                icon = Icons.Filled.VisibilityOff
+            ) { viewModel.setSelectedHidden(true) }
+        )
+        add(
+            MenuAction(
+                label = stringResource(Res.string.files_archive),
+                icon = Icons.Filled.Archive
+            ) { viewModel.setSelectedArchived(true) }
         )
         add(
             MenuAction(

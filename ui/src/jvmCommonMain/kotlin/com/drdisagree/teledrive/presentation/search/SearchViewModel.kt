@@ -166,8 +166,21 @@ class SearchViewModel(
 
     fun favoriteSelected() {
         val ids = selection.value.toList()
+        val favorite = !uiState.value.allSelectedFavorite
         clearSelection()
-        viewModelScope.launch { fileRepository.setFilesFavorite(ids, true) }
+        viewModelScope.launch { fileRepository.setFilesFavorite(ids, favorite) }
+    }
+
+    fun setSelectedHidden(hidden: Boolean) {
+        val ids = selection.value.toList()
+        clearSelection()
+        viewModelScope.launch { fileRepository.setFilesHidden(ids, hidden) }
+    }
+
+    fun setSelectedArchived(archived: Boolean) {
+        val ids = selection.value.toList()
+        clearSelection()
+        viewModelScope.launch { fileRepository.setFilesArchived(ids, archived) }
     }
 
     fun setSelectedAvailableOffline(available: Boolean) {

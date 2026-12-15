@@ -1,9 +1,11 @@
 package com.drdisagree.teledrive.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.drdisagree.teledrive.core.files.NaturalOrder
 
 @Entity(
     tableName = "folders",
@@ -15,7 +17,7 @@ import androidx.room.PrimaryKey
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("parentId"), Index("name"), Index("chatId")]
+    indices = [Index("parentId"), Index("name"), Index("chatId"), Index("nameKey")]
 )
 data class FolderEntity(
     @PrimaryKey val id: String,
@@ -32,5 +34,8 @@ data class FolderEntity(
     val createdAt: Long,
     val modifiedAt: Long,
     val changedAt: Long = 0,
-    val extra: String? = null
+    val extra: String? = null,
+    /** [name] folded for natural sort order; keep it in step whenever the name changes. */
+    @ColumnInfo(defaultValue = "")
+    val nameKey: String = NaturalOrder.key(name)
 )

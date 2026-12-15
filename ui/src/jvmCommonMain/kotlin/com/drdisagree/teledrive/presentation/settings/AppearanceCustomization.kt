@@ -23,6 +23,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.BlurCircular
+import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Height
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Opacity
+import androidx.compose.material.icons.outlined.OpenWith
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Straighten
+import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VisibilityOff
 import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -135,6 +150,7 @@ fun RedesignedAppearanceSection(
     SettingsGroup(stringResource(Res.string.settings_customize_look)) {
         add {
             SettingsClickRow(
+                 icon = Icons.Outlined.Palette,
                 title = stringResource(Res.string.settings_theme),
                 subtitle = when (prefs.theme) {
                     AppTheme.LIGHT -> stringResource(Res.string.theme_light)
@@ -146,6 +162,7 @@ fun RedesignedAppearanceSection(
         }
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.DarkMode,
                 title = stringResource(Res.string.settings_pure_black),
                 subtitle = stringResource(Res.string.settings_pure_black_summary),
                 checked = prefs.pureBlack,
@@ -161,6 +178,7 @@ fun RedesignedAppearanceSection(
         }
         add {
             SettingsClickRow(
+                 icon = Icons.Outlined.Badge,
                 title = stringResource(Res.string.settings_custom_app_name),
                 subtitle = prefs.customAppName.trim().ifEmpty {
                     stringResource(Res.string.settings_custom_app_name_default)
@@ -189,6 +207,7 @@ fun RedesignedAppearanceSection(
     SettingsGroup(stringResource(Res.string.settings_customize_effects)) {
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.BlurOn,
                 title = stringResource(Res.string.settings_coloros_mode),
                 subtitle = stringResource(Res.string.settings_coloros_mode_summary),
                 checked = prefs.liquidGlass,
@@ -199,6 +218,7 @@ fun RedesignedAppearanceSection(
         }
         add(visible = prefs.liquidGlass) {
             SettingsSliderRow(
+                 icon = Icons.Outlined.Opacity,
                 title = stringResource(Res.string.settings_glass_intensity),
                 value = prefs.glassIntensityPercent,
                 range = 0..100,
@@ -209,6 +229,7 @@ fun RedesignedAppearanceSection(
         }
         add(visible = liquidGlassSupported && prefs.liquidGlass) {
             SettingsSliderRow(
+                 icon = Icons.Outlined.BlurCircular,
                 title = stringResource(Res.string.settings_glass_blur),
                 value = prefs.glassBlurPercent,
                 range = 0..100,
@@ -219,6 +240,7 @@ fun RedesignedAppearanceSection(
         }
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.OpenWith,
                 title = stringResource(Res.string.settings_stretch_effect),
                 subtitle = stringResource(Res.string.settings_stretch_effect_summary),
                 checked = prefs.stretchEffect,
@@ -227,6 +249,7 @@ fun RedesignedAppearanceSection(
         }
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.SwapVert,
                 title = stringResource(Res.string.settings_overscroll_stretch),
                 subtitle = stringResource(Res.string.settings_overscroll_stretch_summary),
                 checked = prefs.overscrollStretch,
@@ -235,6 +258,7 @@ fun RedesignedAppearanceSection(
         }
         add {
             SettingsSliderRow(
+                 icon = Icons.Outlined.Straighten,
                 title = stringResource(Res.string.settings_workspace_bar_width),
                 value = prefs.workspaceBarWidthPercent,
                 range = 34..68,
@@ -245,6 +269,7 @@ fun RedesignedAppearanceSection(
         }
         add {
             SettingsSliderRow(
+                 icon = Icons.Outlined.Height,
                 title = stringResource(Res.string.settings_workspace_bar_height),
                 value = prefs.workspaceBarHeightDp,
                 range = 32..56,
@@ -264,6 +289,7 @@ fun RedesignedAppearanceSection(
     SettingsGroup(stringResource(Res.string.settings_group_content)) {
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.Link,
                 title = stringResource(Res.string.settings_link_previews),
                 subtitle = stringResource(Res.string.settings_link_previews_subtitle),
                 checked = prefs.linkPreviews,
@@ -272,6 +298,7 @@ fun RedesignedAppearanceSection(
         }
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.History,
                 title = stringResource(Res.string.settings_recent_files),
                 subtitle = stringResource(Res.string.settings_recent_files_subtitle),
                 checked = prefs.showRecentFiles,
@@ -280,6 +307,7 @@ fun RedesignedAppearanceSection(
         }
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.VisibilityOff,
                 title = stringResource(Res.string.settings_hidden_shortcut),
                 subtitle = stringResource(Res.string.settings_shows_hidden_collection_home),
                 checked = prefs.showHiddenFiles,
@@ -288,6 +316,7 @@ fun RedesignedAppearanceSection(
         }
         add {
             SettingsSwitchRow(
+                 icon = Icons.Outlined.Archive,
                 title = stringResource(Res.string.settings_archived_shortcut),
                 subtitle = stringResource(Res.string.settings_shows_archived_collection_home),
                 checked = prefs.showArchivedFiles,
@@ -457,6 +486,7 @@ private fun UiScaleDpiSliderRow(
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         SettingsSliderRow(
+             icon = Icons.Outlined.Tune,
             title = "App DPI & UI scale",
             value = percent,
             range = 70..120,

@@ -215,7 +215,7 @@ internal object DocxReader {
         val text = level.text.ifEmpty { "%${index + 1}." }
         return Regex("%([1-9])").replace(text) { match ->
             val target = match.groupValues[1].toInt() - 1
-            val targetLevel = levels?.get(target) ?: level
+            val targetLevel = levels.get(target) ?: level
             val value = if (target == index) counters[index] else counters.getOrElse(target) { 0 }.coerceAtLeast(targetLevel.start)
             format(value, targetLevel.format)
         }
