@@ -646,7 +646,7 @@ private fun BackupSection(
                 }
             )
         }
-        add {
+        add(visible = prefs.autoBackupEnabled) {
             SettingsClickRow(
                  icon = Icons.Outlined.Schedule,
                 title = stringResource(Res.string.settings_backup_interval),
