@@ -36,5 +36,10 @@ interface ChannelRepository {
 
     suspend fun activeBackupFolders(chatId: Long): Set<String>
 
+    /** Like [activeBackupFolders], but empty while the drive's backup is paused. */
+    suspend fun backingUpFolders(chatId: Long): Set<String>
+
+    suspend fun setBackupPaused(chatId: Long, paused: Boolean)
+
     suspend fun setBackupFolderPaused(chatId: Long, folder: String, paused: Boolean)
 }
