@@ -182,7 +182,7 @@ fun CollectionScreen(
                     }
                 },
                 actions = {
-                    if (!selectionMode && viewModel.type != CollectionType.TRASH) {
+                    if (!selectionMode) {
                         GlassToolbarItem {
                             IconButton(onClick = { onOpenMediaMode(viewModel.type) }) {
                                 Icon(
