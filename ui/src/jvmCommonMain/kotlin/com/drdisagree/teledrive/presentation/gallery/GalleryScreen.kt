@@ -115,6 +115,7 @@ import com.drdisagree.teledrive.presentation.components.EmptyState
 import com.drdisagree.teledrive.presentation.components.FastScroller
 import com.drdisagree.teledrive.presentation.components.FastScrollerGutter
 import com.drdisagree.teledrive.presentation.components.FileGridItem
+import com.drdisagree.teledrive.presentation.components.FileInfoSheet
 import com.drdisagree.teledrive.presentation.components.IconTooltip
 import com.drdisagree.teledrive.presentation.components.FileListItem
 import com.drdisagree.teledrive.presentation.components.FolderInfoSheet
@@ -504,6 +505,14 @@ fun GalleryScreen(
                     }
                 )
             }
+            if (state.selection.size == 1) {
+                add(
+                    MenuAction(
+                        label = stringResource(Res.string.info_details),
+                        icon = Icons.Outlined.Info
+                    ) { viewModel.showInfoForSelection() }
+                )
+            }
             add(
                 MenuAction(
                     label = stringResource(Res.string.common_move_trash),
@@ -612,6 +621,14 @@ fun GalleryScreen(
     }
     albumInfo?.let { folder ->
         FolderInfoSheet(folder = folder, onDismiss = viewModel::dismissAlbumInfo)
+    }
+    val infoTarget by viewModel.infoTarget.collectAsStateWithLifecycle()
+    infoTarget?.let { target ->
+        FileInfoSheet(
+            file = target.file,
+            folderPath = target.folderPath,
+            onDismiss = viewModel::dismissInfo
+        )
     }
 
     Box(
