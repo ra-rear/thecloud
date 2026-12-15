@@ -21,5 +21,6 @@ data class AppUiState(
     val uiScalePercent: Int = 100,
     val updateCheckEnabled: Boolean = true,
     val lastUpdateCheckAt: Long = 0L,
-    val skippedUpdateVersion: String = ""
+    val skippedUpdateVersion: String = "",
+    val locked: Boolean = false
 )

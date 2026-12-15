@@ -73,6 +73,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -254,6 +255,7 @@ private fun AlbumGrid(
     val keyboard = rememberKeyboardCollection(gridState, columns)
     val pointer = LocalPlatformCapabilities.current.usesPointerSelection
     var highlighted by remember { mutableStateOf<String?>(null) }
+    val albumPositions = remember { mutableStateMapOf<String, Offset>() }
     Box {
         LazyVerticalGrid(
             state = gridState,
@@ -286,7 +288,12 @@ private fun AlbumGrid(
                     album = album,
                     onClick = { onOpenAlbum(album) },
                     selected = pointer && highlighted == key,
+                    onLongClick = if (album.folderId != null) ({
+                        highlighted = key
+                        onAlbumMenu(album, albumPositions[key] ?: Offset.Zero)
+                    }) else null,
                     modifier = Modifier
+                        .onGloballyPositioned { albumPositions[key] = it.positionInRoot() }
                         .pointerSelection(
                             enabled = pointer,
                             onClick = { highlighted = key },
@@ -743,7 +750,7 @@ fun GalleryScreen(
                                 }
                             },
                             actions = {
-                                val showSort = state.isAlbumView || state.tab != GalleryTab.ALBUMS
+                                val showSort = true
                                 val showRefresh = !LocalPlatformCapabilities.current.supportsPullToRefresh
                                 if (showRefresh || showSort) {
                                     GlassToolbarItem {

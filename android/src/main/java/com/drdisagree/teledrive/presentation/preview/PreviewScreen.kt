@@ -176,6 +176,7 @@ import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassMenuBackdrop
 import com.drdisagree.teledrive.presentation.components.iconFor
 import com.drdisagree.teledrive.presentation.theme.LocalOverscrollStretch
+import com.drdisagree.teledrive.presentation.platform.LocalImageClipboard
 import com.drdisagree.teledrive.presentation.platform.rememberIsTv
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.common_actions
@@ -196,6 +197,9 @@ import com.drdisagree.teledrive.resources.item_count
 import com.drdisagree.teledrive.resources.note_edit_action
 import com.drdisagree.teledrive.resources.preview_add_favorites
 import com.drdisagree.teledrive.resources.preview_archive
+import com.drdisagree.teledrive.resources.preview_copy_image
+import com.drdisagree.teledrive.resources.preview_copy_image_failed
+import com.drdisagree.teledrive.resources.preview_image_copied
 import com.drdisagree.teledrive.resources.preview_archive_format_title
 import com.drdisagree.teledrive.resources.preview_archive_packed_summary
 import com.drdisagree.teledrive.resources.preview_archive_packed_summary_saved
@@ -252,6 +256,9 @@ fun PreviewScreen(
     val noPlayerMessage = stringResource(Res.string.preview_no_player_app)
     val streamFailedMessage = stringResource(Res.string.preview_stream_failed)
     val shareChooserTitle = stringResource(Res.string.preview_share_chooser_title)
+    val imageClipboard = LocalImageClipboard.current
+    val imageCopiedMessage = stringResource(Res.string.preview_image_copied)
+    val copyFailedMessage = stringResource(Res.string.preview_copy_image_failed)
     val dataSourceFactory = koinInject<TelegramDataSourceFactory>()
 
     var renameTarget by remember { mutableStateOf<DriveFile?>(null) }
@@ -427,6 +434,10 @@ fun PreviewScreen(
                     onZoomedChanged = { zoomed ->
                         if (pagerState.currentPage == page) isCurrentPageZoomed = zoomed
                     },
+                    resumePosition = { viewModel.resumePosition(file.id) },
+                    onSavePosition = { positionMs, durationMs ->
+                        viewModel.savePlaybackPosition(file.id, positionMs, durationMs)
+                    },
                     playerSession = playerSession
                 )
             }
@@ -565,6 +576,27 @@ fun PreviewScreen(
                                                                     Toast
                                                                         .makeText(context, message, Toast.LENGTH_SHORT)
                                                                         .show()
+                                                                }
+                                                            }
+                                                        }
+                                                    )
+                                                }
+                                                val imagePath = viewModel.copyableImagePath(currentFile)
+                                                if (imagePath != null) {
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(Res.string.preview_copy_image)) },
+                                                        onClick = {
+                                                            showOverflow = false
+                                                            val mimeType = currentFile.mimeType
+                                                            playScope.launch {
+                                                                val copied = imageClipboard.copy(imagePath, mimeType)
+                                                                val message = when {
+                                                                    !copied -> copyFailedMessage
+                                                                    imageClipboard.confirmsCopy -> null
+                                                                    else -> imageCopiedMessage
+                                                                }
+                                                                message?.let {
+                                                                    Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
                                                                 }
                                                             }
                                                         }
@@ -768,6 +800,8 @@ private fun PreviewPage(
     onChromeRequested: (Boolean) -> Unit,
     onSwipeUpInfo: () -> Unit,
     onZoomedChanged: (Boolean) -> Unit = {},
+    resumePosition: suspend () -> Long = { 0L },
+    onSavePosition: (Long, Long) -> Unit = { _, _ -> },
     loadLinkMetadata: suspend (String) -> LinkMetadata?,
     playerSession: PlayerSession,
     storedTextScale: Float,
@@ -865,6 +899,8 @@ private fun PreviewPage(
                 onPreferredAudioLanguage = onPreferredAudioLanguage,
                 onPreferredSubtitleLanguage = onPreferredSubtitleLanguage,
                 onControlsVisibilityChanged = onChromeRequested,
+                resumePosition = resumePosition,
+                onSavePosition = onSavePosition,
                 session = playerSession
             )
 

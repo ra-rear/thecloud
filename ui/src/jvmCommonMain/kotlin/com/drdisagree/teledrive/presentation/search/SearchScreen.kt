@@ -402,6 +402,13 @@ private fun SearchFilters(state: SearchUiState, viewModel: SearchViewModel) {
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            state.folderName?.let { name ->
+                SearchFilterChip(
+                    selected = true,
+                    onClick = { viewModel.clearFolderScope() },
+                    label = name
+                )
+            }
             SearchFilterChip(
                 selected = state.filters.backedUpOnly,
                 onClick = { viewModel.setBackedUpOnly(!state.filters.backedUpOnly) },

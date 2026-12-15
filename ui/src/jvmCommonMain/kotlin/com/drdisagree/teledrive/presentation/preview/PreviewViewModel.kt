@@ -1,4 +1,4 @@
-package com.drdisagree.teledrive.presentation.preview
+﻿package com.drdisagree.teledrive.presentation.preview
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -6,8 +6,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.files.DeleteConsentRequest
+import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.core.media.LocalStreamServer
 import com.drdisagree.teledrive.core.media.MediaSourceFactory
+import java.io.File
 import com.drdisagree.teledrive.domain.model.DriveFile
 import com.drdisagree.teledrive.domain.model.FileCategory
 import com.drdisagree.teledrive.domain.model.FileQuerySpec
@@ -15,6 +17,7 @@ import com.drdisagree.teledrive.domain.model.FileSortField
 import com.drdisagree.teledrive.domain.model.LinkMetadata
 import com.drdisagree.teledrive.domain.model.SortDirection
 import com.drdisagree.teledrive.domain.repository.FileRepository
+import com.drdisagree.teledrive.domain.repository.PlaybackPositionRepository
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.domain.repository.TrashRepository
@@ -64,6 +67,7 @@ class PreviewViewModel(
     private val trashRepository: TrashRepository,
     private val transferRepository: TransferRepository,
     private val settingsRepository: SettingsRepository,
+    private val playbackPositions: PlaybackPositionRepository,
     private val contentResolver: PreviewContentResolver,
     private val mediaSourceFactory: MediaSourceFactory,
     private val localStreamServer: LocalStreamServer,
@@ -206,6 +210,12 @@ class PreviewViewModel(
                 )
         }
 
+    fun copyableImagePath(file: DriveFile): String? {
+        if (!MimeTypes.isImage(file.mimeType)) return null
+        val content = contentCache[file.id]?.value as? PreviewContent.Image ?: return null
+        return (content.model as? File)?.absolutePath
+    }
+
     suspend fun externalStreamUrl(file: DriveFile): String? {
         val source = mediaSourceFactory.sourceFor(file) ?: return null
         return localStreamServer.serve(file.name, file.mimeType, source)
@@ -229,6 +239,11 @@ class PreviewViewModel(
         val remaining = files.filterNot { it.id == fileId }
         _uiState.update { it.copy(files = remaining, closed = remaining.isEmpty()) }
     }
+
+    suspend fun resumePosition(fileId: String): Long = playbackPositions.resumePosition(fileId)
+
+    fun savePlaybackPosition(fileId: String, positionMs: Long, durationMs: Long) =
+        playbackPositions.save(fileId, positionMs, durationMs)
 
     fun download(file: DriveFile) {
         viewModelScope.launch {

@@ -27,6 +27,17 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -66,7 +77,10 @@ import com.drdisagree.teledrive.presentation.platform.LocalDownloadLocationConfi
 import com.drdisagree.teledrive.presentation.platform.LocalFileSharer
 import com.drdisagree.teledrive.presentation.platform.LocalFolderPicker
 import com.drdisagree.teledrive.presentation.platform.LocalLauncherIconOptions
+import com.drdisagree.teledrive.resources.settings_looking_for_key_backup
+import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
 import com.drdisagree.teledrive.presentation.platform.LocalPlatformCapabilities
+import com.drdisagree.teledrive.presentation.platform.LocalDeviceOwnerGate
 import com.drdisagree.teledrive.presentation.platform.LocalStandardFolders
 import com.drdisagree.teledrive.presentation.platform.PickResult
 import com.drdisagree.teledrive.resources.Res
@@ -184,6 +198,8 @@ import com.drdisagree.teledrive.resources.settings_remove
 import com.drdisagree.teledrive.resources.settings_remove_backup_folder
 import com.drdisagree.teledrive.resources.settings_removes_session_stored_api
 import com.drdisagree.teledrive.resources.settings_require_fingerprint_screen_lock
+import com.drdisagree.teledrive.resources.settings_resume_playback
+import com.drdisagree.teledrive.resources.settings_resume_playback_summary
 import com.drdisagree.teledrive.resources.settings_required_before_encrypt
 import com.drdisagree.teledrive.resources.settings_pure_black
 import com.drdisagree.teledrive.resources.settings_pure_black_summary
@@ -329,6 +345,8 @@ fun SettingsSectionScreen(
                     SettingsSectionType.PERMISSIONS ->
                         PermissionsSection(viewModel.permissionChecker)
 
+                    SettingsSectionType.SECURITY -> SecuritySection(state, viewModel)
+
                     SettingsSectionType.APPEARANCE -> RedesignedAppearanceSection(
                         state = state,
                         viewModel = viewModel
@@ -384,32 +402,71 @@ private fun AccountSection(
     onLogout: () -> Unit
 ) {
     val indexedSoFar by viewModel.indexedSoFar.collectAsStateWithLifecycle()
+    val displayName = state.user?.let {
+        listOf(it.firstName, it.lastName).filter(String::isNotBlank).joinToString(" ")
+    } ?: stringResource(Res.string.settings_telegram_account)
+    val handle = state.user?.username?.let { "@$it" } ?: displayName
+    val status = buildString {
+        state.user?.phoneNumber?.let { append("+$it · ") }
+        append(
+            when (state.connection) {
+                TelegramConnectionState.READY -> stringResource(Res.string.settings_state_connected)
+                TelegramConnectionState.UPDATING -> stringResource(Res.string.settings_state_syncing)
+                TelegramConnectionState.CONNECTING -> stringResource(Res.string.settings_state_connecting)
+                TelegramConnectionState.WAITING_FOR_NETWORK ->
+                    stringResource(Res.string.settings_state_waiting_network)
+            }
+        )
+    }
+
+    // Upstream shows the Telegram profile photo here; this client does not expose it yet, so the
+    // header uses a monogram avatar in the app's own style.
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp, bottom = 8.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(88.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            Text(
+                text = handle.removePrefix("@").take(1).uppercase(),
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = handle,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = status,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (state.user?.isPremium == true) {
+            Text(
+                text = "Premium · 4 GB uploads",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+    }
 
     SettingsGroup {
         add {
             SettingsClickRow(
-                title = state.user?.let {
-                    listOf(it.firstName, it.lastName).filter(String::isNotBlank)
-                        .joinToString(" ")
-                } ?: stringResource(Res.string.settings_telegram_account),
-                subtitle = buildString {
-                    state.user?.phoneNumber?.let { append("+$it · ") }
-                    append(
-                        when (state.connection) {
-                            TelegramConnectionState.READY -> stringResource(Res.string.settings_state_connected)
-                            TelegramConnectionState.UPDATING -> stringResource(Res.string.settings_state_syncing)
-                            TelegramConnectionState.CONNECTING -> stringResource(Res.string.settings_state_connecting)
-                            TelegramConnectionState.WAITING_FOR_NETWORK ->
-                                stringResource(Res.string.settings_state_waiting_network)
-                        }
-                    )
-                    if (state.user?.isPremium == true) append(" · Premium (4 GB uploads)")
-                },
-                onClick = { }
-            )
-        }
-        add {
-            SettingsClickRow(
+                icon = Icons.Filled.Refresh,
                 title = stringResource(Res.string.settings_rebuild_index_telegram),
                 subtitle = when {
                     state.syncing && indexedSoFar > 0 -> pluralStringResource(
@@ -428,6 +485,7 @@ private fun AccountSection(
         }
         add {
             SettingsClickRow(
+                icon = Icons.Filled.Storage,
                 title = stringResource(Res.string.common_storage_channels),
                 subtitle = stringResource(Res.string.settings_switch_drives_create_another),
                 onClick = onPickChannel
@@ -435,6 +493,7 @@ private fun AccountSection(
         }
         add {
             SettingsClickRow(
+                icon = Icons.AutoMirrored.Filled.Logout,
                 title = stringResource(Res.string.settings_log),
                 subtitle = stringResource(Res.string.settings_removes_session_stored_api),
                 titleColor = MaterialTheme.colorScheme.error,
@@ -847,6 +906,238 @@ private fun PlaybackSection(state: SettingsUiState, viewModel: SettingsViewModel
                 checked = prefs.backgroundPlayback,
                 onChange = { value ->
                     viewModel.update { it.copy(backgroundPlayback = value) }
+                }
+            )
+        }
+        add {
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_resume_playback),
+                subtitle = stringResource(Res.string.settings_resume_playback_summary),
+                checked = prefs.resumePlayback,
+                onChange = { value ->
+                    viewModel.update { it.copy(resumePlayback = value) }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SecuritySection(state: SettingsUiState, viewModel: SettingsViewModel) {
+    val prefs = state.preferences
+    val capabilities = LocalPlatformCapabilities.current
+    val deviceOwnerGate = LocalDeviceOwnerGate.current
+    val keyHint by viewModel.keyHint.collectAsStateWithLifecycle()
+    var showLockTimeout by remember { mutableStateOf(false) }
+    var showRestoreKey by remember { mutableStateOf(false) }
+    var showCreateKey by remember { mutableStateOf(false) }
+    val lockTimeoutOptions = listOf(0, 1, 5, 10, 15, 30)
+
+    if (showLockTimeout) {
+        GlassAlertDialog(
+            onDismissRequest = { showLockTimeout = false },
+            title = { Text(stringResource(Res.string.settings_auto_lock)) },
+            text = {
+                Column {
+                    lockTimeoutOptions.forEach { minutes ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showLockTimeout = false
+                                    viewModel.update { it.copy(autoLockTimeoutMinutes = minutes) }
+                                }
+                                .padding(vertical = 10.dp)
+                        ) {
+                            RadioButton(
+                                selected = prefs.autoLockTimeoutMinutes == minutes,
+                                onClick = null
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                if (minutes == 0) {
+                                    "Immediately"
+                                } else {
+                                    "$minutes min"
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLockTimeout = false }) { Text("Close") }
+            }
+        )
+    }
+
+    if (showRestoreKey) {
+        var passphrase by remember { mutableStateOf("") }
+        GlassAlertDialog(
+            onDismissRequest = { showRestoreKey = false },
+            title = { Text(stringResource(Res.string.settings_restore_encryption_key)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    keyHint?.let {
+                        Text("Hint: $it", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    OutlinedTextField(
+                        value = passphrase,
+                        onValueChange = { passphrase = it },
+                        label = { Text("Passphrase") },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = passphrase.isNotBlank(),
+                    onClick = {
+                        viewModel.restoreEncryptionKey(passphrase.toCharArray())
+                        showRestoreKey = false
+                    }
+                ) { Text("Restore") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRestoreKey = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    val lockPromptSubtitle = stringResource(Res.string.settings_confirm_removing_lock)
+    if (showCreateKey) {
+        var passphrase by remember { mutableStateOf("") }
+        var hint by remember { mutableStateOf("") }
+        GlassAlertDialog(
+            onDismissRequest = { showCreateKey = false },
+            title = { Text(stringResource(Res.string.settings_encrypt_uploads)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Your files are sealed with this passphrase before they leave the device. Keep it safe - without it (or a key backup) encrypted files cannot be opened.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    OutlinedTextField(
+                        value = passphrase,
+                        onValueChange = { passphrase = it },
+                        label = { Text("Passphrase") },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = hint,
+                        onValueChange = { hint = it },
+                        label = { Text("Hint (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = passphrase.isNotBlank(),
+                    onClick = {
+                        viewModel.createEncryptionKey(
+                            passphrase.toCharArray(),
+                            hint.ifBlank { null },
+                            enableEncryption = true
+                        )
+                        showCreateKey = false
+                    }
+                ) { Text("Enable") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateKey = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    SettingsGroup(stringResource(Res.string.settings_group_privacy)) {
+        if (capabilities.supportsAppLock) add {
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_app_lock),
+                subtitle = stringResource(Res.string.settings_require_fingerprint_screen_lock),
+                checked = prefs.appLockEnabled,
+                onChange = { value ->
+                    if (value) {
+                        viewModel.update { it.copy(appLockEnabled = true) }
+                    } else {
+                        deviceOwnerGate.require(
+                            title = "Turn off App lock",
+                            subtitle = lockPromptSubtitle,
+                            onDenied = {}
+                        ) {
+                            viewModel.update { it.copy(appLockEnabled = false) }
+                        }
+                    }
+                }
+            )
+        }
+        if (capabilities.supportsAppLock && prefs.appLockEnabled) add {
+            SettingsClickRow(
+                title = stringResource(Res.string.settings_auto_lock),
+                subtitle = if (prefs.autoLockTimeoutMinutes == 0) {
+                    "Immediately"
+                } else {
+                    "${prefs.autoLockTimeoutMinutes} min"
+                },
+                onClick = { showLockTimeout = true }
+            )
+        }
+        if (capabilities.supportsScreenCaptureBlocking) add {
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_block_screenshots),
+                subtitle = if (prefs.appLockEnabled) {
+                    stringResource(Res.string.settings_block_screenshots_app_lock)
+                } else {
+                    stringResource(Res.string.settings_hides_app_screenshots_screen)
+                },
+                checked = prefs.blockScreenCapture || prefs.appLockEnabled,
+                onChange = { value ->
+                    viewModel.update { it.copy(blockScreenCapture = value) }
+                }
+            )
+        }
+        add {
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_encrypt_thumbnails),
+                subtitle = stringResource(Res.string.settings_protects_cached_previews_device),
+                checked = prefs.encryptThumbnails,
+                onChange = { value ->
+                    viewModel.update { it.copy(encryptThumbnails = value) }
+                }
+            )
+        }
+    }
+    SettingsGroup(stringResource(Res.string.settings_group_encryption)) {
+        add {
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_encrypt_uploads),
+                subtitle = stringResource(Res.string.settings_files_sealed_leaving_device),
+                checked = prefs.encryptFiles,
+                onChange = { value ->
+                    when {
+                        !value -> viewModel.update { it.copy(encryptFiles = false) }
+                        prefs.keyBackupCreated -> viewModel.update { it.copy(encryptFiles = true) }
+                        else -> showCreateKey = true
+                    }
+                }
+            )
+        }
+        add {
+            SettingsClickRow(
+                title = stringResource(Res.string.settings_restore_encryption_key),
+                subtitle = when {
+                    !keyHint.isNullOrBlank() -> "Hint: $keyHint"
+                    else -> stringResource(Res.string.settings_looking_for_key_backup)
+                },
+                onClick = {
+                    viewModel.loadKeyHint()
+                    showRestoreKey = true
                 }
             )
         }
