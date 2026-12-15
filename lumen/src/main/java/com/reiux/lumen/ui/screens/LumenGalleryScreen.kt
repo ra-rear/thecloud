@@ -154,6 +154,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
@@ -245,9 +246,9 @@ fun LumenGalleryScreen(
     modifier: Modifier = Modifier,
     galleryViewModel: LumenGalleryViewModel = viewModel()
 ) {
-    val state by galleryViewModel.uiState.collectAsState()
-    val accounts by galleryViewModel.accounts.collectAsState()
-    val selectedAccount by galleryViewModel.selectedAccount.collectAsState()
+    val state by galleryViewModel.uiState.collectAsStateWithLifecycle()
+    val accounts by galleryViewModel.accounts.collectAsStateWithLifecycle()
+    val selectedAccount by galleryViewModel.selectedAccount.collectAsStateWithLifecycle()
     val imageLoader = galleryViewModel.authenticatedImageLoader
 
     val gridState = rememberLazyGridState()
