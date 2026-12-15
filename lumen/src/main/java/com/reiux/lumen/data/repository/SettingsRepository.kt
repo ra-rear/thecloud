@@ -96,7 +96,7 @@ class SettingsRepository(
         _settings.update { it.copy(autoSyncAlbums = enabled) }
     }
 
-    fun markAccountSwipeNudgeShown() = synchronized(prefsLock) {
+    fun markAccountSwipeNudgeShown(): Unit = synchronized(prefsLock) {
         if (_settings.value.hasShownAccountSwipeNudge) return
         prefs.edit().putBoolean(KEY_HAS_SHOWN_ACCOUNT_SWIPE_NUDGE, true).apply()
         _settings.update { it.copy(hasShownAccountSwipeNudge = true) }
@@ -795,7 +795,7 @@ class SettingsRepository(
         LumenLogger.i("Auth") { "Cleared account block for $email" }
     }
 
-    fun removeAccountData(email: String) = synchronized(prefsLock) {
+    fun removeAccountData(email: String): Unit = synchronized(prefsLock) {
         val cleanEmail = email.lowercase().trim()
         if (cleanEmail.isEmpty()) return
 

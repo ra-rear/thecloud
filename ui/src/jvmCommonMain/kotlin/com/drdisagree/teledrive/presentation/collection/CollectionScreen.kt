@@ -497,7 +497,7 @@ private fun CollectionMediaGrid(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = folder.name ?: "",
+                            text = folder.name,
                             style = MaterialTheme.typography.labelSmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

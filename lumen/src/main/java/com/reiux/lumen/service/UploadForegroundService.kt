@@ -61,28 +61,26 @@ class UploadForegroundService : Service() {
         when (intent?.action) {
             ACTION_PAUSE_BACKUP -> {
                 LumenLogger.i("Service") { "Handling notification action: ACTION_PAUSE_BACKUP" }
-                app?.uploadRepository?.pauseQueue()
+                app.uploadRepository.pauseQueue()
             }
             ACTION_RESUME_BACKUP -> {
                 LumenLogger.i("Service") { "Handling notification action: ACTION_RESUME_BACKUP" }
-                if (app != null) {
-                    val account = app.accountRepository.selectedAccount.value
-                        ?: app.accountRepository.accounts.value.firstOrNull()
-                    if (account != null) {
-                        val settings = app.settingsRepository.settings.value
-                        app.uploadRepository.resumeQueue(
-                            account = account,
-                            storageSaver = settings.storageSaverQuality,
-                            useQuota = settings.useQuota
-                        )
-                    } else {
-                        LumenLogger.w("Service") { "ACTION_RESUME_BACKUP ignored: no active account" }
-                    }
+                val account = app.accountRepository.selectedAccount.value
+                    ?: app.accountRepository.accounts.value.firstOrNull()
+                if (account != null) {
+                    val settings = app.settingsRepository.settings.value
+                    app.uploadRepository.resumeQueue(
+                        account = account,
+                        storageSaver = settings.storageSaverQuality,
+                        useQuota = settings.useQuota
+                    )
+                } else {
+                    LumenLogger.w("Service") { "ACTION_RESUME_BACKUP ignored: no active account" }
                 }
             }
             ACTION_CANCEL_BACKUP -> {
                 LumenLogger.i("Service") { "Handling notification action: ACTION_CANCEL_BACKUP" }
-                app?.uploadRepository?.cancelQueue()
+                app.uploadRepository.cancelQueue()
                 stopForegroundAndDismiss(reason = "action_cancel")
                 return START_NOT_STICKY
             }
@@ -141,7 +139,7 @@ class UploadForegroundService : Service() {
      */
     override fun onTimeout(startId: Int, fgsType: Int) {
         LumenLogger.w("Service") { "Foreground service time limit reached (fgsType=$fgsType). Pausing queue and stopping service." }
-        LumenEngine.get(applicationContext)?.uploadRepository?.pauseQueue()
+        LumenEngine.get(applicationContext).uploadRepository.pauseQueue()
         stopForegroundAndDismiss(reason = "fgs_timeout")
     }
 
@@ -149,10 +147,6 @@ class UploadForegroundService : Service() {
         if (observeJob != null && observeJob?.isActive == true) return
 
         val app = LumenEngine.get(applicationContext)
-        if (app == null) {
-            scope.launch { stopForegroundAndDismiss(reason = "no_app_context") }
-            return
-        }
         val uploadRepo = app.uploadRepository
         val settingsRepo = app.settingsRepository
 
