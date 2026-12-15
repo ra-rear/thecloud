@@ -284,16 +284,37 @@ class SettingsViewModel(
             val result = keyBackupRepository.restore(passphrase)
             passphrase.fill('\u0000')
             when (result) {
-                is AppResult.Success -> _messages.tryEmit(
+                is AppResult.Success -> {
                     if (result.value) {
-                        UiText.Resource(Res.string.settings_key_restored)
-                    } else {
-                        UiText.Resource(Res.string.settings_no_key_backup_found)
+                        settingsRepository.update { it.copy(keyBackupCreated = true) }
                     }
-                )
+                    _messages.tryEmit(
+                        if (result.value) {
+                            UiText.Resource(Res.string.settings_key_restored)
+                        } else {
+                            UiText.Resource(Res.string.settings_no_key_backup_found)
+                        }
+                    )
+                }
 
                 is AppResult.Failure -> _messages.tryEmit(result.error.toUiText())
             }
+        }
+    }
+
+    fun createEncryptionKey(passphrase: CharArray, hint: String?, enableEncryption: Boolean) {
+        viewModelScope.launch {
+            when (val result = keyBackupRepository.createBackup(passphrase, hint)) {
+                is AppResult.Success -> {
+                    if (enableEncryption) {
+                        settingsRepository.update { it.copy(encryptFiles = true, keyBackupCreated = true) }
+                    }
+                    _messages.tryEmit(UiText.Plain("Encryption key backed up"))
+                }
+
+                is AppResult.Failure -> _messages.tryEmit(result.error.toUiText())
+            }
+            passphrase.fill('\u0000')
         }
     }
 

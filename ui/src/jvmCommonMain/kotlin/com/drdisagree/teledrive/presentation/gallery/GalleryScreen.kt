@@ -743,7 +743,7 @@ fun GalleryScreen(
                                 }
                             },
                             actions = {
-                                val showSort = state.isAlbumView || state.tab != GalleryTab.ALBUMS
+                                val showSort = true
                                 val showRefresh = !LocalPlatformCapabilities.current.supportsPullToRefresh
                                 if (showRefresh || showSort) {
                                     GlassToolbarItem {
