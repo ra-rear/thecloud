@@ -94,6 +94,7 @@
     <string name="common_category_other">Other</string>
     <string name="common_category_photos">Photos</string>
     <string name="common_category_videos">Videos</string>
+    <string name="common_see_all">See all</string>
     <string name="common_clear">Clear</string>
     <string name="common_clear_selection">Clear selection</string>
     <string name="common_collapse">Collapse</string>
