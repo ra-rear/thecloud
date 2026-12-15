@@ -131,6 +131,7 @@ import com.drdisagree.teledrive.resources.collection_offline_on_device
 import com.drdisagree.teledrive.resources.common_cancel
 import com.drdisagree.teledrive.resources.common_pause
 import com.drdisagree.teledrive.resources.common_resume
+import com.drdisagree.teledrive.resources.common_see_all
 import com.drdisagree.teledrive.resources.file_count
 import com.drdisagree.teledrive.resources.home_active_transfers
 import com.drdisagree.teledrive.resources.home_back_up_pending
@@ -350,7 +351,11 @@ fun HomeScreen(
                 if (state.favoriteFolders.isNotEmpty()) {
                     item(key = "favorites") {
                         Column(Modifier.animateItem()) {
-                            SectionHeader(stringResource(Res.string.home_section_favorites))
+                            SectionHeader(
+                                title = stringResource(Res.string.home_section_favorites),
+                                actionLabel = stringResource(Res.string.common_see_all),
+                                onAction = { onOpenCollection(CollectionType.FAVORITES) }
+                            )
                             Spacer(Modifier.height(8.dp))
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 state.favoriteFolders.take(5).forEach { folder ->
@@ -614,13 +619,24 @@ private fun CollectionRow(
 }
 
 @Composable
-private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.semantics { heading() }
-    )
+private fun SectionHeader(
+    title: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .weight(1f)
+                .semantics { heading() }
+        )
+        if (actionLabel != null && onAction != null) {
+            TextButton(onClick = onAction) { Text(actionLabel) }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
