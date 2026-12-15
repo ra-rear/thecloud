@@ -163,9 +163,11 @@ class PreviewContentResolver(
         .flowOn(dispatchers.io)
 
     private fun captureVideoFrame(file: DriveFile, parts: List<MediaPart>) {
-        if (!file.isEncrypted || file.category != FileCategory.VIDEO) return
+        if (file.category != FileCategory.VIDEO) return
         scope.launch {
-            runCatching { thumbnailStore.storeFromStream(file.id, parts, encrypted = true) }
+            runCatching {
+                thumbnailStore.storeFromStream(file.id, parts, encrypted = file.isEncrypted)
+            }
         }
     }
 
