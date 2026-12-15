@@ -12,6 +12,8 @@ import com.drdisagree.teledrive.domain.repository.FileRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.domain.repository.TrashRepository
 import com.drdisagree.teledrive.domain.usecase.MakeAvailableOfflineUseCase
+import com.drdisagree.teledrive.presentation.components.FileInfoTarget
+import com.drdisagree.teledrive.presentation.common.folderPathOf
 import com.drdisagree.teledrive.presentation.navigation.Route
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -46,6 +48,9 @@ class SearchViewModel(
     private val selection = MutableStateFlow<Set<String>>(emptySet())
     private val _clickSelection = MutableStateFlow(false)
     val clickSelection: StateFlow<Boolean> = _clickSelection.asStateFlow()
+
+    private val _infoTarget = MutableStateFlow<FileInfoTarget?>(null)
+    val infoTarget: StateFlow<FileInfoTarget?> = _infoTarget.asStateFlow()
 
     private val query = MutableStateFlow("")
     private val folderScope = MutableStateFlow(savedStateHandle.toRoute<Route.Search>().folderId)
@@ -181,6 +186,19 @@ class SearchViewModel(
         val ids = selection.value.toList()
         clearSelection()
         viewModelScope.launch { fileRepository.setFilesArchived(ids, archived) }
+    }
+
+    fun showInfoForSelection() {
+        val id = selection.value.singleOrNull() ?: return
+        clearSelection()
+        viewModelScope.launch {
+            val file = fileRepository.getFiles(listOf(id)).firstOrNull() ?: return@launch
+            _infoTarget.value = FileInfoTarget(file, fileRepository.folderPathOf(file.folderId))
+        }
+    }
+
+    fun dismissInfo() {
+        _infoTarget.value = null
     }
 
     fun setSelectedAvailableOffline(available: Boolean) {

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -66,6 +67,7 @@ import com.drdisagree.teledrive.presentation.components.ActionMenu
 import com.drdisagree.teledrive.presentation.components.CollectionShortcuts
 import com.drdisagree.teledrive.presentation.components.EmptyState
 import com.drdisagree.teledrive.presentation.components.FileListItem
+import com.drdisagree.teledrive.presentation.components.FileInfoSheet
 import com.drdisagree.teledrive.presentation.components.FolderRow
 import com.drdisagree.teledrive.presentation.components.HorizontalScrollbar
 import com.drdisagree.teledrive.presentation.components.LazyIndexLocator
@@ -106,6 +108,7 @@ import com.drdisagree.teledrive.resources.common_remove_from_offline
 import com.drdisagree.teledrive.resources.common_select_all
 import com.drdisagree.teledrive.resources.files_archive
 import com.drdisagree.teledrive.resources.files_hide
+import com.drdisagree.teledrive.resources.info_details
 import com.drdisagree.teledrive.resources.preview_remove_favorites
 import com.drdisagree.teledrive.resources.search_open_folder
 import com.drdisagree.teledrive.resources.search_section_files
@@ -126,6 +129,15 @@ fun SearchScreen(
     val listState = rememberLazyListState()
     val lifted by rememberToolbarLift(listState)
     var showSelectionMenu by remember { mutableStateOf(false) }
+
+    val infoTarget by viewModel.infoTarget.collectAsStateWithLifecycle()
+    infoTarget?.let { target ->
+        FileInfoSheet(
+            file = target.file,
+            folderPath = target.folderPath,
+            onDismiss = viewModel::dismissInfo
+        )
+    }
 
     AppBackHandler(enabled = state.selectionMode) { viewModel.clearSelection() }
 
@@ -523,6 +535,14 @@ private fun searchSelectionActions(
                 icon = Icons.Filled.Archive
             ) { viewModel.setSelectedArchived(true) }
         )
+        if (state.selection.size == 1) {
+            add(
+                MenuAction(
+                    label = stringResource(Res.string.info_details),
+                    icon = Icons.Outlined.Info
+                ) { viewModel.showInfoForSelection() }
+            )
+        }
         add(
             MenuAction(
                 label = stringResource(
