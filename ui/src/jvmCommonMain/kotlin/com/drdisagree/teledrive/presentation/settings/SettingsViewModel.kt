@@ -18,7 +18,6 @@ import com.drdisagree.teledrive.domain.repository.BackupRepository
 import com.drdisagree.teledrive.domain.repository.CacheRepository
 import com.drdisagree.teledrive.domain.repository.ChannelRepository
 import com.drdisagree.teledrive.domain.repository.FileRepository
-import com.drdisagree.teledrive.domain.repository.KeyBackupRepository
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.domain.repository.SyncRepository
 import com.drdisagree.teledrive.domain.repository.TelegramAuthRepository
@@ -70,7 +69,6 @@ class SettingsViewModel(
     private val localDataWiper: LocalDataWiper,
     private val channelRepository: ChannelRepository,
     private val backupRepository: BackupRepository,
-    private val keyBackupRepository: KeyBackupRepository,
     private val maintenanceScheduler: MaintenanceScheduler,
     private val transferScheduler: TransferScheduler,
     val permissionChecker: PermissionChecker,
@@ -264,57 +262,6 @@ class SettingsViewModel(
         viewModelScope.launch {
             cacheRepository.clearThumbnails()
             _messages.tryEmit(UiText.Resource(Res.string.message_thumbnails_cleared))
-        }
-    }
-
-    private val _keyHint = MutableStateFlow<String?>(null)
-    val keyHint: StateFlow<String?> = _keyHint.asStateFlow()
-
-    fun loadKeyHint() {
-        viewModelScope.launch {
-            when (val result = keyBackupRepository.backupHint()) {
-                is AppResult.Success -> _keyHint.value = result.value
-                is AppResult.Failure -> _keyHint.value = null
-            }
-        }
-    }
-
-    fun restoreEncryptionKey(passphrase: CharArray) {
-        viewModelScope.launch {
-            val result = keyBackupRepository.restore(passphrase)
-            passphrase.fill('\u0000')
-            when (result) {
-                is AppResult.Success -> {
-                    if (result.value) {
-                        settingsRepository.update { it.copy(keyBackupCreated = true) }
-                    }
-                    _messages.tryEmit(
-                        if (result.value) {
-                            UiText.Resource(Res.string.settings_key_restored)
-                        } else {
-                            UiText.Resource(Res.string.settings_no_key_backup_found)
-                        }
-                    )
-                }
-
-                is AppResult.Failure -> _messages.tryEmit(result.error.toUiText())
-            }
-        }
-    }
-
-    fun createEncryptionKey(passphrase: CharArray, hint: String?, enableEncryption: Boolean) {
-        viewModelScope.launch {
-            when (val result = keyBackupRepository.createBackup(passphrase, hint)) {
-                is AppResult.Success -> {
-                    if (enableEncryption) {
-                        settingsRepository.update { it.copy(encryptFiles = true, keyBackupCreated = true) }
-                    }
-                    _messages.tryEmit(UiText.Plain("Encryption key backed up"))
-                }
-
-                is AppResult.Failure -> _messages.tryEmit(result.error.toUiText())
-            }
-            passphrase.fill('\u0000')
         }
     }
 
