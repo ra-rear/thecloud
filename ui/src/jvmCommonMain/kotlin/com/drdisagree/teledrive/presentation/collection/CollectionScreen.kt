@@ -61,7 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import com.drdisagree.teledrive.presentation.components.FileThumbnail
+import com.drdisagree.teledrive.presentation.components.FileGridItem
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.compose.collectAsLazyPagingItems
@@ -515,28 +515,16 @@ private fun CollectionMediaGrid(
             ) {
                 items(count = media.size, key = { media[it].id }) { index ->
                     val file = media[index]
-                    Box(
-                        modifier = Modifier
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .combinedClickable(
-                                onClick = { onOpenFile(file) },
-                                onLongClick = { onToggleFile(file.id) }
-                            )
-                    ) {
-                        FileThumbnail(
-                            file = file,
-                            showDuration = true,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        if (file.id in selection) {
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-                            )
-                        }
-                    }
+                    FileGridItem(
+                        file = file,
+                        selected = file.id in selection,
+                        checked = file.id in selection,
+                        compact = true,
+                        onClick = {
+                            if (selection.isNotEmpty()) onToggleFile(file.id) else onOpenFile(file)
+                        },
+                        onLongClick = { onToggleFile(file.id) }
+                    )
                 }
             }
         }
