@@ -93,18 +93,7 @@ class FolderStateSynchronizer(
         indexMessageId = state.indexMessageId
     }
 
-    private fun unseal(blob: ByteArray): String? {
-        if (!blob.copyOfRange(0, minOf(MAGIC.size, blob.size)).contentEquals(MAGIC)) {
-            return String(blob, Charsets.UTF_8)
-        }
-        val key = wrappedKeyRepository.get(CryptoKeys.CONTENT) ?: return null
-        return runCatching {
-            String(
-                streamCrypto.decryptBytes(key, blob.copyOfRange(MAGIC.size, blob.size)),
-                Charsets.UTF_8
-            )
-        }.getOrNull()
-    }
+    private fun unseal(blob: ByteArray): String? = String(blob, Charsets.UTF_8)
 
     /** Never publishes, so applying other devices' changes cannot echo back. */
     suspend fun pull(): Int = mutex.withLock {
