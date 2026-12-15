@@ -6,6 +6,8 @@ enum class FileCategory {
     AUDIO,
     DOCUMENT,
     ARCHIVE,
+    APPS,
+    BOOKS,
     OTHER;
 
     companion object {
@@ -13,6 +15,8 @@ enum class FileCategory {
             mimeType.startsWith("image/") -> IMAGE
             mimeType.startsWith("video/") -> VIDEO
             mimeType.startsWith("audio/") -> AUDIO
+            mimeType == "application/vnd.android.package-archive" -> APPS
+            mimeType in bookMimeTypes -> BOOKS
             mimeType == "application/pdf" ||
                     mimeType.startsWith("text/") ||
                     mimeType.contains("document") ||
@@ -27,5 +31,12 @@ enum class FileCategory {
 
             else -> OTHER
         }
+
+        private val bookMimeTypes = setOf(
+            "application/epub+zip",
+            "application/x-mobipocket-ebook",
+            "application/vnd.amazon.ebook",
+            "application/x-fictionbook+xml"
+        )
     }
 }

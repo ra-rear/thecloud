@@ -11,6 +11,35 @@ import com.drdisagree.teledrive.domain.model.FileCategory
  * Adds the natural-sort key to files and folders. Existing rows are backfilled from their name so
  * the first launch after the update already sorts naturally.
  */
+/**
+ * Rows saved before Apps and Books existed keep the category they were filed under, so they are
+ * reclassified here from their mime type or file name.
+ */
+val MIGRATION_23_24 = object : Migration(23, 24) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "UPDATE `files` SET `category` = 'APPS' " +
+                    "WHERE (`mimeType` = 'application/vnd.android.package-archive' " +
+                    "OR LOWER(`name`) LIKE '%.apk') " +
+                    "AND `mimeType` NOT LIKE 'image/%' " +
+                    "AND `mimeType` NOT LIKE 'video/%' " +
+                    "AND `mimeType` NOT LIKE 'audio/%'"
+        )
+        connection.execSQL(
+            "UPDATE `files` SET `category` = 'BOOKS' " +
+                    "WHERE (`mimeType` IN ('application/epub+zip', " +
+                    "'application/x-mobipocket-ebook', 'application/vnd.amazon.ebook', " +
+                    "'application/x-fictionbook+xml') " +
+                    "OR LOWER(`name`) LIKE '%.epub' OR LOWER(`name`) LIKE '%.mobi' " +
+                    "OR LOWER(`name`) LIKE '%.azw' OR LOWER(`name`) LIKE '%.azw3' " +
+                    "OR LOWER(`name`) LIKE '%.fb2') " +
+                    "AND `mimeType` NOT LIKE 'image/%' " +
+                    "AND `mimeType` NOT LIKE 'video/%' " +
+                    "AND `mimeType` NOT LIKE 'audio/%'"
+        )
+    }
+}
+
 val MIGRATION_22_23 = object : Migration(22, 23) {
     override fun migrate(connection: SQLiteConnection) {
         connection.execSQL("ALTER TABLE `files` ADD COLUMN `nameKey` TEXT NOT NULL DEFAULT ''")
