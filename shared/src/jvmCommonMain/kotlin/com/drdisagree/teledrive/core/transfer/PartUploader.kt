@@ -91,7 +91,7 @@ class PartUploader(
                     localPath = scratch.absolutePath,
                     fileName = partName,
                     mimeType = if (encrypt) OCTET_STREAM else entity.mimeType,
-                    caption = manifestCodec.encode(partManifest, encrypt),
+                    caption = manifestCodec.encode(partManifest),
                     thumbnailPath = if (index == 0) thumbnailPath else null
                 ).collect { event ->
                     when (event) {

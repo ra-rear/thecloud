@@ -442,7 +442,7 @@ class FileRepositoryImpl(
             remoteFileId = remoteFileId,
             fileName = if (copy.isEncrypted) "${copy.id}.tde" else copy.name,
             mimeType = if (copy.isEncrypted) "application/octet-stream" else copy.mimeType,
-            caption = manifestCodec.encode(manifest, copy.isEncrypted)
+            caption = manifestCodec.encode(manifest)
         )
         AppResult.Success(
             copy.copy(

@@ -81,7 +81,7 @@ internal class SyncHarness : AutoCloseable {
         database = database
     )
 
-    fun caption(manifest: RemoteFileManifest) = codec.encode(manifest, encrypt = false)
+    fun caption(manifest: RemoteFileManifest) = codec.encode(manifest)
 
     override fun close() {
         database.close()

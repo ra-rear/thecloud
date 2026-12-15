@@ -26,7 +26,7 @@ class UnknownFieldsTest {
 
         assertEquals("a.jpg", decoded.name)
         val written = Json.parseToJsonElement(
-            harness.codec.encode(decoded, encrypt = false).removePrefix("td1:")
+            harness.codec.encode(decoded).removePrefix("td1:")
         ).jsonObject
         assertEquals("""{"k":1}""", written.getValue("zz").toString())
         assertEquals("a.jpg", written.getValue("n").toString().trim('"'))

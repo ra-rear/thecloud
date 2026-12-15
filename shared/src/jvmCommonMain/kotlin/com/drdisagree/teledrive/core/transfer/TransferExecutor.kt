@@ -185,7 +185,7 @@ class TransferExecutor(
             height = entity.height,
             durationMs = entity.durationMs
         )
-        val caption = manifestCodec.encode(manifest, encrypt)
+        val caption = manifestCodec.encode(manifest)
 
         fileDao.setBackupState(entity.id, BackupState.UPLOADING)
 
