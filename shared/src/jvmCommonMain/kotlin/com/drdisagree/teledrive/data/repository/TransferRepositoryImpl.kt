@@ -15,6 +15,7 @@ import com.drdisagree.teledrive.data.local.dao.TransferDao
 import com.drdisagree.teledrive.data.local.entity.TransferEntity
 import com.drdisagree.teledrive.data.mapper.toDomain
 import com.drdisagree.teledrive.domain.model.BackupState
+import com.drdisagree.teledrive.domain.model.TransferProgress
 import com.drdisagree.teledrive.domain.model.TransferSection
 import com.drdisagree.teledrive.domain.model.TransferState
 import com.drdisagree.teledrive.domain.model.TransferTask
@@ -23,6 +24,7 @@ import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.domain.usecase.ValidateUploadUseCase
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -61,6 +63,11 @@ class TransferRepositoryImpl(
     }
 
     override fun observeActiveCount(): Flow<Int> = transferDao.observeActiveCount()
+
+    override fun observeActiveProgress(): Flow<TransferProgress> =
+        transferDao.observeActiveTotals()
+            .map { TransferProgress(it.count, it.totalBytes, it.doneBytes) }
+            .distinctUntilChanged()
 
     override fun observeActiveForFile(fileId: String): Flow<TransferTask?> =
         transferDao.observeActiveForFile(fileId).map { it?.toDomain() }
@@ -347,6 +354,10 @@ class TransferRepositoryImpl(
             )
             kickWorker()
         }
+    }
+
+    override suspend fun retryFailed() {
+        if (transferDao.retryFailed(System.currentTimeMillis()) > 0) kickWorker()
     }
 
     override suspend fun clearFinished() {
