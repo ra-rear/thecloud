@@ -136,7 +136,8 @@ class TransferExecutor(
                 }
             }
 
-        val encrypt = prefs.encryptFiles && prefs.keyBackupCreated
+        // File encryption was removed: uploads leave the device as they are.
+        val encrypt = false
         val uploadSize = sourceFile.length()
         val sizeChanged = entity.sizeBytes != uploadSize
         val previousIcon = entity.iconFileId
