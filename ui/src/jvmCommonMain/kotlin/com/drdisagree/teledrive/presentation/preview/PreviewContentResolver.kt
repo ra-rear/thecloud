@@ -307,20 +307,16 @@ class PreviewContentResolver(
             return null
         }
 
+        if (file.isEncrypted) {
+            // Sealed by an older encrypted build; there is no key path anymore.
+            SafeLog.w(TAG, "Preview fetch skipped for a sealed file ${file.id}")
+            return null
+        }
+
         val success = runCatching {
-            if (file.isEncrypted) {
-                val key = wrappedKeyRepository.get(CryptoKeys.CONTENT)
-                    ?: error("Encryption key missing")
-                source.inputStream().buffered().use { input ->
-                    target.outputStream().buffered().use { output ->
-                        streamCrypto.decryptStream(key, input, output)
-                    }
-                }
-            } else {
-                source.copyTo(target, overwrite = true)
-            }
+            source.copyTo(target, overwrite = true)
         }.onFailure { failure ->
-            SafeLog.w(TAG, "Preview copy failed for ${file.id}, encrypted=${file.isEncrypted}", failure)
+            SafeLog.w(TAG, "Preview copy failed for ${file.id}", failure)
         }.isSuccess
 
         if (!success) {
