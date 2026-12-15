@@ -25,21 +25,15 @@ import com.drdisagree.teledrive.data.local.dao.ThumbnailDao
 import com.drdisagree.teledrive.data.local.entity.FileEntity
 import com.drdisagree.teledrive.data.local.entity.ThumbnailEntity
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import java.io.ByteArrayOutputStream
 import java.io.File
 
 /**
- * Cache files are sealed when thumbnail encryption is on, so private media never sits readable in
- * the cache.
+ * Thumbnails live as plain JPEG files in the cache; they are regenerated from the source whenever
+ * the cache is cleared.
  */
 class AndroidThumbnailStore(
     private val context: Context,
@@ -52,59 +46,24 @@ class AndroidThumbnailStore(
 ) : ThumbnailStore {
 
     private val generationSemaphore = Semaphore(3)
-    private val sealLocks = Array(SEAL_LOCK_STRIPES) { Mutex() }
-
-    init {
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            runCatching { migratePlaintextThumbnails() }
-        }
-    }
-
-    private suspend fun migratePlaintextThumbnails() {
-        if (!settingsRepository.preferences.first().encryptThumbnails) return
-        thumbnailDao.plaintext().forEach { sealInPlace(it.fileId) }
-    }
-
-    private suspend fun sealInPlace(fileId: String) = sealLock(fileId).withLock {
-        val current = thumbnailDao.byFileId(fileId)?.takeUnless { it.encrypted } ?: return@withLock
-        val file = File(current.path)
-        if (!file.exists()) {
-            thumbnailDao.delete(fileId)
-            return@withLock
-        }
-        val sealed = streamCrypto.encryptBytes(thumbnailKey(), file.readBytes())
-        runCatching { file.writeBytes(sealed) }.onSuccess {
-            thumbnailDao.upsert(current.copy(encrypted = true, sizeBytes = sealed.size.toLong()))
-        }
-    }
-
-    private fun sealLock(fileId: String): Mutex =
-        sealLocks[Math.floorMod(fileId.hashCode(), sealLocks.size)]
 
     override suspend fun thumbnailBytes(fileId: String): ByteArray? {
         if (!settingsRepository.preferences.first().linkPreviews && isNote(fileId)) {
             thumbnailDao.delete(fileId)
             return null
         }
-        sealLock(fileId).withLock {
-            thumbnailDao.byFileId(fileId)?.let { cached ->
-                val file = File(cached.path)
-                if (file.exists()) {
-                    // The LRU trim only needs coarse age, so one write per file per hour is
-                    // enough and keeps a fast scroll from writing a row per visible thumbnail.
-                    val now = System.currentTimeMillis()
-                    if (now - cached.lastAccessAt > TOUCH_INTERVAL_MS) {
-                        thumbnailDao.touch(fileId, now)
-                    }
-                    val raw = file.readBytes()
-                    return if (cached.encrypted) {
-                        runCatching {
-                            streamCrypto.decryptBytes(thumbnailKey(), raw)
-                        }.getOrNull()
-                    } else raw
+        thumbnailDao.byFileId(fileId)?.let { cached ->
+            val file = File(cached.path)
+            if (file.exists()) {
+                // The LRU trim only needs coarse age, so one write per file per hour is
+                // enough and keeps a fast scroll from writing a row per visible thumbnail.
+                val now = System.currentTimeMillis()
+                if (now - cached.lastAccessAt > TOUCH_INTERVAL_MS) {
+                    thumbnailDao.touch(fileId, now)
                 }
-                thumbnailDao.delete(fileId)
+                return file.readBytes()
             }
+            thumbnailDao.delete(fileId)
         }
         return generationSemaphore.withPermit { generate(fileId) }
     }
@@ -211,24 +170,19 @@ class AndroidThumbnailStore(
     }
 
     private suspend fun save(fileId: String, jpegBytes: ByteArray): ByteArray {
-        val encrypt = settingsRepository.preferences.first().encryptThumbnails
-        val stored = if (encrypt) {
-            streamCrypto.encryptBytes(thumbnailKey(), jpegBytes)
-        } else jpegBytes
-
         val dir = File(context.cacheDir, "thumbnails").apply { mkdirs() }
         val target = File(dir, "$fileId.thumb")
-        runCatching { target.writeBytes(stored) }.onFailure { return jpegBytes }
+        runCatching { target.writeBytes(jpegBytes) }.onFailure { return jpegBytes }
 
         val now = System.currentTimeMillis()
         thumbnailDao.upsert(
             ThumbnailEntity(
                 fileId = fileId,
                 path = target.absolutePath,
-                encrypted = encrypt,
+                encrypted = false,
                 width = MAX_DIMENSION,
                 height = MAX_DIMENSION,
-                sizeBytes = stored.size.toLong(),
+                sizeBytes = jpegBytes.size.toLong(),
                 generatedAt = now,
                 lastAccessAt = now
             )
@@ -392,12 +346,8 @@ class AndroidThumbnailStore(
         return runCatching { telegramClient.fetchThumbnail(chatId, messageId) }.getOrNull()
     }
 
-    private fun thumbnailKey(): ByteArray =
-        wrappedKeyRepository.getOrCreate(CryptoKeys.THUMBNAIL)
-
     companion object {
         private const val LINK_NOTE_LIMIT = 8L * 1024
-        private const val SEAL_LOCK_STRIPES = 16
         private const val MAX_DIMENSION = 512
         private const val JPEG_QUALITY = 82
         private const val TELEGRAM_EDGE = 320
