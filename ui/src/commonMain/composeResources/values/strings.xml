@@ -430,6 +430,7 @@
     <string name="gallery_photos_videos_appear_here">Photos and videos appear here after import or backup.</string>
     <string name="gallery_tab_albums">Albums</string>
     <string name="gallery_tab_all">All</string>
+    <string name="gallery_tab_archived">Archived</string>
     <string name="gallery_tab_favorites">Favorites</string>
     <string name="gallery_tab_photos">Photos</string>
     <string name="gallery_tab_videos">Videos</string>

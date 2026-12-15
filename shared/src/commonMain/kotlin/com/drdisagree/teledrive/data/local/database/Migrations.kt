@@ -6,6 +6,26 @@ import androidx.sqlite.execSQL
 import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.domain.model.FileCategory
 
+val MIGRATION_20_21 = object : Migration(20, 21) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "ALTER TABLE `storage_channels` ADD COLUMN `replacingBackupFolders` TEXT NOT NULL DEFAULT ''"
+        )
+        connection.execSQL(
+            "ALTER TABLE `storage_channels` ADD COLUMN `backupPaused` INTEGER NOT NULL DEFAULT 0"
+        )
+        connection.execSQL(
+            "ALTER TABLE `storage_channels` ADD COLUMN `ownKey` INTEGER NOT NULL DEFAULT 0"
+        )
+        connection.execSQL(
+            "ALTER TABLE `storage_channels` ADD COLUMN `sharedKey` INTEGER NOT NULL DEFAULT 0"
+        )
+        connection.execSQL(
+            "ALTER TABLE `storage_channels` ADD COLUMN `encryptUploads` INTEGER DEFAULT NULL"
+        )
+    }
+}
+
 val MIGRATION_19_20 = object : Migration(19, 20) {
     override fun migrate(connection: SQLiteConnection) {
         connection.execSQL(

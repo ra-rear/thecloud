@@ -120,8 +120,9 @@ class GalleryViewModel(
                 else -> listOf(FileCategory.IMAGE, FileCategory.VIDEO)
             },
             favoritesOnly = currentTab == GalleryTab.FAVORITES,
+            archivedOnly = currentTab == GalleryTab.ARCHIVED,
             showHidden = false,
-            showArchived = false,
+            showArchived = currentTab == GalleryTab.ARCHIVED,
             sortField = field,
             sortDirection = direction
         )
@@ -166,6 +167,7 @@ class GalleryViewModel(
                 else -> listOf(FileCategory.IMAGE, FileCategory.VIDEO)
             },
             favoritesOnly = current == GalleryTab.FAVORITES,
+            archivedOnly = current == GalleryTab.ARCHIVED,
             sortField = field,
             sortDirection = dir
         )
