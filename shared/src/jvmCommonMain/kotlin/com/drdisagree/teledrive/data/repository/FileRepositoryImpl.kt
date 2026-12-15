@@ -16,6 +16,7 @@ import com.drdisagree.teledrive.core.files.LocalCleanup
 import com.drdisagree.teledrive.core.files.LocalCopyDeleter
 import com.drdisagree.teledrive.core.files.Markdown
 import com.drdisagree.teledrive.core.files.MimeTypes
+import com.drdisagree.teledrive.core.files.NaturalOrder
 import com.drdisagree.teledrive.core.files.NoteStore
 import com.drdisagree.teledrive.core.media.MediaMetadataExtractor
 import com.drdisagree.teledrive.core.publish.PublishScheduler
@@ -217,7 +218,7 @@ class FileRepositoryImpl(
             FileSortField.DATE_MODIFIED -> sortedBy { it.modifiedAt }
             FileSortField.DATE_ADDED -> sortedBy { it.createdAt }
             FileSortField.SIZE -> sortedBy { it.fileCount + it.folderCount }
-            else -> sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            else -> sortedWith(compareBy { NaturalOrder.key(it.name) })
         }
         return if (direction == SortDirection.ASCENDING) ordered else ordered.reversed()
     }
@@ -310,7 +311,7 @@ class FileRepositoryImpl(
         }
         if (unique == file.name) return AppResult.Success(Unit)
         val now = System.currentTimeMillis()
-        fileDao.rename(id, unique, now)
+        fileDao.rename(id, unique, now, NaturalOrder.key(unique))
 
         file.localPath?.let { path ->
             val localFile = File(path)
@@ -337,7 +338,7 @@ class FileRepositoryImpl(
         if (siblings.any { it.equals(sanitized, ignoreCase = true) }) {
             return AppResult.Failure(AppError.FolderNameTaken)
         }
-        folderDao.rename(id, sanitized, System.currentTimeMillis())
+        folderDao.rename(id, sanitized, System.currentTimeMillis(), NaturalOrder.key(sanitized))
         markFolderStateDirty()
         markFolderContentsDirty(id)
         return AppResult.Success(Unit)
@@ -650,6 +651,7 @@ class FileRepositoryImpl(
         fileDao.upsert(
             existing.copy(
                 name = name,
+                nameKey = NaturalOrder.key(name),
                 localPath = file.absolutePath,
                 sizeBytes = file.length(),
                 contentHash = null,
