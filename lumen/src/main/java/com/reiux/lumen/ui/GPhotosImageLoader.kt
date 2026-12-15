@@ -9,7 +9,6 @@ import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
 import coil3.memory.MemoryCache
 import coil3.request.Options
-import coil3.request.crossfade
 import com.reiux.lumen.data.network.GooglePhotosWebClient
 import java.io.File
 import java.security.MessageDigest
@@ -32,23 +31,35 @@ internal class GPhotosImageCache(
     private val dir: File,
     private val maxBytes: Long = 192L * 1024L * 1024L
 ) {
+    private var knownBytes = -1L
+
     fun cachedFile(url: String): File? =
         fileFor(url).takeIf { it.isFile && it.length() > 0 }
 
+    @Synchronized
     fun store(url: String, bytes: ByteArray) {
         dir.mkdirs()
         val target = fileFor(url)
         val temp = File(dir, target.name + ".tmp")
-        runCatching {
+        val replaced = if (target.exists()) target.length() else 0L
+        val written = runCatching {
             temp.writeBytes(bytes)
             if (target.exists()) target.delete()
             temp.renameTo(target)
-        }.onFailure { temp.delete() }
-        trim()
+        }.onFailure { temp.delete() }.isSuccess
+        if (!written) return
+        if (knownBytes < 0) {
+            knownBytes = dir.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+        } else {
+            knownBytes += bytes.size - replaced
+        }
+        if (knownBytes > maxBytes) trim()
     }
 
+    @Synchronized
     fun clear() {
         dir.deleteRecursively()
+        knownBytes = -1L
     }
 
     private fun fileFor(url: String): File {
@@ -60,12 +71,12 @@ internal class GPhotosImageCache(
     private fun trim() {
         val files = dir.listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() } ?: return
         var total = files.sumOf { it.length() }
-        if (total <= maxBytes) return
         for (file in files) {
             if (total <= maxBytes * 8 / 10) break
             total -= file.length()
             file.delete()
         }
+        knownBytes = total
     }
 }
 
@@ -134,7 +145,6 @@ internal fun buildGPhotosImageLoader(
                 .maxSizePercent(context, 0.12)
                 .build()
         }
-        .crossfade(true)
         .components {
             add(AuthenticatedPhotosFetcher.Factory(webClient, emailProvider, cache))
         }
