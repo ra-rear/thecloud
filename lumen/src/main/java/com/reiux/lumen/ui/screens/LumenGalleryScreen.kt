@@ -1791,20 +1791,6 @@ private fun GPhotosFullscreenViewer(
                                     IconButton(
                                         onClick = {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onSave(currentItem)
-                                        },
-                                        modifier = Modifier.colorOsSpringPress(0.88f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Download,
-                                            contentDescription = "Save to device",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             onTrashOrRestore(currentItem)
                                         },
                                         modifier = Modifier.colorOsSpringPress(0.88f)
