@@ -119,6 +119,7 @@ class GalleryViewModel(
                 GalleryTab.VIDEOS -> listOf(FileCategory.VIDEO)
                 else -> listOf(FileCategory.IMAGE, FileCategory.VIDEO)
             },
+            favoritesOnly = currentTab == GalleryTab.FAVORITES,
             showHidden = false,
             showArchived = false,
             sortField = field,
@@ -126,13 +127,34 @@ class GalleryViewModel(
         )
     }.distinctUntilChanged()
 
-    private val albums: Flow<List<MediaAlbum>> = settingsRepository.preferences
-        .map { it.showHiddenFiles to it.showArchivedFiles }
-        .distinctUntilChanged()
-        .flatMapLatest {
-            if (isAlbumView) flowOf(emptyList())
-            else fileRepository.observeAlbums(showHidden = false, showArchived = false)
+    private val albums: Flow<List<MediaAlbum>> = combine(
+        settingsRepository.preferences
+            .map { it.showHiddenFiles to it.showArchivedFiles }
+            .distinctUntilChanged(),
+        sort
+    ) { _, currentSort -> currentSort }
+        .flatMapLatest { (field, direction) ->
+            if (isAlbumView) {
+                flowOf(emptyList())
+            } else {
+                fileRepository.observeAlbums(showHidden = false, showArchived = false)
+                    .map { list -> sortAlbums(list, field, direction) }
+            }
         }
+
+    private fun sortAlbums(
+        albums: List<MediaAlbum>,
+        field: FileSortField,
+        direction: SortDirection
+    ): List<MediaAlbum> {
+        val sorted = when (field) {
+            FileSortField.NAME ->
+                albums.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name.orEmpty() })
+
+            else -> albums.sortedBy { it.latestAt }
+        }
+        return if (direction == SortDirection.DESCENDING) sorted.reversed() else sorted
+    }
 
     val previewSequence: StateFlow<PreviewSequence> = combine(tab, sort) { current, (field, dir) ->
         PreviewSequence(
@@ -143,6 +165,7 @@ class GalleryViewModel(
                 GalleryTab.VIDEOS -> listOf(FileCategory.VIDEO)
                 else -> listOf(FileCategory.IMAGE, FileCategory.VIDEO)
             },
+            favoritesOnly = current == GalleryTab.FAVORITES,
             sortField = field,
             sortDirection = dir
         )

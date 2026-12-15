@@ -15,6 +15,7 @@ import com.drdisagree.teledrive.domain.repository.TelegramAuthRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.domain.repository.TrashRepository
 import com.drdisagree.teledrive.core.files.MergedFolders
+import com.drdisagree.teledrive.core.security.AppLockManager
 import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.bind
 import org.koin.dsl.module
@@ -31,6 +32,7 @@ val repositoryModule = module {
     singleOf(::IndexSnapshot)
     singleOf(::FolderStateSynchronizer)
     singleOf(::SettingsRepositoryImpl) bind SettingsRepository::class
+    singleOf(::AppLockManager)
     singleOf(::FileRepositoryImpl) bind FileRepository::class
     singleOf(::TrashRepositoryImpl) bind TrashRepository::class
     singleOf(::TransferRepositoryImpl) bind TransferRepository::class

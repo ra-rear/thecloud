@@ -27,6 +27,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -66,7 +70,10 @@ import com.drdisagree.teledrive.presentation.platform.LocalDownloadLocationConfi
 import com.drdisagree.teledrive.presentation.platform.LocalFileSharer
 import com.drdisagree.teledrive.presentation.platform.LocalFolderPicker
 import com.drdisagree.teledrive.presentation.platform.LocalLauncherIconOptions
+import com.drdisagree.teledrive.resources.settings_looking_for_key_backup
+import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
 import com.drdisagree.teledrive.presentation.platform.LocalPlatformCapabilities
+import com.drdisagree.teledrive.presentation.platform.LocalDeviceOwnerGate
 import com.drdisagree.teledrive.presentation.platform.LocalStandardFolders
 import com.drdisagree.teledrive.presentation.platform.PickResult
 import com.drdisagree.teledrive.resources.Res
@@ -328,6 +335,8 @@ fun SettingsSectionScreen(
 
                     SettingsSectionType.PERMISSIONS ->
                         PermissionsSection(viewModel.permissionChecker)
+
+                    SettingsSectionType.SECURITY -> SecuritySection(state, viewModel)
 
                     SettingsSectionType.APPEARANCE -> RedesignedAppearanceSection(
                         state = state,
@@ -847,6 +856,165 @@ private fun PlaybackSection(state: SettingsUiState, viewModel: SettingsViewModel
                 checked = prefs.backgroundPlayback,
                 onChange = { value ->
                     viewModel.update { it.copy(backgroundPlayback = value) }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SecuritySection(state: SettingsUiState, viewModel: SettingsViewModel) {
+    val prefs = state.preferences
+    val capabilities = LocalPlatformCapabilities.current
+    val deviceOwnerGate = LocalDeviceOwnerGate.current
+    val keyHint by viewModel.keyHint.collectAsStateWithLifecycle()
+    var showLockTimeout by remember { mutableStateOf(false) }
+    var showRestoreKey by remember { mutableStateOf(false) }
+    val lockTimeoutOptions = listOf(0, 1, 5, 10, 15, 30)
+
+    if (showLockTimeout) {
+        GlassAlertDialog(
+            onDismissRequest = { showLockTimeout = false },
+            title = { Text(stringResource(Res.string.settings_auto_lock)) },
+            text = {
+                Column {
+                    lockTimeoutOptions.forEach { minutes ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showLockTimeout = false
+                                    viewModel.update { it.copy(autoLockTimeoutMinutes = minutes) }
+                                }
+                                .padding(vertical = 10.dp)
+                        ) {
+                            RadioButton(
+                                selected = prefs.autoLockTimeoutMinutes == minutes,
+                                onClick = null
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                if (minutes == 0) {
+                                    "Immediately"
+                                } else {
+                                    "$minutes min"
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLockTimeout = false }) { Text("Close") }
+            }
+        )
+    }
+
+    if (showRestoreKey) {
+        var passphrase by remember { mutableStateOf("") }
+        GlassAlertDialog(
+            onDismissRequest = { showRestoreKey = false },
+            title = { Text(stringResource(Res.string.settings_restore_encryption_key)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    keyHint?.let {
+                        Text("Hint: $it", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    OutlinedTextField(
+                        value = passphrase,
+                        onValueChange = { passphrase = it },
+                        label = { Text("Passphrase") },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = passphrase.isNotBlank(),
+                    onClick = {
+                        viewModel.restoreEncryptionKey(passphrase.toCharArray())
+                        showRestoreKey = false
+                    }
+                ) { Text("Restore") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRestoreKey = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    val lockPromptSubtitle = stringResource(Res.string.settings_confirm_removing_lock)
+    SettingsGroup(stringResource(Res.string.settings_group_privacy)) {
+        if (capabilities.supportsAppLock) add {
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_app_lock),
+                subtitle = stringResource(Res.string.settings_require_fingerprint_screen_lock),
+                checked = prefs.appLockEnabled,
+                onChange = { value ->
+                    if (value) {
+                        viewModel.update { it.copy(appLockEnabled = true) }
+                    } else {
+                        deviceOwnerGate.require(
+                            title = "Turn off App lock",
+                            subtitle = lockPromptSubtitle,
+                            onDenied = {}
+                        ) {
+                            viewModel.update { it.copy(appLockEnabled = false) }
+                        }
+                    }
+                }
+            )
+        }
+        if (capabilities.supportsAppLock && prefs.appLockEnabled) add {
+            SettingsClickRow(
+                title = stringResource(Res.string.settings_auto_lock),
+                subtitle = if (prefs.autoLockTimeoutMinutes == 0) {
+                    "Immediately"
+                } else {
+                    "${prefs.autoLockTimeoutMinutes} min"
+                },
+                onClick = { showLockTimeout = true }
+            )
+        }
+        if (capabilities.supportsScreenCaptureBlocking) add {
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_block_screenshots),
+                subtitle = if (prefs.appLockEnabled) {
+                    stringResource(Res.string.settings_block_screenshots_app_lock)
+                } else {
+                    stringResource(Res.string.settings_hides_app_screenshots_screen)
+                },
+                checked = prefs.blockScreenCapture || prefs.appLockEnabled,
+                onChange = { value ->
+                    viewModel.update { it.copy(blockScreenCapture = value) }
+                }
+            )
+        }
+        add {
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_encrypt_thumbnails),
+                subtitle = stringResource(Res.string.settings_protects_cached_previews_device),
+                checked = prefs.encryptThumbnails,
+                onChange = { value ->
+                    viewModel.update { it.copy(encryptThumbnails = value) }
+                }
+            )
+        }
+    }
+    SettingsGroup(stringResource(Res.string.settings_group_encryption)) {
+        add {
+            SettingsClickRow(
+                title = stringResource(Res.string.settings_restore_encryption_key),
+                subtitle = when {
+                    !keyHint.isNullOrBlank() -> "Hint: $keyHint"
+                    else -> stringResource(Res.string.settings_looking_for_key_backup)
+                },
+                onClick = {
+                    viewModel.loadKeyHint()
+                    showRestoreKey = true
                 }
             )
         }

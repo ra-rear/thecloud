@@ -319,6 +319,9 @@ fun TeleDriveApp(
                             .fillMaxSize()
                             .background(MaterialTheme.colorScheme.background)
                     )
+                    state.locked -> com.drdisagree.teledrive.presentation.applock.LockScreen(
+                        onUnlocked = viewModel::unlock
+                    )
                     else -> {
                         val stateHolder = rememberSaveableStateHolder()
                         val workspaceBackdrop = if (liquidGlass) rememberGlassBackdrop() else null
