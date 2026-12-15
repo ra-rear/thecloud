@@ -57,6 +57,11 @@ class LumenEngine private constructor(private val appContext: Context) {
     val accountRepository: AccountRepository
     val uploadRepository: UploadRepository
     val photosWebClient: GooglePhotosWebClient = GooglePhotosWebClient(appContext)
+    val gphotosImageLoader: coil3.ImageLoader by lazy {
+        com.reiux.lumen.ui.buildGPhotosImageLoader(appContext, photosWebClient) {
+            accountRepository.selectedAccount.value?.email
+        }
+    }
     val folderWatcher: FolderWatcherManager
     val mediaScanMutex = Mutex()
 
