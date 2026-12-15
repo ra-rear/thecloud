@@ -88,11 +88,13 @@ fun AlbumCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = pluralStringResource(Res.plurals.item_count, album.itemCount, album.itemCount),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (album.itemCount >= 0) {
+                Text(
+                    text = pluralStringResource(Res.plurals.item_count, album.itemCount, album.itemCount),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

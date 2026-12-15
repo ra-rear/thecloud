@@ -2,6 +2,7 @@ package com.drdisagree.teledrive.data.repository
 
 import com.drdisagree.teledrive.core.common.AppError
 import com.drdisagree.teledrive.core.files.AppStoragePaths
+import com.drdisagree.teledrive.core.files.NaturalOrder
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.common.SafeLog
 import com.drdisagree.teledrive.core.crypto.SecureFileDeleter
@@ -147,7 +148,9 @@ class TrashRepositoryImpl(
         val now = System.currentTimeMillis()
         ids.chunked(SQL_BATCH).flatMap { fileDao.byIds(it) }.forEach { restored ->
             val free = fileDao.freeNameIn(restored.folderId, restored.name, restored.id)
-            if (free != restored.name) fileDao.rename(restored.id, free, now)
+            if (free != restored.name) {
+                fileDao.rename(restored.id, free, now, NaturalOrder.key(free))
+            }
         }
     }
 

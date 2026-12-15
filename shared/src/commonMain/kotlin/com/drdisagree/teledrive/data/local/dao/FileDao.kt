@@ -123,7 +123,7 @@ interface FileDao {
     @Query(
         """SELECT * FROM files
            WHERE trashedAt IS NULL AND isFavorite = 1 AND chatId IS :chatId
-           ORDER BY name COLLATE NOCASE ASC"""
+           ORDER BY nameKey ASC"""
     )
     fun observeFavorites(chatId: Long?): Flow<List<FileEntity>>
 
@@ -196,8 +196,8 @@ interface FileDao {
     )
     fun observeHomeAggregates(chatId: Long?): Flow<HomeAggregates>
 
-    @Query("UPDATE files SET name = :name, modifiedAt = :modifiedAt WHERE id = :id")
-    suspend fun rename(id: String, name: String, modifiedAt: Long)
+    @Query("UPDATE files SET name = :name, nameKey = :nameKey, modifiedAt = :modifiedAt WHERE id = :id")
+    suspend fun rename(id: String, name: String, modifiedAt: Long, nameKey: String)
 
     @Query("UPDATE files SET folderId = :folderId, modifiedAt = :modifiedAt WHERE id IN (:ids)")
     suspend fun move(ids: List<String>, folderId: String?, modifiedAt: Long)

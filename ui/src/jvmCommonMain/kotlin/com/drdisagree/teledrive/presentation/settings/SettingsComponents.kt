@@ -191,7 +191,8 @@ fun SettingsSliderRow(
     subtitle: String? = null,
     enabled: Boolean = true,
     discrete: Boolean = (range.last - range.first) <= 10,
-    valueLabel: (Int) -> String = { it.toString() }
+    valueLabel: (Int) -> String = { it.toString() },
+    icon: ImageVector? = null
 ) {
     val haptic = LocalHapticFeedback.current
     var lastHaptic by remember(value) { mutableIntStateOf(value) }
@@ -202,6 +203,7 @@ fun SettingsSliderRow(
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            RowIcon(icon)
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge)
                 subtitle?.let {

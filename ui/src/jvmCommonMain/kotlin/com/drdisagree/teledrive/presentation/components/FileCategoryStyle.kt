@@ -4,8 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import org.jetbrains.compose.resources.stringResource
 import com.drdisagree.teledrive.resources.Res
+import com.drdisagree.teledrive.resources.common_category_apps
 import com.drdisagree.teledrive.resources.common_category_archives
 import com.drdisagree.teledrive.resources.common_category_audio
+import com.drdisagree.teledrive.resources.common_category_books
 import com.drdisagree.teledrive.resources.common_category_documents
 import com.drdisagree.teledrive.resources.common_category_other
 import com.drdisagree.teledrive.resources.common_category_photos
@@ -22,6 +24,8 @@ fun FileCategory.label(): String = stringResource(
         FileCategory.AUDIO -> Res.string.common_category_audio
         FileCategory.DOCUMENT -> Res.string.common_category_documents
         FileCategory.ARCHIVE -> Res.string.common_category_archives
+        FileCategory.APPS -> Res.string.common_category_apps
+        FileCategory.BOOKS -> Res.string.common_category_books
         FileCategory.OTHER -> Res.string.common_category_other
     }
 )
@@ -33,5 +37,7 @@ fun FileCategory.chartColor(): Color = when (this) {
     FileCategory.AUDIO -> ChartPalette.Teal
     FileCategory.DOCUMENT -> ChartPalette.Amber
     FileCategory.ARCHIVE -> ChartPalette.Rose
+    FileCategory.APPS -> ChartPalette.Indigo
+    FileCategory.BOOKS -> ChartPalette.Lime
     FileCategory.OTHER -> ChartPalette.Slate
 }.harmonizedWithPrimary()

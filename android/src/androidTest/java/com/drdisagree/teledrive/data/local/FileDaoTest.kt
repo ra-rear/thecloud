@@ -3,6 +3,7 @@ package com.drdisagree.teledrive.data.local
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.drdisagree.teledrive.core.files.NaturalOrder
 import com.drdisagree.teledrive.data.local.database.TeleDriveDatabase
 import com.drdisagree.teledrive.data.local.entity.FileEntity
 import com.drdisagree.teledrive.data.local.entity.FolderEntity
@@ -76,7 +77,7 @@ class FileDaoTest {
     @Test
     fun renameUpdatesRow() = runBlocking {
         database.fileDao().upsert(file("a"))
-        database.fileDao().rename("a", "new.jpg", 2)
+        database.fileDao().rename("a", "new.jpg", 2, NaturalOrder.key("new.jpg"))
         val updated = database.fileDao().byId("a")
         assertEquals("new.jpg", updated?.name)
         assertEquals(2L, updated?.modifiedAt)

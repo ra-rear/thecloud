@@ -65,7 +65,7 @@ object FileQueryBuilder {
     private fun query(projection: String, spec: FileQuerySpec): RoomRawQuery {
         val filters = filters(spec)
         val orderColumn = when (spec.sortField) {
-            FileSortField.NAME -> "name COLLATE NOCASE"
+            FileSortField.NAME -> "nameKey"
             FileSortField.SIZE -> "sizeBytes"
             FileSortField.DATE_MODIFIED -> "modifiedAt"
             FileSortField.DATE_TAKEN -> "createdAt"
@@ -79,7 +79,7 @@ object FileQueryBuilder {
             "WITH RECURSIVE ${filters.trees.joinToString(", ")} "
         }
         val sql = prefix + "SELECT $projection FROM files WHERE ${filters.where} " +
-                "ORDER BY $orderColumn ${directionOf(spec)}, id ASC"
+                "ORDER BY $orderColumn ${directionOf(spec)}, id ${directionOf(spec)}"
         return raw(sql, filters.args)
     }
 
@@ -149,13 +149,16 @@ object FileQueryBuilder {
         }
         if (spec.backedUpOnly) where.append(" AND backupState = 'BACKED_UP'")
         if (spec.notBackedUpOnly) where.append(" AND backupState != 'BACKED_UP'")
-        if (spec.favoritesOnly) where.append(" AND isFavorite = 1")
         if (spec.availableOfflineOnly) where.append(" AND isAvailableOffline = 1")
-        if (spec.hiddenOnly) where.append(" AND isHidden = 1")
-        if (spec.archivedOnly) where.append(" AND isArchived = 1")
         coveringColumn(spec)?.let { column ->
             trees += folderTree("covering_folders", column)
-            where.append(notUnder("covering_folders"))
+            if (spec.availableOfflineOnly) {
+                where.append(notUnder("covering_folders"))
+            } else {
+                // Include the media of a favorited / hidden / archived album, not just the
+                // items that were flagged individually.
+                where.append(" AND ($column = 1 OR folderId IN (SELECT id FROM covering_folders))")
+            }
         }
         if (!spec.showHidden) {
             where.append(" AND isHidden = 0")

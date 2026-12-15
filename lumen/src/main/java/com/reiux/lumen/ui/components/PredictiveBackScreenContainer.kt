@@ -97,7 +97,6 @@ fun DialogBlurEffect(
                 ?: (generateSequence(view.parent) { (it as? View)?.parent }
                     .mapNotNull { it as? DialogWindowProvider }
                     .firstOrNull()?.window)
-                ?: (view.context as? android.app.Dialog)?.window
 
             if (dialogWindow != null) {
                 if (enabled && effectiveRadius > 0) {
@@ -290,7 +289,6 @@ class PredictiveBackDialogState(
                 ?: (generateSequence(view.parent) { (it as? View)?.parent }
                     .mapNotNull { it as? DialogWindowProvider }
                     .firstOrNull()?.window)
-                ?: (view.context as? android.app.Dialog)?.window
 
             return (dialogWindow?.callback as? OnBackPressedDispatcherOwner)
                 ?: (view.context as? OnBackPressedDispatcherOwner)
@@ -336,10 +334,11 @@ class PredictiveBackDialogState(
                                     ?: (generateSequence(view.parent) { (it as? View)?.parent }
                                         .mapNotNull { it as? DialogWindowProvider }
                                         .firstOrNull()?.window)
-                                    ?: (view.context as? android.app.Dialog)?.window
                                 dialogWindow?.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                                dialogWindow?.attributes = dialogWindow?.attributes?.apply {
-                                    blurBehindRadius = 0
+                                dialogWindow?.let { window ->
+                                    window.attributes = window.attributes.apply {
+                                        blurBehindRadius = 0
+                                    }
                                 }
                             }
                         } catch (_: Throwable) {}
@@ -365,10 +364,11 @@ class PredictiveBackDialogState(
                                     ?: (generateSequence(view.parent) { (it as? View)?.parent }
                                         .mapNotNull { it as? DialogWindowProvider }
                                         .firstOrNull()?.window)
-                                    ?: (view.context as? android.app.Dialog)?.window
                                 dialogWindow?.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                                dialogWindow?.attributes = dialogWindow?.attributes?.apply {
-                                    blurBehindRadius = 45
+                                dialogWindow?.let { window ->
+                                    window.attributes = window.attributes.apply {
+                                        blurBehindRadius = 45
+                                    }
                                 }
                             }
                         } catch (_: Throwable) {}

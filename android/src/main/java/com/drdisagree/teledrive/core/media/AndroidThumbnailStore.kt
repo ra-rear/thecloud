@@ -90,7 +90,12 @@ class AndroidThumbnailStore(
             thumbnailDao.byFileId(fileId)?.let { cached ->
                 val file = File(cached.path)
                 if (file.exists()) {
-                    thumbnailDao.touch(fileId, System.currentTimeMillis())
+                    // The LRU trim only needs coarse age, so one write per file per hour is
+                    // enough and keeps a fast scroll from writing a row per visible thumbnail.
+                    val now = System.currentTimeMillis()
+                    if (now - cached.lastAccessAt > TOUCH_INTERVAL_MS) {
+                        thumbnailDao.touch(fileId, now)
+                    }
                     val raw = file.readBytes()
                     return if (cached.encrypted) {
                         runCatching {
@@ -397,5 +402,6 @@ class AndroidThumbnailStore(
         private const val JPEG_QUALITY = 82
         private const val TELEGRAM_EDGE = 320
         private const val TELEGRAM_MAX_BYTES = 200 * 1024
+        private const val TOUCH_INTERVAL_MS = 60L * 60 * 1000
     }
 }
