@@ -1,4 +1,4 @@
-package com.drdisagree.teledrive.presentation.preview
+﻿package com.drdisagree.teledrive.presentation.preview
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -6,8 +6,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.files.DeleteConsentRequest
+import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.core.media.LocalStreamServer
 import com.drdisagree.teledrive.core.media.MediaSourceFactory
+import java.io.File
 import com.drdisagree.teledrive.domain.model.DriveFile
 import com.drdisagree.teledrive.domain.model.FileCategory
 import com.drdisagree.teledrive.domain.model.FileQuerySpec
@@ -205,6 +207,12 @@ class PreviewViewModel(
                     PreviewContent.Loading
                 )
         }
+
+    fun copyableImagePath(file: DriveFile): String? {
+        if (!MimeTypes.isImage(file.mimeType)) return null
+        val content = contentCache[file.id]?.value as? PreviewContent.Image ?: return null
+        return (content.model as? File)?.absolutePath
+    }
 
     suspend fun externalStreamUrl(file: DriveFile): String? {
         val source = mediaSourceFactory.sourceFor(file) ?: return null

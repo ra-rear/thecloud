@@ -21,6 +21,7 @@ import com.drdisagree.teledrive.data.local.entity.TransferEntity
 import com.drdisagree.teledrive.domain.model.TransferState
 import com.drdisagree.teledrive.domain.model.TransferType
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
+import com.drdisagree.teledrive.presentation.common.Formatters
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -157,6 +158,8 @@ class TransferQueueWorker(
         val doneBytes = finished.sumOf { it.sizeBytes } +
                 running.sumOf { it.transferredBytes.coerceAtMost(it.sizeBytes) }
         val percent = if (totalBytes > 0) (doneBytes * 100 / totalBytes).toInt().coerceIn(0, 100) else 0
+        val speed = running.sumOf { it.speedBytesPerSecond }
+        val subText = if (speed > 0) "$percent% · ${Formatters.speed(speed)}" else "$percent%"
 
         val pauseIntent = actionIntent(TransferActionReceiver.ACTION_PAUSE_TRANSFERS, REQ_PAUSE)
         val cancelIntent = actionIntent(TransferActionReceiver.ACTION_CANCEL_TRANSFERS, REQ_CANCEL)
@@ -176,7 +179,7 @@ class TransferQueueWorker(
         return baseNotification()
             .setContentTitle(title)
             .setContentText(text)
-            .setSubText("$percent%")
+            .setSubText(subText)
             .setProgress(100, percent, false)
             .addAction(
                 android.R.drawable.ic_media_pause,
