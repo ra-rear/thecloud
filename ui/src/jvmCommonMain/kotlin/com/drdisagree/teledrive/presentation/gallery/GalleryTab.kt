@@ -1,9 +1,10 @@
-package com.drdisagree.teledrive.presentation.gallery
+﻿package com.drdisagree.teledrive.presentation.gallery
 
 import org.jetbrains.compose.resources.StringResource
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.gallery_tab_albums
 import com.drdisagree.teledrive.resources.gallery_tab_all
+import com.drdisagree.teledrive.resources.gallery_tab_favorites
 import com.drdisagree.teledrive.resources.gallery_tab_photos
 import com.drdisagree.teledrive.resources.gallery_tab_videos
 
@@ -13,3 +14,6 @@ enum class GalleryTab(val labelRes: StringResource) {
     VIDEOS(Res.string.gallery_tab_videos),
     ALBUMS(Res.string.gallery_tab_albums)
 }
+
+/** Sentinel folder id for the synthetic Favorites album. */
+const val FAVORITES_ALBUM_ID = "favorites"

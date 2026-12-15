@@ -430,6 +430,8 @@
     <string name="gallery_photos_videos_appear_here">Photos and videos appear here after import or backup.</string>
     <string name="gallery_tab_albums">Albums</string>
     <string name="gallery_tab_all">All</string>
+    <string name="gallery_tab_archived">Archived</string>
+    <string name="gallery_tab_favorites">Favorites</string>
     <string name="gallery_tab_photos">Photos</string>
     <string name="gallery_tab_videos">Videos</string>
     <string name="gallery_title">Gallery</string>
@@ -478,6 +480,9 @@
     <string name="preview_requires_download">This file is %1$s and is not downloaded on this device.</string>
     <string name="preview_share_chooser_title">Share</string>
     <string name="preview_share_copy">Share a copy</string>
+    <string name="preview_copy_image">Copy image</string>
+    <string name="preview_image_copied">Image copied</string>
+    <string name="preview_copy_image_failed">Couldn't copy image</string>
     <string name="preview_truncated_download_view">\nPreview truncated. Download to view the full file.</string>
     <string name="preview_unarchive">Unarchive</string>
     <string name="preview_unarchived">Unarchived</string>
@@ -706,6 +711,9 @@
     <!-- Settings: security -->
     <string name="settings_app_lock">App lock</string>
     <string name="settings_auto_lock">Auto-lock after</string>
+    <string name="lock_prompt_title">Unlock the app</string>
+    <string name="lock_screen_title">The app is locked</string>
+    <string name="lock_unlock">Unlock</string>
     <string name="settings_block_screenshots">Block screenshots</string>
     <string name="settings_block_screenshots_app_lock">Always on while App lock is on</string>
     <string name="settings_change_passphrase">Change recovery passphrase</string>
@@ -721,6 +729,13 @@
     <string name="settings_require_fingerprint_screen_lock">Require fingerprint or screen lock</string>
     <string name="settings_required_before_encrypt">Required before uploads can be encrypted</string>
     <string name="settings_restore_encryption_key">Restore encryption key</string>
+    <string name="settings_looking_for_key_backup">Looking for this drive's key backup...</string>
+    <string name="settings_no_key_backup_found">No key backup found. Set a passphrase first.</string>
+    <string name="settings_key_backup_check_failed">Couldn't check the key backup. Tap to retry.</string>
+    <string name="settings_key_on_device">Key is on this device</string>
+    <string name="settings_key_restored">Encryption key restored</string>
+    <string name="settings_section_security_title">Security</string>
+    <string name="settings_section_security_subtitle">App lock, screenshots and encryption</string>
     <string name="settings_set">Set</string>
     <string name="settings_set_passphrase">Set recovery passphrase</string>
     <string name="settings_turn_off_app_lock">Turn off app lock</string>
@@ -783,6 +798,8 @@
 
     <!-- Settings: playback -->
     <string name="settings_background_playback">Background playback</string>
+    <string name="settings_resume_playback">Resume playback</string>
+    <string name="settings_resume_playback_summary">Continue videos and audio where you left off</string>
     <string name="settings_play_videos_load_instead">Play videos while they load instead of downloading first</string>
     <string name="settings_stream_downloading">Stream before downloading</string>
 

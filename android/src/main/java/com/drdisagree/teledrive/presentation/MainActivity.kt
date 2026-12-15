@@ -53,7 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 
-class MainActivity : ComponentActivity() {
+class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     private val settingsRepository: SettingsRepository by inject()
     private val pipController: PipController by inject()
@@ -93,6 +93,28 @@ class MainActivity : ComponentActivity() {
                     .distinctUntilChanged()
                     .collect { (pureBlack, theme) ->
                         applyWindowBackground(pureBlack, theme)
+                    }
+            }
+        }
+    }
+
+    /** Screenshot/screen-recording protection whenever App lock or Block screenshots is on. */
+    private fun observeScreenshotProtection() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                settingsRepository.preferences
+                    .map { it.appLockEnabled || it.blockScreenCapture }
+                    .distinctUntilChanged()
+                    .collect { locked ->
+                        if (locked) {
+                            window.setFlags(
+                                android.view.WindowManager.LayoutParams.FLAG_SECURE,
+                                android.view.WindowManager.LayoutParams.FLAG_SECURE
+                            )
+                        } else {
+                            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                        }
+                        pipController.setSecureWindow(locked)
                     }
             }
         }
@@ -191,6 +213,7 @@ class MainActivity : ComponentActivity() {
         )
         applyWindowBackground()
         observeWindowTheme()
+        observeScreenshotProtection()
         handleIntent(intent)
         setContent {
             val lumenEngine = remember { LumenEngine.get(applicationContext) }

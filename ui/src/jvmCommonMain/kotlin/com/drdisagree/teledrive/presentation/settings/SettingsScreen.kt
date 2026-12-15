@@ -154,7 +154,12 @@ private fun SectionRow(section: SettingsSectionType, onClick: () -> Unit) {
 }
 
 private val SECTION_GROUPS = listOf(
-    listOf(SettingsSectionType.ACCOUNT, SettingsSectionType.BACKUP, SettingsSectionType.STORAGE),
+    listOf(
+        SettingsSectionType.ACCOUNT,
+        SettingsSectionType.BACKUP,
+        SettingsSectionType.STORAGE,
+        SettingsSectionType.SECURITY
+    ),
     listOf(
         SettingsSectionType.APPEARANCE,
         SettingsSectionType.PLAYBACK,

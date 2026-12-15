@@ -20,7 +20,7 @@ sealed interface Route {
     data object Gallery : Route
 
     @Serializable
-    data class GalleryAlbum(val folderId: String?, val title: String) : Route
+    data class GalleryAlbum(val folderId: String?, val title: String, val favorites: Boolean = false) : Route
 
     @Serializable
     /**
@@ -46,7 +46,7 @@ sealed interface Route {
     data object Transfers : Route
 
     @Serializable
-    data class Search(val category: String? = null) : Route
+    data class Search(val category: String? = null, val folderId: String? = null) : Route
 
     @Serializable
     data object Trash : Route

@@ -1,5 +1,6 @@
 package com.drdisagree.teledrive.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -10,6 +11,16 @@ data class StorageChannelEntity(
     val title: String,
     val backupFolders: String = "",
     val pausedBackupFolders: String = "",
+    @ColumnInfo(defaultValue = "")
+    val replacingBackupFolders: String = "",
+    @ColumnInfo(defaultValue = "0")
+    val backupPaused: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val ownKey: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val sharedKey: Boolean = false,
+    @ColumnInfo(defaultValue = "NULL")
+    val encryptUploads: Boolean? = null,
     val photoPath: String? = null,
     /** Set once the starting exclusions were added, so removals stay removed. */
     val defaultsSeeded: Boolean = false,

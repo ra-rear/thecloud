@@ -175,6 +175,7 @@ dependencies {
 
     implementation(platform(libs.koin.bom))
     implementation(libs.koin.android)
+    implementation(libs.androidx.biometric)
     implementation(libs.koin.compose.viewmodel)
     implementation(libs.koin.androidx.workmanager)
 

@@ -37,6 +37,7 @@ class AppViewModel(
     private val syncRepository: SyncRepository,
     private val backupRepository: BackupRepository,
     private val channelRepository: ChannelRepository,
+    private val appLockManager: com.drdisagree.teledrive.core.security.AppLockManager,
     private val localDataWiper: LocalDataWiper,
     private val damagedUploads: DamagedUploads
 ) : ViewModel() {
@@ -56,10 +57,13 @@ class AppViewModel(
     private var driveReady = false
     private var following: Job? = null
 
-    val uiState: StateFlow<AppUiState> = settingsRepository.preferences
-        .map { prefs ->
+    val uiState: StateFlow<AppUiState> = combine(
+        settingsRepository.preferences,
+        appLockManager.locked
+    ) { prefs, locked ->
             AppUiState(
                 loading = false,
+                locked = locked,
                 onboardingComplete = prefs.onboardingComplete,
                 theme = prefs.theme,
                 themeColor = prefs.themeColor,
@@ -83,6 +87,7 @@ class AppViewModel(
 
     init {
         viewModelScope.launch {
+            appLockManager.onAppStarted()
             backupRepository.refreshActiveSession()
             val started = telegramAuthRepository.startFromStoredCredentials()
             if (started is AppResult.Failure) _sessionBroken.value = true
@@ -133,15 +138,19 @@ class AppViewModel(
     }
 
     fun onAppStopped() {
+        appLockManager.onAppStopped()
         stopFollowing()
     }
 
     fun onAppStarted() {
+        viewModelScope.launch { appLockManager.onAppStarted() }
         if (driveReady) {
             viewModelScope.launch { syncRepository.catchUpWithRemote() }
             startFollowing()
         }
     }
+
+    fun unlock() = appLockManager.unlock()
 
     private fun startFollowing() {
         if (following?.isActive == true) return

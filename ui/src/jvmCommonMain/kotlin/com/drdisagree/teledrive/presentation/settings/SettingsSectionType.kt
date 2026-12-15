@@ -5,6 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayCircle
@@ -23,6 +24,8 @@ import com.drdisagree.teledrive.resources.settings_section_appearance_subtitle
 import com.drdisagree.teledrive.resources.settings_section_appearance_title
 import com.drdisagree.teledrive.resources.settings_section_backup_subtitle
 import com.drdisagree.teledrive.resources.settings_section_backup_title
+import com.drdisagree.teledrive.resources.settings_section_security_subtitle
+import com.drdisagree.teledrive.resources.settings_section_security_title
 import com.drdisagree.teledrive.resources.settings_section_notifications_subtitle
 import com.drdisagree.teledrive.resources.settings_section_notifications_title
 import com.drdisagree.teledrive.resources.settings_section_permissions_subtitle
@@ -51,6 +54,11 @@ enum class SettingsSectionType(
         Res.string.settings_section_storage_title,
         Res.string.settings_section_storage_subtitle,
         Icons.Filled.Storage
+    ),
+    SECURITY(
+        Res.string.settings_section_security_title,
+        Res.string.settings_section_security_subtitle,
+        Icons.Filled.Lock
     ),
     PERMISSIONS(
         Res.string.settings_section_permissions_title,
