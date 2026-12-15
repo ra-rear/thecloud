@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.drdisagree.teledrive.core.common.AppResult
+import com.drdisagree.teledrive.core.files.DeleteConsentRequest
 import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.domain.model.FileCategory
 import com.drdisagree.teledrive.domain.model.DriveFile
@@ -26,6 +27,8 @@ import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.files_share_needs_local
 import com.drdisagree.teledrive.resources.files_copied_all
 import com.drdisagree.teledrive.resources.files_copied_partial
+import com.drdisagree.teledrive.resources.files_kept_offline_copies
+import com.drdisagree.teledrive.resources.files_removed_local_copies
 import com.drdisagree.teledrive.resources.message_moved_count
 import com.drdisagree.teledrive.resources.note_edit_action
 import com.drdisagree.teledrive.resources.note_not_editable
@@ -244,6 +247,51 @@ class SearchViewModel(
 
     fun dismissRename() {
         _renameTarget.value = null
+    }
+
+    private val _deleteConsentRequests =
+        MutableSharedFlow<DeleteConsentRequest>(extraBufferCapacity = 1)
+    val deleteConsentRequests = _deleteConsentRequests.asSharedFlow()
+    private var pendingLocalCopyIds: List<String> = emptyList()
+
+    fun deleteLocalCopies() {
+        val ids = selection.value.toList()
+        clearSelection()
+        removeLocalCopies(ids)
+    }
+
+    fun retryLocalCopyRemoval() {
+        removeLocalCopies(pendingLocalCopyIds)
+    }
+
+    private fun removeLocalCopies(ids: List<String>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            when (val result = fileRepository.deleteLocalCopy(ids)) {
+                is AppResult.Success -> {
+                    val consent = result.value.consentRequest
+                    if (consent != null) {
+                        pendingLocalCopyIds = ids
+                        _deleteConsentRequests.tryEmit(consent)
+                    } else {
+                        pendingLocalCopyIds = emptyList()
+                        val kept = result.value.keptOffline
+                        _messages.tryEmit(
+                            if (kept > 0 && result.value.deletedCount == 0) {
+                                UiText.Resource(Res.string.files_kept_offline_copies, kept)
+                            } else {
+                                UiText.Resource(
+                                    Res.string.files_removed_local_copies,
+                                    result.value.deletedCount
+                                )
+                            }
+                        )
+                    }
+                }
+
+                is AppResult.Failure -> _messages.tryEmit(result.error.toUiText())
+            }
+        }
     }
 
     fun moveSelected(targetFolderId: String?) {
