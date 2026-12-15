@@ -3,6 +3,7 @@ package com.drdisagree.teledrive.presentation.platform
 import android.app.Activity
 import android.os.Environment
 import androidx.activity.compose.LocalActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
@@ -34,6 +35,7 @@ import com.drdisagree.teledrive.domain.model.AppTheme
 import com.drdisagree.teledrive.domain.model.LauncherIcon
 import com.drdisagree.teledrive.domain.model.UserPreferences
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
+import com.drdisagree.teledrive.presentation.applock.requireDeviceOwner
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.settings_launcher_icon_note
 import androidx.compose.foundation.layout.Box
@@ -157,6 +159,18 @@ fun ProvidePlatformActions(content: @Composable () -> Unit) {
 
     val imageClipboard = remember(context) { AndroidImageClipboard(context.applicationContext) }
 
+    val deviceOwnerGate = remember(activity) {
+        DeviceOwnerGate { title, subtitle, onDenied, onConfirmed ->
+            requireDeviceOwner(
+                activity = activity as? FragmentActivity,
+                title = title,
+                subtitle = subtitle,
+                onDenied = onDenied,
+                onConfirmed = onConfirmed
+            )
+        }
+    }
+
     val consentCallback = remember { CallbackHolder<Boolean>() }
     val consentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -264,6 +278,7 @@ fun ProvidePlatformActions(content: @Composable () -> Unit) {
         LocalMultiFilePicker provides multiFilePicker,
         LocalFileSharer provides fileSharer,
         LocalImageClipboard provides imageClipboard,
+        LocalDeviceOwnerGate provides deviceOwnerGate,
         LocalDeleteConsentLauncher provides deleteConsentLauncher,
         LocalPermissionRequester provides permissionRequester,
         LocalSystemScreens provides systemScreens,
