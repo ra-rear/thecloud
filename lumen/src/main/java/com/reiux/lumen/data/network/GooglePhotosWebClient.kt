@@ -765,7 +765,7 @@ class GooglePhotosWebClient(context: Context) {
         val width = row?.optJSONArray(1)?.optInt(1)?.takeIf { it > 0 } ?: extRow?.optInt(6)?.takeIf { it > 0 }
         val height = row?.optJSONArray(1)?.optInt(2)?.takeIf { it > 0 } ?: extRow?.optInt(7)?.takeIf { it > 0 }
         val ts = row?.optLong(2, 0L)?.takeIf { it > 0L } ?: extRow?.optLong(3, 0L)?.takeIf { it > 0L }
-        val timezoneOffset = row?.optInt(4, 0)?.takeIf { row?.opt(4) != null }
+        val timezoneOffset = row?.optInt(4, 0)?.takeIf { row?.opt(4) != null }?.div(1000)
         val durationMs = extMap?.optJSONArray("76647426")?.optLong(0, -1L)?.takeIf { it > 0L }
         val isFav = extMap?.optJSONArray("163238866")?.optBoolean(0, false) ?: false
         val isArchived = row?.optBoolean(13, false) ?: false
