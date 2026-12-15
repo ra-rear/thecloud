@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -98,6 +99,7 @@ import com.drdisagree.teledrive.presentation.components.rememberKeyboardCollecti
 import com.drdisagree.teledrive.presentation.components.rememberPointerItems
 import com.drdisagree.teledrive.presentation.components.rememberToolbarLift
 import com.drdisagree.teledrive.presentation.components.skeleton.CollectionSkeleton
+import com.drdisagree.teledrive.presentation.platform.LocalDeleteConsentLauncher
 import com.drdisagree.teledrive.presentation.platform.LocalPlatformCapabilities
 import com.drdisagree.teledrive.presentation.platform.LocalFileSharer
 import com.drdisagree.teledrive.presentation.preview.PreviewSequence
@@ -110,6 +112,7 @@ import com.drdisagree.teledrive.resources.app_search_drive
 import com.drdisagree.teledrive.resources.app_search_files
 import com.drdisagree.teledrive.resources.app_search_name_filter_type
 import com.drdisagree.teledrive.resources.common_actions
+import com.drdisagree.teledrive.resources.common_free_space
 import com.drdisagree.teledrive.resources.common_add_favorites
 import com.drdisagree.teledrive.resources.common_back
 import com.drdisagree.teledrive.resources.common_clear
@@ -206,6 +209,14 @@ fun SearchScreen(
     }
     LaunchedEffect(Unit) {
         viewModel.noteEditRequests.collect { (fileId, title) -> onEditNote(fileId, title) }
+    }
+    val deleteConsentLauncher = LocalDeleteConsentLauncher.current
+    LaunchedEffect(Unit) {
+        viewModel.deleteConsentRequests.collect { request ->
+            deleteConsentLauncher.launch(request) { granted ->
+                if (granted) viewModel.retryLocalCopyRemoval()
+            }
+        }
     }
 
     AppBackHandler(enabled = state.selectionMode) { viewModel.clearSelection() }
@@ -649,6 +660,14 @@ private fun searchSelectionActions(
                 icon = Icons.Filled.ContentCopy
             ) { onCopy() }
         )
+        if (state.capabilities.canFreeUpSpace) {
+            add(
+                MenuAction(
+                    label = stringResource(Res.string.common_free_space),
+                    icon = Icons.Filled.CleaningServices
+                ) { viewModel.deleteLocalCopies() }
+            )
+        }
         add(
             MenuAction(
                 label = stringResource(
