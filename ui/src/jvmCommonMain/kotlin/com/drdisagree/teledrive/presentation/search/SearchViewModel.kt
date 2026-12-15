@@ -48,6 +48,7 @@ class SearchViewModel(
     val clickSelection: StateFlow<Boolean> = _clickSelection.asStateFlow()
 
     private val query = MutableStateFlow("")
+    private val folderScope = MutableStateFlow(savedStateHandle.toRoute<Route.Search>().folderId)
     private val filters = MutableStateFlow(
         SearchFilters(
             category = savedStateHandle.toRoute<Route.Search>().category
@@ -58,9 +59,10 @@ class SearchViewModel(
 
     private val results = combine(
         query.debounce(250.milliseconds).distinctUntilChanged(),
-        filters
-    ) { text, filterValues -> text to filterValues }
-        .flatMapLatest { (text, filterValues) ->
+        filters,
+        folderScope
+    ) { text, filterValues, scopeFolder -> Triple(text, filterValues, scopeFolder) }
+        .flatMapLatest { (text, filterValues, scopeFolder) ->
             if (text.isBlank() && filterValues.category == null &&
                 !filterValues.backedUpOnly && !filterValues.notBackedUpOnly &&
                 filterValues.minSizeMb == null
@@ -70,6 +72,8 @@ class SearchViewModel(
                 searching.update { true }
                 fileRepository.observeFiles(
                     FileQuerySpec(
+                        folderId = scopeFolder,
+                        filterByFolder = scopeFolder != null,
                         nameQuery = text.takeIf { it.isNotBlank() },
                         categories = filterValues.category?.let { listOf(it) } ?: emptyList(),
                         backedUpOnly = filterValues.backedUpOnly,
@@ -85,6 +89,14 @@ class SearchViewModel(
                 }
             }
         }
+
+    private val folderName: Flow<String?> = folderScope.flatMapLatest { id ->
+        if (id == null) flowOf(null) else fileRepository.observeFolder(id).map { it?.name }
+    }
+
+    fun clearFolderScope() {
+        folderScope.value = null
+    }
 
     private val folderResults = combine(
         query.debounce(250.milliseconds).distinctUntilChanged(),
@@ -117,7 +129,7 @@ class SearchViewModel(
             searching = isSearching,
             searched = text.isNotBlank() || filterValues != SearchFilters()
         )
-    }
+    }.combine(folderName) { state, name -> state.copy(folderName = name) }
 
     val uiState: StateFlow<SearchUiState> = combine(base, selection) { state, selected ->
         // Results change as the query does, so a selection cannot outlive them.
