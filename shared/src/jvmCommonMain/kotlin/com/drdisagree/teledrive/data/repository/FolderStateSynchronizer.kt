@@ -72,11 +72,7 @@ class FolderStateSynchronizer(
         applyLocally(chatId, state)
 
         val staging = File(storagePaths.cacheDir, RemoteFolderState.FILE_NAME)
-        val payload = FolderStateCodec.encode(state).toByteArray(Charsets.UTF_8)
-        val prefs = settingsRepository.preferences.first()
-        staging.writeBytes(
-            if (prefs.encryptFiles && prefs.keyBackupCreated) seal(payload) else payload
-        )
+        staging.writeBytes(FolderStateCodec.encode(state).toByteArray(Charsets.UTF_8))
         try {
             telegramClient.uploadDocument(
                 chatId = chatId,
@@ -95,15 +91,6 @@ class FolderStateSynchronizer(
         }
         tombstoneDao.deleteOlderThan(deletionCutoff())
         indexMessageId = state.indexMessageId
-    }
-
-    /**
-     * Sealed with the content key when encryption is on; older plaintext documents stay readable by
-     * the magic header.
-     */
-    private fun seal(payload: ByteArray): ByteArray {
-        val key = wrappedKeyRepository.get(CryptoKeys.CONTENT) ?: return payload
-        return MAGIC + streamCrypto.encryptBytes(key, payload)
     }
 
     private fun unseal(blob: ByteArray): String? {
