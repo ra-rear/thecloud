@@ -310,6 +310,8 @@
     <string name="files_add_files">Upload files</string>
     <string name="files_add_folder">Upload folder</string>
     <string name="files_archive">Archive</string>
+    <string name="files_change_icon">Change icon</string>
+    <string name="files_default_icon">Default icon</string>
     <string name="files_back_import_appear">Files you back up or import appear here.</string>
     <string name="files_copy">Copy to…</string>
     <string name="files_copy_here">Copy here</string>

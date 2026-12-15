@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TopAppBar
+import com.drdisagree.teledrive.presentation.components.FolderGlyph
 import com.drdisagree.teledrive.presentation.components.glass.SlidingGlassSegmentBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -490,11 +491,7 @@ private fun CollectionMediaGrid(
                             .clickable { onOpenFolder(folder.id) }
                             .padding(8.dp)
                     ) {
-                        Icon(
-                            Icons.Filled.Folder,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                        FolderGlyph(icon = folder.icon)
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = folder.name,
