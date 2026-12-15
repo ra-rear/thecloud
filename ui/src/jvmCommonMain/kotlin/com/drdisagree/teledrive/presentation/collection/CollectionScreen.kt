@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TopAppBar
+import com.drdisagree.teledrive.presentation.components.glass.SlidingGlassSegmentBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -443,22 +444,20 @@ private fun CollectionMediaGrid(
     contentPadding: PaddingValues
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
+        val entries = CollectionMediaFilter.entries.filter {
+            it != CollectionMediaFilter.ALBUMS || folders.isNotEmpty()
+        }
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = contentPadding.calculateTopPadding())
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(top = contentPadding.calculateTopPadding(), bottom = 4.dp),
+            contentAlignment = Alignment.Center
         ) {
-            CollectionMediaFilter.entries.forEach { entry ->
-                if (entry == CollectionMediaFilter.ALBUMS && folders.isEmpty()) return@forEach
-                FilterChip(
-                    selected = filter == entry,
-                    onClick = { onFilter(entry) },
-                    label = { Text(entry.label) }
-                )
-            }
+            SlidingGlassSegmentBar(
+                labels = entries.map { it.label },
+                selectedIndex = entries.indexOf(filter).coerceAtLeast(0),
+                onSelectIndex = { index -> onFilter(entries[index]) }
+            )
         }
         if (filter == CollectionMediaFilter.ALBUMS) {
             LazyVerticalGrid(
