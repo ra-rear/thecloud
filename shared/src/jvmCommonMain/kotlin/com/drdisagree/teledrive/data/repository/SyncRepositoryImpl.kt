@@ -539,6 +539,7 @@ class SyncRepositoryImpl(
                 ?: manifest?.archived ?: existing?.isArchived ?: false,
             isFavorite = local?.isFavorite?.takeIf { choice.keepsLocal { it.favorite } }
                 ?: manifest?.favorite ?: existing?.isFavorite ?: false,
+            isPinned = existing?.isPinned == true,
             isAvailableOffline = existing?.isAvailableOffline == true,
             isEncrypted = manifest?.encrypted ?: false,
             width = manifest?.width ?: existing?.width,

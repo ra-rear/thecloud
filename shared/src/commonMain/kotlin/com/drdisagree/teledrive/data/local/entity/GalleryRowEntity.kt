@@ -4,6 +4,7 @@ import androidx.room.Embedded
 
 data class GalleryRowEntity(
     val isHeader: Int,
-    val day: String,
+    /** Null for the pinned section header and its media. */
+    val day: String?,
     @Embedded val file: FileEntity?
 )

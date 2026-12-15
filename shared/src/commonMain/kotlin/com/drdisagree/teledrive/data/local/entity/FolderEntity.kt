@@ -27,6 +27,8 @@ data class FolderEntity(
     val isHidden: Boolean = false,
     val isArchived: Boolean = false,
     val isFavorite: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val isPinned: Boolean = false,
     val isAvailableOffline: Boolean = false,
     val icon: String? = null,
     val trashedAt: Long? = null,

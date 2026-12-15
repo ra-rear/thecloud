@@ -9,6 +9,7 @@ data class SelectionCapabilities(
     val canFreeUpSpace: Boolean = false,
     val anyNotAvailableOffline: Boolean = false,
     val anyUnfavorited: Boolean = false,
+    val anyUnpinned: Boolean = false,
     val canEditNote: Boolean = false,
     val soleLocalPath: String? = null,
     val soleFolderId: String? = null
@@ -20,6 +21,7 @@ data class SelectionCapabilities(
             canFreeUpSpace = files.any { it.hasRemoteCopy && it.hasLocalCopy },
             anyNotAvailableOffline = files.any { !it.isAvailableOffline },
             anyUnfavorited = files.any { !it.isFavorite },
+            anyUnpinned = files.any { !it.isPinned },
             canEditNote = files.singleOrNull()?.let { MimeTypes.isText(it.mimeType) } == true,
             soleLocalPath = files.singleOrNull()?.localPath,
             soleFolderId = files.singleOrNull()?.takeUnless { it.isArchived }?.folderId

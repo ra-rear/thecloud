@@ -162,13 +162,18 @@ class GalleryViewModel(
         field: FileSortField,
         direction: SortDirection
     ): List<MediaAlbum> {
-        val sorted = when (field) {
-            FileSortField.NAME ->
-                albums.sortedWith(compareBy { NaturalOrder.key(it.name.orEmpty()) })
+        fun List<MediaAlbum>.byField(): List<MediaAlbum> {
+            val sorted = when (field) {
+                FileSortField.NAME ->
+                    sortedWith(compareBy { NaturalOrder.key(it.name.orEmpty()) })
 
-            else -> albums.sortedBy { it.latestAt }
+                else -> sortedBy { it.latestAt }
+            }
+            return if (direction == SortDirection.DESCENDING) sorted.reversed() else sorted
         }
-        return if (direction == SortDirection.DESCENDING) sorted.reversed() else sorted
+        // Pinned albums stay on top whichever direction is chosen.
+        val (pinned, rest) = albums.partition { it.isPinned }
+        return pinned.byField() + rest.byField()
     }
 
     /** The Favorites album shown first in the album grid, like the official app. */
@@ -292,6 +297,7 @@ class GalleryViewModel(
         return fileRepository.pagedGallery(spec).map { data ->
             data.map { entry ->
                 when (entry) {
+                    GalleryEntry.PinnedHeader -> GalleryListItem.PinnedHeader(scope)
                     is GalleryEntry.Day -> GalleryListItem.DayHeader(entry.dayStartMillis, scope)
                     is GalleryEntry.Item -> GalleryListItem.Media(entry.file, scope)
                 }
@@ -513,6 +519,10 @@ class GalleryViewModel(
         viewModelScope.launch { fileRepository.setFolderFavorite(folderId, favorite) }
     }
 
+    fun setAlbumPinned(folderId: String, pinned: Boolean) {
+        viewModelScope.launch { fileRepository.setFolderPinned(folderId, pinned) }
+    }
+
     fun setAlbumAvailableOffline(folderId: String, available: Boolean) {
         viewModelScope.launch {
             val queued = makeAvailableOffline(emptyList(), listOf(folderId), available)
@@ -571,6 +581,12 @@ class GalleryViewModel(
         val ids = selection.value.toList()
         clearSelection()
         viewModelScope.launch { fileRepository.setFilesFavorite(ids, favorite) }
+    }
+
+    fun pinSelected(pinned: Boolean) {
+        val ids = selection.value.toList()
+        clearSelection()
+        viewModelScope.launch { fileRepository.setFilesPinned(ids, pinned) }
     }
 
     fun setSelectedAvailableOffline(available: Boolean) {

@@ -36,4 +36,9 @@ data class FilesUiState(
         get() = selectionMode &&
                 !capabilities.anyUnfavorited &&
                 folders.filter { it.id in folderSelection }.all { it.isFavorite }
+
+    val allSelectedPinned: Boolean
+        get() = selectionMode &&
+                !capabilities.anyUnpinned &&
+                folders.filter { it.id in folderSelection }.all { it.isPinned }
 }
