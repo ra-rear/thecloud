@@ -45,7 +45,8 @@ class AndroidThumbnailStore(
     private val generationSemaphore = Semaphore(3)
 
     override suspend fun thumbnailBytes(fileId: String): ByteArray? {
-        if (!settingsRepository.preferences.first().linkPreviews && isNote(fileId)) {
+        // Only notes care about link previews, so most requests skip the settings read.
+        if (isNote(fileId) && !settingsRepository.preferences.first().linkPreviews) {
             thumbnailDao.delete(fileId)
             return null
         }
