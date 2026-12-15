@@ -13,9 +13,7 @@ import android.media.ThumbnailUtils
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Size
-import com.drdisagree.teledrive.core.crypto.CryptoKeys
 import com.drdisagree.teledrive.core.crypto.StreamCrypto
-import com.drdisagree.teledrive.core.crypto.WrappedKeyRepository
 import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.core.files.Urls
 import com.drdisagree.teledrive.core.telegram.TelegramClient
@@ -41,7 +39,6 @@ class AndroidThumbnailStore(
     private val thumbnailDao: ThumbnailDao,
     private val telegramClient: TelegramClient,
     private val streamCrypto: StreamCrypto,
-    private val wrappedKeyRepository: WrappedKeyRepository,
     private val settingsRepository: SettingsRepository
 ) : ThumbnailStore {
 
@@ -108,7 +105,7 @@ class AndroidThumbnailStore(
         } else {
             val iconFileId = entity.iconFileId
             if (iconFileId != null) {
-                fetchIconBytes(entity, iconFileId) ?: fetchRemoteThumbnail(entity)
+                fetchIconBytes(iconFileId) ?: fetchRemoteThumbnail(entity)
             } else {
                 fetchRemoteThumbnail(entity)
             }
@@ -127,9 +124,14 @@ class AndroidThumbnailStore(
 
     override suspend fun storeFromStream(fileId: String, parts: List<MediaPart>, encrypted: Boolean) {
         if (hasThumbnail(fileId)) return
-        val key = if (encrypted) wrappedKeyRepository.get(CryptoKeys.CONTENT) ?: return else null
         generationSemaphore.withPermit {
-            val frame = PartedMediaByteSource(telegramClient, streamCrypto, parts, encrypted, key)
+            val frame = PartedMediaByteSource(
+                telegramClient,
+                streamCrypto,
+                parts,
+                encrypted = false,
+                contentKey = null
+            )
                 .use { source -> runCatching { streamedVideoFrame(source) }.getOrNull() }
                 ?: return@withPermit
             save(fileId, toJpeg(frame))
@@ -317,7 +319,7 @@ class AndroidThumbnailStore(
             }
         }
 
-    private suspend fun fetchIconBytes(entity: FileEntity, iconFileId: String): ByteArray? {
+    private suspend fun fetchIconBytes(iconFileId: String): ByteArray? {
         var readyPath: String? = null
         val rawRemoteFileId = iconFileId.substringBefore(":")
         runCatching {
@@ -328,13 +330,7 @@ class AndroidThumbnailStore(
             }
         }
         val path = readyPath ?: return null
-        val rawBytes = runCatching { File(path).readBytes() }.getOrNull() ?: return null
-        return if (entity.isEncrypted) {
-            val key = wrappedKeyRepository.get(CryptoKeys.CONTENT) ?: return null
-            runCatching { streamCrypto.decryptBytes(key, rawBytes) }.getOrNull()
-        } else {
-            rawBytes
-        }
+        return runCatching { File(path).readBytes() }.getOrNull()
     }
 
     private suspend fun fetchRemoteThumbnail(entity: FileEntity): ByteArray? {
