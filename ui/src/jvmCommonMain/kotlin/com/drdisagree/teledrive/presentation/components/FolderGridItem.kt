@@ -87,12 +87,7 @@ fun FolderGridItem(
                 .aspectRatio(1f),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Filled.Folder,
-                contentDescription = null,
-                modifier = Modifier.size(48.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
+            FolderGlyph(icon = folder.icon, modifier = Modifier.size(48.dp))
             SelectionCheckBadge(
                 visible = checked,
                 contentDescription = stringResource(Res.string.common_content_description_selected),

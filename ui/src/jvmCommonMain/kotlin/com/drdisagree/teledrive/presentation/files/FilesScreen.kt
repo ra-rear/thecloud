@@ -1,5 +1,6 @@
 package com.drdisagree.teledrive.presentation.files
 
+import com.drdisagree.teledrive.presentation.components.FolderIconDialog
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassBackdrop
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.heightIn
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OfflinePin
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
@@ -201,6 +203,7 @@ import com.drdisagree.teledrive.resources.files_add_files
 import com.drdisagree.teledrive.resources.files_add_folder
 import com.drdisagree.teledrive.resources.files_archive
 import com.drdisagree.teledrive.resources.files_back_import_appear
+import com.drdisagree.teledrive.resources.files_change_icon
 import com.drdisagree.teledrive.resources.files_copy
 import com.drdisagree.teledrive.resources.files_copy_here
 import com.drdisagree.teledrive.resources.files_copy_to
@@ -273,6 +276,7 @@ fun FilesScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showCreateFolder by remember { mutableStateOf(false) }
+    var iconTarget by remember { mutableStateOf<DriveFolder?>(null) }
     var confirmDeleteLocal by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showAddMenu by remember { mutableStateOf(false) }
@@ -421,6 +425,16 @@ fun FilesScreen(
                         icon = Icons.Filled.DriveFileRenameOutline
                     ) { viewModel.requestRenameSelected() }
                 )
+            }
+            state.folderSelection.singleOrNull()?.let { soleFolderId ->
+                state.folders.firstOrNull { it.id == soleFolderId }?.let { soleFolder ->
+                    add(
+                        MenuAction(
+                            label = stringResource(Res.string.files_change_icon),
+                            icon = Icons.Filled.Palette
+                        ) { iconTarget = soleFolder }
+                    )
+                }
             }
             if (filesOnly) {
                 add(
@@ -990,9 +1004,18 @@ fun FilesScreen(
             }
         )
     }
+    iconTarget?.let { target ->
+        FolderIconDialog(
+            current = target.icon,
+            onSave = { icon ->
+                iconTarget = null
+                viewModel.setFolderIcon(target.id, icon)
+            },
+            onDismiss = { iconTarget = null }
+        )
+    }
     if (showCreateFolder) {
-        RenameDialog(
-            title = stringResource(Res.string.files_new_folder),
+        RenameDialog(            title = stringResource(Res.string.files_new_folder),
             initialValue = "",
             confirmLabel = stringResource(Res.string.common_create),
             onConfirm = {

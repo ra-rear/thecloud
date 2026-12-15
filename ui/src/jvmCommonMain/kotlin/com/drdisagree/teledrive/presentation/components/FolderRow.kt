@@ -87,11 +87,7 @@ fun FolderRow(
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Filled.Folder,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
+            FolderGlyph(icon = folder.icon)
             SelectionCheckBadge(
                 visible = checked,
                 contentDescription = stringResource(Res.string.common_content_description_selected),

@@ -228,6 +228,9 @@ interface FolderDao {
     @Query("UPDATE folders SET isAvailableOffline = :available WHERE id = :id")
     suspend fun setAvailableOffline(id: String, available: Boolean)
 
+    @Query("UPDATE folders SET icon = :icon, changedAt = :changedAt WHERE id = :id")
+    suspend fun setIcon(id: String, icon: String?, changedAt: Long)
+
     @Query("UPDATE folders SET isHidden = :hidden, changedAt = :changedAt WHERE id = :id")
     suspend fun setHidden(id: String, hidden: Boolean, changedAt: Long)
 
