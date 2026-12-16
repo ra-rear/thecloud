@@ -16,6 +16,7 @@ import com.reiux.lumen.data.network.GooglePhotosWebAlbum
 import com.reiux.lumen.data.network.GooglePhotosWebClient
 import com.reiux.lumen.data.network.GooglePhotosWebItem
 import com.reiux.lumen.data.repository.AccountRepository
+import com.reiux.lumen.util.LumenLogger
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -656,6 +657,9 @@ class GPhotosTransferManager(
     }
 
     private suspend fun awaitUpload(item: GooglePhotosWebItem, fileId: String): Boolean {
+        var lastBytes = -1L
+        var lastProgressAt = System.currentTimeMillis()
+        var retried = false
         while (true) {
             if (uploadsCancelled || itemCancelled(item.mediaKey)) {
                 updateItem(item.mediaKey) {
@@ -666,14 +670,23 @@ class GPhotosTransferManager(
             val task = transferRepository.latestForFile(fileId)
             if (task != null) {
                 itemTransferIds[item.mediaKey] = task.id
+                val wantPaused = state.value.uploadPaused || itemPaused(item.mediaKey)
                 updateItem(item.mediaKey) {
                     it.copy(
+                        uploadStage = when {
+                            wantPaused && it.uploadStage == GPhotosCopyStage.RUNNING ->
+                                GPhotosCopyStage.PAUSED
+
+                            !wantPaused && it.uploadStage == GPhotosCopyStage.PAUSED ->
+                                GPhotosCopyStage.RUNNING
+
+                            else -> it.uploadStage
+                        },
                         uploadTotal = task.sizeBytes.takeIf { size -> size > 0L } ?: it.uploadTotal,
                         uploadBytes = task.transferredBytes,
                         uploadSpeed = task.speedBytesPerSecond
                     )
                 }
-                val wantPaused = state.value.uploadPaused || itemPaused(item.mediaKey)
                 if (appliedTransferPause[task.id] != wantPaused) {
                     appliedTransferPause[task.id] = wantPaused
                     runCatching {
@@ -681,6 +694,67 @@ class GPhotosTransferManager(
                             transferRepository.pause(task.id)
                         } else {
                             transferRepository.resume(task.id)
+                        }
+                    }
+                }
+
+                // If the transfer was paused from outside (queue pause, worker restart),
+                // resume it unless the copy itself is paused.
+                if (!wantPaused && task.state == TransferState.PAUSED) {
+                    runCatching { transferRepository.resume(task.id) }
+                }
+
+                // A transfer that stops moving (stuck upload, blocked account, ...) must not
+                // freeze the whole copy: re-queue it once, then fail the item.
+                val now = System.currentTimeMillis()
+                if (task.transferredBytes > lastBytes) {
+                    lastBytes = task.transferredBytes
+                    lastProgressAt = now
+                } else if (!wantPaused) {
+                    val limit = if (task.state == TransferState.RUNNING) {
+                        STALL_RUNNING_TIMEOUT_MS
+                    } else {
+                        STALL_QUEUED_TIMEOUT_MS
+                    }
+                    if (now - lastProgressAt > limit) {
+                        if (!retried) {
+                            retried = true
+                            lastProgressAt = now
+                            LumenLogger.w("CopyItem") {
+                                "No progress for ${limit}ms, re-queueing ${task.id}"
+                            }
+                            runCatching { transferRepository.cancel(task.id) }
+                            appliedTransferPause.remove(task.id)
+                            itemTransferIds.remove(item.mediaKey)
+                            updateItem(item.mediaKey) {
+                                it.copy(
+                                    uploadStage = GPhotosCopyStage.QUEUED,
+                                    uploadBytes = 0L,
+                                    uploadSpeed = 0L
+                                )
+                            }
+                            if (transferRepository.enqueueUpload(fileId) is AppResult.Failure) {
+                                updateItem(item.mediaKey) {
+                                    it.copy(
+                                        uploadStage = GPhotosCopyStage.FAILED,
+                                        error = "Could not re-queue upload"
+                                    )
+                                }
+                                return false
+                            }
+                        } else {
+                            LumenLogger.w("CopyItem") {
+                                "Upload stalled again, giving up on ${task.id}"
+                            }
+                            runCatching { transferRepository.cancel(task.id) }
+                            updateItem(item.mediaKey) {
+                                it.copy(
+                                    uploadStage = GPhotosCopyStage.FAILED,
+                                    uploadSpeed = 0L,
+                                    error = "Upload stalled"
+                                )
+                            }
+                            return false
                         }
                     }
                 }
@@ -778,5 +852,7 @@ class GPhotosTransferManager(
         const val PAUSE_POLL_MS = 250L
         const val MAX_ALBUM_PAGES = 500
         const val MAX_HISTORY = 20
+        const val STALL_RUNNING_TIMEOUT_MS = 60_000L
+        const val STALL_QUEUED_TIMEOUT_MS = 180_000L
     }
 }

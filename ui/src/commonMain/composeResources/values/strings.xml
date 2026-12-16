@@ -498,8 +498,8 @@
     <string name="copy_confirm_cancel_item_title">Cancel this file?</string>
     <string name="copy_confirm_cancel_item_message">The copy of this file will stop.</string>
     <string name="copy_item_skipped">Already available in drive</string>
-    <string name="copy_item_downloading">Downloading… %1$d%%</string>
-    <string name="copy_item_uploading">Uploading… %1$d%%</string>
+    <string name="copy_item_downloading">Downloading… %1$d</string>
+    <string name="copy_item_uploading">Uploading… %1$d</string>
     <string name="copy_item_paused">Paused</string>
     <string name="copy_item_copied">Copied</string>
     <string name="copy_item_cancelled">Cancelled</string>

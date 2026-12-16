@@ -545,9 +545,9 @@ private fun itemStatusText(item: GPhotosCopyItem): String = when {
         stringResource(Res.string.copy_item_cancelled)
     item.uploadStage == GPhotosCopyStage.DONE -> stringResource(Res.string.copy_item_copied)
     item.downloadStage == GPhotosCopyStage.RUNNING ->
-        stringResource(Res.string.copy_item_downloading, (item.downloadFraction * 100).toInt())
+        stringResource(Res.string.copy_item_downloading, (item.downloadFraction * 100).toInt()) + "%"
     item.uploadStage == GPhotosCopyStage.RUNNING ->
-        stringResource(Res.string.copy_item_uploading, (item.uploadFraction * 100).toInt())
+        stringResource(Res.string.copy_item_uploading, (item.uploadFraction * 100).toInt()) + "%"
     item.downloadStage == GPhotosCopyStage.PAUSED ||
             item.uploadStage == GPhotosCopyStage.PAUSED ->
         stringResource(Res.string.copy_item_paused)
