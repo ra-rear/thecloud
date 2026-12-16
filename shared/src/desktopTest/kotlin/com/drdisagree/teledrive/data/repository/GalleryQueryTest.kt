@@ -108,7 +108,7 @@ class GalleryQueryTest {
             .load(PagingSource.LoadParams.Refresh(key = null, loadSize = 50, placeholdersEnabled = true))
         val page = result as PagingSource.LoadResult.Page
         assertEquals(0, page.itemsAfter)
-        return page.data.map { row -> row.file?.id ?: row.day }
+        return page.data.map { row -> row.file?.id ?: row.day.orEmpty() }
     }
 
     private fun at(year: Int, month: Int, day: Int, hour: Int): Long =
