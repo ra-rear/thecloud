@@ -249,7 +249,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     webClient = lumenEngine.photosWebClient,
                     accountRepository = lumenEngine.accountRepository,
                     fileRepository = fileRepository,
-                    transferRepository = transferRepository
+                    transferRepository = transferRepository,
+                    transferScheduler = transferScheduler,
+                    settingsRepository = settingsRepository
                 )
             }
             val copyController = remember(gphotosCopy) {
