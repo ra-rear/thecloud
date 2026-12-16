@@ -3,6 +3,7 @@ package com.reiux.lumen.util
 import android.content.Context
 import android.database.ContentObserver
 import android.os.Build
+import android.os.Environment
 import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
@@ -577,7 +578,9 @@ class FolderWatcherManager(
             return highestId
         }
 
-        private const val PRIMARY_STORAGE_ROOT = "/storage/emulated/0"
+        // Per-user storage root: a cloned app or secondary user sees /storage/emulated/<userId>.
+        private val PRIMARY_STORAGE_ROOT: String =
+            Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
 
         private fun isSymbolicLink(file: File): Boolean = try {
             Files.isSymbolicLink(file.toPath())
