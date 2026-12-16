@@ -100,6 +100,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -108,6 +109,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -137,6 +141,10 @@ import com.reiux.lumen.ui.components.ExpressiveTonalButton
 import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.reiux.lumen.ui.components.GroupPosition
 import com.reiux.lumen.ui.components.LocalFoldPosture
+import com.reiux.lumen.ui.components.NullableStringListSaver
+import com.reiux.lumen.ui.components.PartialMediaAccessBanner
+import com.reiux.lumen.util.MediaPermissionState
+import com.reiux.lumen.util.mediaPermissionState
 import com.reiux.lumen.ui.components.PlayfulCompletionCelebration
 import com.reiux.lumen.ui.components.TabletopSplitLayout
 import com.reiux.lumen.ui.components.animatedGroupedCardShape
@@ -305,10 +313,25 @@ fun BackupScreen(
         }
     }
 
-    var pendingPickedUriStrings by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    var pendingPickedUriStrings by rememberSaveable(stateSaver = NullableStringListSaver) {
+        mutableStateOf<List<String>?>(null)
+    }
+    var mediaPermissionState by remember { mutableStateOf(context.mediaPermissionState()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                mediaPermissionState = context.mediaPermissionState()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
     LaunchedEffect(incomingShareUris) {
         if (incomingShareUris.isNotEmpty()) {
-            pendingPickedUriStrings = ArrayList(incomingShareUris.map { it.toString() })
+            pendingPickedUriStrings = incomingShareUris.map { it.toString() }
             onIncomingShareConsumed()
         }
     }
@@ -356,7 +379,7 @@ fun BackupScreen(
         contract = ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris ->
         if (uris.isNotEmpty()) {
-            pendingPickedUriStrings = ArrayList(uris.map { it.toString() })
+            pendingPickedUriStrings = uris.map { it.toString() }
         }
     }
 
@@ -373,7 +396,7 @@ fun BackupScreen(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
-            pendingPickedUriStrings = ArrayList(uris.map { it.toString() })
+            pendingPickedUriStrings = uris.map { it.toString() }
         }
     }
 
@@ -443,6 +466,10 @@ fun BackupScreen(
                                     onNavigateToAccounts = onNavigateToAccounts,
                                     modifier = Modifier.onGloballyPositioned { accountCardTopPx = it.positionInParent().y.toInt() }
                                 )
+
+                                if (mediaPermissionState == MediaPermissionState.PartialOnly) {
+                                    PartialMediaAccessBanner()
+                                }
 
                                 if (accountBlock != null) {
                                     com.reiux.lumen.ui.components.AccountBlockCard(
@@ -521,6 +548,10 @@ fun BackupScreen(
                                 onNavigateToAccounts = onNavigateToAccounts,
                                 modifier = Modifier.onGloballyPositioned { accountCardTopPx = it.positionInParent().y.toInt() }
                             )
+
+                            if (mediaPermissionState == MediaPermissionState.PartialOnly) {
+                                PartialMediaAccessBanner()
+                            }
 
                             if (accountBlock != null) {
                                 com.reiux.lumen.ui.components.AccountBlockCard(
@@ -620,6 +651,10 @@ fun BackupScreen(
                     onNavigateToAccounts = onNavigateToAccounts,
                     modifier = Modifier.onGloballyPositioned { accountCardTopPx = it.positionInParent().y.toInt() }
                 )
+
+                if (mediaPermissionState == MediaPermissionState.PartialOnly) {
+                    PartialMediaAccessBanner()
+                }
 
                 HeroBackupCard(
                     isUploading = isUploading,

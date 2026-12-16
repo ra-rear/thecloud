@@ -19,6 +19,8 @@ import com.reiux.lumen.service.UploadForegroundService
 import com.reiux.lumen.util.FolderWatcherManager
 import com.reiux.lumen.util.LumenLogger
 import com.reiux.lumen.util.MediaFileReader
+import com.reiux.lumen.util.MediaPermissionState
+import com.reiux.lumen.util.mediaPermissionState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -315,6 +317,14 @@ class LumenEngine private constructor(private val appContext: Context) {
                 if (allAccounts.isEmpty()) return@withLock
                 val settings = settingsRepository.settings.value
                 if (!forceManual && !settings.autoBackupEnabled) {
+                    return@withLock
+                }
+
+                val permState = appContext.mediaPermissionState()
+                if (permState != MediaPermissionState.Full) {
+                    LumenLogger.w("Permissions") {
+                        "Skipping media scan: mediaPermissionState=$permState (requires Full to avoid advancing watermarks past unseen photos)"
+                    }
                     return@withLock
                 }
 

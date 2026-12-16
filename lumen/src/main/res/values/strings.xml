@@ -219,6 +219,14 @@
     <string name="manual_upload_btn_ignore">Ignore</string>
 
     <string name="account_add_dialog_title">Add Google Account</string>
+
+    <!-- Partial Media Access (Android 14+) -->
+    <string name="partial_media_access_title">Limited photo access</string>
+    <string name="partial_media_access_desc">Android only lets Lumen see photos you manually selected. Newly captured photos won\'t auto-back up until you allow full access.</string>
+    <string name="partial_media_access_btn_settings">Open App Settings</string>
+    <string name="partial_media_access_btn_all_files">All Files Access</string>
+    <string name="status_limited">Limited</string>
+    <string name="btn_fix">Fix</string>
     <string name="account_risk_title">Heads up</string>
     <string name="account_risk_body">Lumen is unofficial and may violate Google\'s Terms of Service. Google can restrict or disable an account, which can also lock you out of Gmail and Drive. Use an account you can afford to lose, and keep your original photos.</string>
     <string name="account_risk_learn_more">Learn more</string>

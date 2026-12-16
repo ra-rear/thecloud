@@ -110,6 +110,7 @@ import com.reiux.lumen.ui.components.ExpressiveTonalButton
 import com.reiux.lumen.ui.components.GoogleSignInWebViewDialog
 import com.reiux.lumen.ui.components.GroupPosition
 import com.reiux.lumen.ui.components.LocalFoldPosture
+import com.reiux.lumen.ui.components.PartialMediaAccessBanner
 import com.reiux.lumen.ui.components.TabletopSplitLayout
 import com.reiux.lumen.ui.components.animatedGroupedCardShape
 import com.reiux.lumen.ui.components.groupPositionOf
@@ -118,7 +119,11 @@ import com.reiux.lumen.ui.components.rememberExpressivePressed
 import com.reiux.lumen.ui.components.requiresAllFilesPermission
 import com.reiux.lumen.util.DeviceConditions
 import com.reiux.lumen.util.LumenLogger
+import com.reiux.lumen.util.MediaPermissionState
 import com.reiux.lumen.util.OemIntentHelper
+import com.reiux.lumen.util.mediaPermissionState
+import com.reiux.lumen.util.mediaReadPermissionsForSdk
+import com.reiux.lumen.util.openAppPermissionsSettings
 import kotlinx.coroutines.launch
 
 @Composable
@@ -155,7 +160,7 @@ fun OnboardingScreen(
     }
 
     // Dynamic permission states
-    var hasMediaPermission by remember { mutableStateOf(checkMediaPermission(context)) }
+    var mediaPermissionState by remember { mutableStateOf(context.mediaPermissionState()) }
     var hasNotificationPermission by remember { mutableStateOf(checkNotificationPermission(context)) }
     var hasBackgroundPermission by remember { mutableStateOf(DeviceConditions.isIgnoringBatteryOptimizations(context)) }
 
@@ -163,7 +168,7 @@ fun OnboardingScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                hasMediaPermission = checkMediaPermission(context)
+                mediaPermissionState = context.mediaPermissionState()
                 hasNotificationPermission = checkNotificationPermission(context)
                 hasBackgroundPermission = DeviceConditions.isIgnoringBatteryOptimizations(context)
                 if (returningFromAllFilesPermission) {
@@ -227,7 +232,7 @@ fun OnboardingScreen(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
         LumenLogger.i("Onboarding", "Permission request results: $results")
-        hasMediaPermission = checkMediaPermission(context)
+        mediaPermissionState = context.mediaPermissionState()
         hasNotificationPermission = checkNotificationPermission(context)
         hasBackgroundPermission = DeviceConditions.isIgnoringBatteryOptimizations(context)
     }
@@ -383,22 +388,13 @@ fun OnboardingScreen(
     }
 
     val requestOnboardingPermissions: () -> Unit = {
-        val permissions = mutableListOf<String>()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            permissions.add(Manifest.permission.READ_MEDIA_IMAGES)
-            permissions.add(Manifest.permission.READ_MEDIA_VIDEO)
-            permissions.add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-            permissions.add(Manifest.permission.ACCESS_MEDIA_LOCATION)
-            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissions.add(Manifest.permission.READ_MEDIA_IMAGES)
-            permissions.add(Manifest.permission.READ_MEDIA_VIDEO)
-            permissions.add(Manifest.permission.ACCESS_MEDIA_LOCATION)
-            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            permissions.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+        val permissions = buildList {
+            addAll(mediaReadPermissionsForSdk())
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                permissions.add(Manifest.permission.ACCESS_MEDIA_LOCATION)
+                add(Manifest.permission.ACCESS_MEDIA_LOCATION)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
         permissionLauncher.launch(permissions.toTypedArray())
@@ -492,7 +488,7 @@ fun OnboardingScreen(
                                         centerVertically = false
                                     )
                                     1 -> OnboardingPermissionsPage(
-                                        hasMedia = hasMediaPermission,
+                                        mediaPermissionState = mediaPermissionState,
                                         hasNotifications = hasNotificationPermission,
                                         hasBackground = hasBackgroundPermission,
                                         onRequestPermissions = requestOnboardingPermissions,
@@ -573,7 +569,7 @@ fun OnboardingScreen(
                                 Box(modifier = Modifier.weight(1f)) {
                                     OnboardingActionButton(
                                         currentPage = pagerState.currentPage,
-                                        hasMediaPermission = hasMediaPermission,
+                                        mediaPermissionState = mediaPermissionState,
                                         selectedAccount = selectedAccount,
                                         onSetAccountLater = {
                                             coroutineScope.launch {
@@ -678,7 +674,7 @@ fun OnboardingScreen(
                                     centerVertically = isTallViewport
                                 )
                                 1 -> OnboardingPermissionsPage(
-                                    hasMedia = hasMediaPermission,
+                                    mediaPermissionState = mediaPermissionState,
                                     hasNotifications = hasNotificationPermission,
                                     hasBackground = hasBackgroundPermission,
                                     onRequestPermissions = requestOnboardingPermissions,
@@ -762,7 +758,7 @@ fun OnboardingScreen(
                         Box(modifier = Modifier.weight(rightPaneWeight)) {
                             OnboardingActionButton(
                                 currentPage = pagerState.currentPage,
-                                hasMediaPermission = hasMediaPermission,
+                                mediaPermissionState = mediaPermissionState,
                                 selectedAccount = selectedAccount,
                                 onSetAccountLater = {
                                     coroutineScope.launch {
@@ -839,7 +835,7 @@ fun OnboardingScreen(
                         when (page) {
                             0 -> OnboardingWelcomePage(isTwoPane = false)
                             1 -> OnboardingPermissionsPage(
-                                hasMedia = hasMediaPermission,
+                                mediaPermissionState = mediaPermissionState,
                                 hasNotifications = hasNotificationPermission,
                                 hasBackground = hasBackgroundPermission,
                                 onRequestPermissions = requestOnboardingPermissions,
@@ -912,7 +908,7 @@ fun OnboardingScreen(
 
                         OnboardingActionButton(
                             currentPage = pagerState.currentPage,
-                            hasMediaPermission = hasMediaPermission,
+                            mediaPermissionState = mediaPermissionState,
                             selectedAccount = selectedAccount,
                             onSetAccountLater = {
                                 coroutineScope.launch {
@@ -945,13 +941,13 @@ fun OnboardingScreen(
 @Composable
 private fun OnboardingActionButton(
     currentPage: Int,
-    hasMediaPermission: Boolean,
+    mediaPermissionState: MediaPermissionState,
     selectedAccount: com.reiux.lumen.data.model.GoogleAccount?,
     onSetAccountLater: () -> Unit,
     onNext: () -> Unit
 ) {
     val buttonState = when {
-        currentPage == 1 && !hasMediaPermission -> "hidden"
+        currentPage == 1 && mediaPermissionState == MediaPermissionState.None -> "hidden"
         currentPage == 2 && selectedAccount == null -> "later"
         currentPage == 0 -> "start"
         currentPage == 5 -> "finish"
@@ -1350,7 +1346,7 @@ private fun OnboardingWelcomePage(
 // ---------------------------------------------------------------------------
 @Composable
 private fun OnboardingPermissionsPage(
-    hasMedia: Boolean,
+    mediaPermissionState: MediaPermissionState,
     hasNotifications: Boolean,
     hasBackground: Boolean,
     onRequestPermissions: () -> Unit,
@@ -1413,7 +1409,9 @@ private fun OnboardingPermissionsPage(
                 icon = Icons.Rounded.PhotoLibrary,
                 title = stringResource(R.string.onboarding_perm_media_title),
                 description = stringResource(R.string.device_folders_permission_desc),
-                isGranted = hasMedia,
+                isGranted = mediaPermissionState.isFull,
+                isPartial = mediaPermissionState.isPartialOnly,
+                onFixPartial = { context.openAppPermissionsSettings() },
                 onRequest = onRequestPermissions,
                 position = GroupPosition.Top
             )
@@ -1433,6 +1431,11 @@ private fun OnboardingPermissionsPage(
                 onRequest = onRequestBackground,
                 position = GroupPosition.Bottom
             )
+        }
+
+        if (mediaPermissionState == MediaPermissionState.PartialOnly) {
+            Spacer(modifier = Modifier.height(12.dp))
+            PartialMediaAccessBanner()
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -2124,7 +2127,9 @@ private fun PermissionItemCard(
     description: String,
     isGranted: Boolean,
     onRequest: () -> Unit,
-    position: GroupPosition = GroupPosition.Single
+    position: GroupPosition = GroupPosition.Single,
+    isPartial: Boolean = false,
+    onFixPartial: (() -> Unit)? = null
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -2193,6 +2198,33 @@ private fun PermissionItemCard(
                         )
                     }
                 }
+            } else if (isPartial) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer
+                    ) {
+                        Text(
+                            text = stringResource(R.string.status_limited),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                    ExpressiveTonalButton(
+                        onClick = { onFixPartial?.invoke() ?: onRequest() },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.btn_fix),
+                            style = MaterialTheme.typography.labelLargeEmphasized
+                        )
+                    }
+                }
             } else {
                 ExpressiveTonalButton(
                     onClick = onRequest,
@@ -2209,19 +2241,6 @@ private fun PermissionItemCard(
 }
 
 
-
-private fun checkMediaPermission(context: Context): Boolean {
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
-    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
-    } else {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-    }
-}
 
 private fun checkNotificationPermission(context: Context): Boolean {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
