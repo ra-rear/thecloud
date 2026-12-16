@@ -122,7 +122,7 @@ fun UnifiedLiveIsland(
             val percent = if (totalBytes > 0L) ((transferredBytes * 100L) / totalBytes).toInt().coerceIn(0, 100) else 0
             val speedBps = tdRunning.sumOf { it.speedBytesPerSecond.coerceAtLeast(0L) }
             val fileCount = tdActiveCount + tdPausedCount
-            val taskTypes = (teledriveTransfers + tdPausedTransfers).map { it.type }
+            val taskTypes = (teledriveTransfers + teledrivePausedTransfers).map { it.type }
             val allIncoming = taskTypes.isNotEmpty() && taskTypes.all { it.isIncoming }
             val allOutgoing = taskTypes.isNotEmpty() && taskTypes.all { !it.isIncoming }
             val taskNoun = when {
