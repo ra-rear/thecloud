@@ -42,9 +42,11 @@ import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.presentation.copy.GPhotosCopyController
 import com.drdisagree.teledrive.presentation.copy.LocalGPhotosCopy
+import com.drdisagree.teledrive.presentation.components.ConfirmDialog
 import com.drdisagree.teledrive.presentation.files.FolderPickerHost
 import com.drdisagree.teledrive.presentation.transfer.GPhotosCopyHolder
 import com.drdisagree.teledrive.presentation.transfer.GPhotosCopyRequest
+import com.drdisagree.teledrive.presentation.transfer.GPhotosCopyService
 import com.drdisagree.teledrive.presentation.platform.ProvidePlatformActions
 import com.drdisagree.teledrive.presentation.platform.ProvideTvFocus
 import com.reiux.lumen.LumenEngine
@@ -146,6 +148,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val transferRepository: TransferRepository by inject()
     private val transferScheduler: TransferScheduler by inject()
     private val fileRepository: FileRepository by inject()
+
+    /** Keeps the copy alive in the background while it runs. */
+    private fun startCopyService() {
+        androidx.core.content.ContextCompat.startForegroundService(
+            this,
+            Intent(this, GPhotosCopyService::class.java)
+        )
+    }
 
     private val destination = MutableStateFlow<String?>(null)
     private val requestedWorkspace = MutableStateFlow<AppWorkspace?>(null)
@@ -257,13 +267,27 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val copyController = remember(gphotosCopy) {
                 GPhotosCopyController(
                     state = gphotosCopy.state,
-                    onPauseResume = gphotosCopy::togglePause,
+                    onPauseResume = {
+                        if (gphotosCopy.isRunning) {
+                            gphotosCopy.togglePause()
+                        } else if (gphotosCopy.resume()) {
+                            startCopyService()
+                        }
+                    },
+                    onResume = {
+                        if (gphotosCopy.resume()) startCopyService()
+                    },
                     onCancel = gphotosCopy::cancel,
                     onCancelItem = gphotosCopy::cancelItem,
+                    onRetryFailed = {
+                        if (gphotosCopy.retryFailed()) startCopyService()
+                    },
                     onDismissRun = gphotosCopy::dismissRun
                 )
             }
             var copyRequest by remember { mutableStateOf<GPhotosCopyRequest?>(null) }
+            var confirmCancelTransfers by remember { mutableStateOf(false) }
+            var confirmCancelLumen by remember { mutableStateOf(false) }
             val folderNames = remember { mutableStateMapOf<String, String>() }
 
             ProvideTvFocus {
@@ -340,11 +364,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                     }
                                 },
                                 onCancelTeledrive = {
-                                    scope.launch(Dispatchers.IO) { transferRepository.cancelAll() }
+                                    confirmCancelTransfers = true
                                 },
                                 onPauseLumen = { lumenEngine.pauseUploads() },
                                 onResumeLumen = { lumenEngine.resumeUploads() },
-                                onCancelLumen = { lumenEngine.cancelUploads() }
+                                onCancelLumen = { confirmCancelLumen = true }
                             )
                         },
                         lumenContent = {
@@ -418,6 +442,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                             targetFolderName = folderId?.let { folderNames[it] } ?: "My Drive"
                                         )
                                         copyRequest = null
+                                        if (started) startCopyService()
                                         Toast.makeText(
                                             this@MainActivity,
                                             if (started) "Copy started" else "Copy could not be started",
@@ -425,6 +450,32 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                         ).show()
                                     },
                                     onDismiss = { copyRequest = null }
+                                )
+                            }
+                            if (confirmCancelTransfers) {
+                                ConfirmDialog(
+                                    title = "Cancel transfers?",
+                                    message = "All queued, running and paused TeleDrive transfers will be cancelled.",
+                                    confirmLabel = "Cancel all",
+                                    destructive = true,
+                                    onConfirm = {
+                                        confirmCancelTransfers = false
+                                        scope.launch(Dispatchers.IO) { transferRepository.cancelAll() }
+                                    },
+                                    onDismiss = { confirmCancelTransfers = false }
+                                )
+                            }
+                            if (confirmCancelLumen) {
+                                ConfirmDialog(
+                                    title = "Cancel G-photos uploads?",
+                                    message = "Queued and running G-photos backup uploads will be cancelled.",
+                                    confirmLabel = "Cancel uploads",
+                                    destructive = true,
+                                    onConfirm = {
+                                        confirmCancelLumen = false
+                                        lumenEngine.cancelUploads()
+                                    },
+                                    onDismiss = { confirmCancelLumen = false }
                                 )
                             }
                         }

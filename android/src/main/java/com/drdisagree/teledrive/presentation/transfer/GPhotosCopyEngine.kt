@@ -74,6 +74,8 @@ object GPhotosCopyHolder {
         transferScheduler = transferScheduler,
         settingsRepository = settingsRepository
     ).also { engine = it }
+
+    fun current(): GPhotosCopyEngine? = engine
 }
 
 /** Thrown when one item is cancelled; it must not cancel the whole copy. */
@@ -86,9 +88,10 @@ private class CopyItemCancelled : Exception("Item cancelled")
  * 2. import it into TeleDrive and queue the Telegram upload through the transfer queue,
  * 3. delete the temp file once the upload finishes.
  *
- * Downloads and uploads overlap: the next item downloads while the previous one uploads (a
- * capacity-1 channel). The run folder is deleted when the run ends, and stale run folders left
- * behind by a killed process are pruned on the next start.
+ * Downloads and uploads overlap (a capacity-1 channel). The run is snapshotted to disk after
+ * every transition, so a process that dies mid-copy comes back as a paused, resumable run instead
+ * of disappearing. While a run is active, [GPhotosCopyService] keeps the process in the
+ * foreground so the copy survives leaving the app.
  */
 class GPhotosCopyEngine(
     context: Context,
@@ -105,16 +108,40 @@ class GPhotosCopyEngine(
     private val _state = MutableStateFlow(GPhotosCopyUiState())
     val state: StateFlow<GPhotosCopyUiState> = _state.asStateFlow()
 
+    private val store = GPhotosCopyStore(File(context.filesDir, "$ROOT_DIR/run.json"))
+
     private var job: Job? = null
-    private var runDir: File? = null
-    private var nextRunId = 1L
+    private var ctx: RunContext? = null
 
     @Volatile private var paused = false
     @Volatile private var cancelled = false
     private val cancelledItems = ConcurrentHashMap.newKeySet<String>()
     private val itemTransferIds = ConcurrentHashMap<String, String>()
 
+    /** Everything the run needs beyond the UI state, kept together so it can be snapshotted. */
+    private class RunContext(
+        val id: Long,
+        val startedAt: Long,
+        val destinationId: String?,
+        val destinationName: String?,
+        val album: GooglePhotosWebAlbum?,
+        val folderCreated: Boolean,
+        val runDir: File,
+        val sourceItems: LinkedHashMap<String, GooglePhotosWebItem>
+    ) {
+        val localPaths = ConcurrentHashMap<String, String>()
+        val fileIds = ConcurrentHashMap<String, String>()
+    }
+
     val isRunning: Boolean get() = job?.isActive == true
+
+    init {
+        restore()
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Public controls
+    // ---------------------------------------------------------------------------------------
 
     fun start(
         request: GPhotosCopyRequest,
@@ -124,14 +151,11 @@ class GPhotosCopyEngine(
         if (isRunning) return false
         if (request.items.isEmpty() && request.album == null) return false
         val account = accountRepository.selectedAccount.value ?: return false
-        paused = false
-        cancelled = false
-        cancelledItems.clear()
-        itemTransferIds.clear()
-        val runId = nextRunId++
+        resetControl()
+        val runId = System.currentTimeMillis()
         job = scope.launch {
             try {
-                run(account, request, targetFolderId, targetFolderName, runId)
+                runFresh(account, request, targetFolderId, targetFolderName, runId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -144,9 +168,81 @@ class GPhotosCopyEngine(
         return true
     }
 
+    /** Continues a run that was interrupted by the app being killed. */
+    fun resume(): Boolean {
+        if (isRunning) return false
+        val run = _state.value.run ?: return false
+        if (!run.resumable) return false
+        val account = accountRepository.selectedAccount.value ?: return false
+        val c = ctx ?: return false
+        resetControl()
+        _state.update {
+            it.copy(run = run.copy(active = true, paused = false, resumable = false))
+        }
+        _state.value.run?.items
+            ?.filter { it.downloadStage == CopyStage.PAUSED || it.uploadStage == CopyStage.PAUSED }
+            ?.forEach { row ->
+                updateItem(row.key) {
+                    it.copy(
+                        downloadStage = if (it.downloadStage == CopyStage.PAUSED) CopyStage.QUEUED else it.downloadStage,
+                        uploadStage = if (it.uploadStage == CopyStage.PAUSED) CopyStage.QUEUED else it.uploadStage
+                    )
+                }
+            }
+        job = scope.launch {
+            try {
+                resumeRun(account)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LumenLogger.w(TAG) { "G-photos copy resume failed: ${e.message}" }
+                markRemainingFailed(e.message ?: "Copy failed")
+            } finally {
+                finishRun()
+            }
+        }
+        return true
+    }
+
+    /** Starts a fresh run with only the failed items of the last run. */
+    fun retryFailed(): Boolean {
+        if (isRunning) return false
+        val run = _state.value.run ?: return false
+        val c = ctx ?: return false
+        val account = accountRepository.selectedAccount.value ?: return false
+        val retryItems = run.items
+            .filter { it.isFailed }
+            .mapNotNull { c.sourceItems[it.key] }
+        if (retryItems.isEmpty()) return false
+        _state.update { it.copy(run = null) }
+        store.clear()
+        resetControl()
+        val runId = System.currentTimeMillis()
+        job = scope.launch {
+            try {
+                runFresh(
+                    account,
+                    GPhotosCopyRequest(retryItems, c.album),
+                    c.destinationId,
+                    c.destinationName,
+                    runId
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                markRemainingFailed(e.message ?: "Copy failed")
+            } finally {
+                finishRun()
+            }
+        }
+        return true
+    }
+
     fun togglePause() {
+        if (!isRunning) return
         paused = !paused
         _state.update { it.copy(run = it.run?.copy(paused = paused)) }
+        scope.launch { persist() }
     }
 
     fun cancel() {
@@ -154,7 +250,10 @@ class GPhotosCopyEngine(
         cancelled = true
         val ids = itemTransferIds.values.toList()
         itemTransferIds.clear()
-        scope.launch { ids.forEach { id -> runCatching { transferRepository.cancel(id) } } }
+        scope.launch {
+            ids.forEach { id -> runCatching { transferRepository.cancel(id) } }
+            persist()
+        }
         job?.cancel()
     }
 
@@ -171,19 +270,22 @@ class GPhotosCopyEngine(
                 uploadSpeed = 0L
             )
         }
+        persist()
     }
 
-    /** Hides a finished run; ignored while a copy is still active. */
+    /** Hides the finished summary and forgets the run. Ignored while a copy is running. */
     fun dismissRun() {
         if (isRunning) return
         _state.update { it.copy(run = null) }
+        ctx = null
+        store.clear()
     }
 
     // ---------------------------------------------------------------------------------------
-    // Pipeline
+    // Fresh run
     // ---------------------------------------------------------------------------------------
 
-    private suspend fun run(
+    private suspend fun runFresh(
         account: GoogleAccount,
         request: GPhotosCopyRequest,
         targetFolderId: String?,
@@ -213,11 +315,19 @@ class GPhotosCopyEngine(
             else -> "$targetFolderName / ${album.title}"
         }
 
-        val dir = File(
-            File(context.cacheDir, ROOT_DIR),
-            System.currentTimeMillis().toString()
-        ).apply { mkdirs() }
-        runDir = dir
+        val dir = File(File(context.filesDir, ROOT_DIR), runId.toString()).apply { mkdirs() }
+        val sourceItems = LinkedHashMap<String, GooglePhotosWebItem>()
+        items.forEach { sourceItems[it.mediaKey] = it }
+        ctx = RunContext(
+            id = runId,
+            startedAt = System.currentTimeMillis(),
+            destinationId = destinationId,
+            destinationName = destinationName,
+            album = album,
+            folderCreated = wholeAlbum && album != null,
+            runDir = dir,
+            sourceItems = sourceItems
+        )
 
         _state.update {
             it.copy(
@@ -225,6 +335,7 @@ class GPhotosCopyEngine(
                     id = runId,
                     active = true,
                     destination = destinationName,
+                    folderCount = if (wholeAlbum && album != null) 1 else 0,
                     startedAt = System.currentTimeMillis(),
                     items = items.map { item ->
                         CopyItemUi(
@@ -236,6 +347,7 @@ class GPhotosCopyEngine(
                 )
             )
         }
+        persist()
 
         // Capacity one keeps the next download running while the current item uploads.
         val channel = Channel<Pair<GooglePhotosWebItem, File>>(capacity = 1)
@@ -260,6 +372,7 @@ class GPhotosCopyEngine(
                                         )
                                     }
                                 }
+                                persist()
                             }
                         } catch (_: CopyItemCancelled) {
                             updateItem(item.mediaKey) {
@@ -271,6 +384,7 @@ class GPhotosCopyEngine(
                                     }
                                 )
                             }
+                            persist()
                         }
                     }
                 } finally {
@@ -293,11 +407,88 @@ class GPhotosCopyEngine(
                             uploadSpeed = 0L
                         )
                     }
+                    persist()
                 }
             }
             downloader.join()
         }
     }
+
+    // ---------------------------------------------------------------------------------------
+    // Resume
+    // ---------------------------------------------------------------------------------------
+
+    private suspend fun resumeRun(account: GoogleAccount) {
+        val c = ctx ?: return
+        c.runDir.mkdirs()
+
+        // Drop leftovers of the killed process that no pending item still needs.
+        val referenced = c.localPaths.values.mapNotNull { runCatching { File(it).canonicalPath }.getOrNull() }.toSet()
+        c.runDir.listFiles()?.forEach { file ->
+            val path = runCatching { file.canonicalPath }.getOrNull()
+            if (file.isFile && path !in referenced) runCatching { file.delete() }
+        }
+
+        for ((key, item) in c.sourceItems) {
+            if (cancelled) break
+            val row = _state.value.run?.items?.firstOrNull { it.key == key } ?: continue
+            if (row.isFinished) continue
+            try {
+                awaitAllowed(key)
+
+                // The upload may have continued in WorkManager while the app was dead.
+                val fileId = c.fileIds[key]
+                if (fileId != null) {
+                    when (val outcome = awaitTransfer(item, fileId)) {
+                        UploadOutcome.Completed -> {
+                            c.localPaths.remove(key)?.let { runCatching { File(it).delete() } }
+                            updateItem(key) {
+                                it.copy(uploadStage = CopyStage.COMPLETED, uploadSpeed = 0L)
+                            }
+                        }
+
+                        UploadOutcome.Cancelled -> updateItem(key) {
+                            it.copy(uploadStage = CopyStage.CANCELLED, uploadSpeed = 0L)
+                        }
+
+                        is UploadOutcome.Failed -> updateItem(key) {
+                            it.copy(
+                                uploadStage = CopyStage.FAILED,
+                                uploadSpeed = 0L,
+                                error = outcome.message
+                            )
+                        }
+                    }
+                    persist()
+                    continue
+                }
+
+                var local = c.localPaths[key]?.let(::File)?.takeIf { it.isFile }
+                if (local == null) {
+                    local = download(account, item, c.album, c.runDir, c.destinationId)
+                    if (local == null) {
+                        persist()
+                        continue
+                    }
+                }
+                awaitAllowed(key)
+                upload(item, local, c.destinationId)
+                persist()
+            } catch (_: CopyItemCancelled) {
+                updateItem(key) {
+                    it.copy(
+                        downloadStage = if (it.downloadStage.isTerminal) it.downloadStage else CopyStage.CANCELLED,
+                        uploadStage = if (it.uploadStage.isTerminal) it.uploadStage else CopyStage.CANCELLED
+                    )
+                }
+                persist()
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Google Photos side
+    // ---------------------------------------------------------------------------------------
 
     private suspend fun loadAlbumItems(
         account: GoogleAccount,
@@ -390,6 +581,10 @@ class GPhotosCopyEngine(
         return "GPhotos_$formatted.$ext"
     }
 
+    // ---------------------------------------------------------------------------------------
+    // Download
+    // ---------------------------------------------------------------------------------------
+
     private suspend fun download(
         account: GoogleAccount,
         item: GooglePhotosWebItem,
@@ -417,10 +612,12 @@ class GPhotosCopyEngine(
                 when (val existing = findExisting(detailsName, detailsSize, null, destinationId)) {
                     Existing.InDestination -> {
                         markSkipped(item)
+                        persist()
                         return null
                     }
 
                     is Existing.Elsewhere -> if (copyExisting(item, existing.fileId, destinationId)) {
+                        persist()
                         return null
                     }
 
@@ -498,6 +695,8 @@ class GPhotosCopyEngine(
                 ?: item.creationTimestampMs.takeIf { it > 0L }
                 ?: item.timestampMs.takeIf { it > 0L }
             if (stamp != null) file.setLastModified(stamp)
+            ctx?.localPaths?.put(item.mediaKey, file.absolutePath)
+            persist()
             return file
         } catch (e: CopyItemCancelled) {
             target?.delete()
@@ -511,6 +710,7 @@ class GPhotosCopyEngine(
                     downloadSpeed = 0L
                 )
             }
+            persist()
             return null
         } catch (e: CancellationException) {
             target?.delete()
@@ -528,9 +728,14 @@ class GPhotosCopyEngine(
                     error = e.message ?: "Download failed"
                 )
             }
+            persist()
             return null
         }
     }
+
+    // ---------------------------------------------------------------------------------------
+    // Upload
+    // ---------------------------------------------------------------------------------------
 
     private suspend fun upload(
         item: GooglePhotosWebItem,
@@ -552,11 +757,13 @@ class GPhotosCopyEngine(
                             uploadSpeed = 0L
                         )
                     }
+                    persist()
                     return
                 }
 
                 is Existing.Elsewhere -> if (copyExisting(item, existing.fileId, folderId)) {
                     file.delete()
+                    persist()
                     return
                 }
 
@@ -571,28 +778,34 @@ class GPhotosCopyEngine(
                 is AppResult.Success -> {
                     val fileId = imported.value.id
                     when (transferRepository.enqueueUpload(fileId)) {
-                        is AppResult.Success -> when (val outcome = awaitTransfer(item, fileId)) {
-                            UploadOutcome.Completed -> {
-                                file.delete()
-                                updateItem(item.mediaKey) {
-                                    it.copy(uploadStage = CopyStage.COMPLETED, uploadSpeed = 0L)
+                        is AppResult.Success -> {
+                            ctx?.fileIds?.put(item.mediaKey, fileId)
+                            persist()
+                            when (val outcome = awaitTransfer(item, fileId)) {
+                                UploadOutcome.Completed -> {
+                                    file.delete()
+                                    ctx?.localPaths?.remove(item.mediaKey)
+                                    updateItem(item.mediaKey) {
+                                        it.copy(uploadStage = CopyStage.COMPLETED, uploadSpeed = 0L)
+                                    }
+                                }
+
+                                UploadOutcome.Cancelled -> {
+                                    file.delete()
+                                    updateItem(item.mediaKey) {
+                                        it.copy(uploadStage = CopyStage.CANCELLED, uploadSpeed = 0L)
+                                    }
+                                }
+
+                                is UploadOutcome.Failed -> updateItem(item.mediaKey) {
+                                    it.copy(
+                                        uploadStage = CopyStage.FAILED,
+                                        uploadSpeed = 0L,
+                                        error = outcome.message
+                                    )
                                 }
                             }
-
-                            UploadOutcome.Cancelled -> {
-                                file.delete()
-                                updateItem(item.mediaKey) {
-                                    it.copy(uploadStage = CopyStage.CANCELLED, uploadSpeed = 0L)
-                                }
-                            }
-
-                            is UploadOutcome.Failed -> updateItem(item.mediaKey) {
-                                it.copy(
-                                    uploadStage = CopyStage.FAILED,
-                                    uploadSpeed = 0L,
-                                    error = outcome.message
-                                )
-                            }
+                            persist()
                         }
 
                         is AppResult.Failure -> updateItem(item.mediaKey) {
@@ -624,8 +837,8 @@ class GPhotosCopyEngine(
 
     /**
      * Follows the queued transfer until it reaches a terminal state. A transfer that stops
-     * moving (Telegram throttling, blocked account, ...) is re-queued once, then failed - it
-     * must never freeze the whole copy.
+     * moving (Telegram throttling, dead worker chain, ...) gets the worker nudged, then forced,
+     * then re-queued once, then failed - it must never freeze the whole copy.
      */
     private suspend fun awaitTransfer(
         item: GooglePhotosWebItem,
@@ -793,7 +1006,7 @@ class GPhotosCopyEngine(
     // Pause / cancel gates
     // ---------------------------------------------------------------------------------------
 
-    /** Suspends before a download or upload step while the run (or item) is paused. */
+    /** Suspends before a download or upload step while the run is paused. */
     private suspend fun awaitAllowed(key: String) {
         while (!cancelled && !cancelledItems.contains(key) && paused) {
             delay(PAUSE_POLL_MS)
@@ -827,8 +1040,97 @@ class GPhotosCopyEngine(
     }
 
     // ---------------------------------------------------------------------------------------
-    // Cleanup
+    // Persistence
     // ---------------------------------------------------------------------------------------
+
+    @Synchronized
+    private fun persist() {
+        val run = _state.value.run ?: return
+        val c = ctx ?: return
+        val snapshot = PersistedCopyRun(
+            id = run.id,
+            startedAt = run.startedAt,
+            destinationId = c.destinationId,
+            destinationName = c.destinationName,
+            album = c.album,
+            folderCreated = c.folderCreated,
+            runDir = c.runDir.absolutePath,
+            items = run.items.mapNotNull { row ->
+                val item = c.sourceItems[row.key] ?: return@mapNotNull null
+                PersistedCopyItem(
+                    item = item,
+                    name = row.name,
+                    localPath = c.localPaths[row.key],
+                    fileId = c.fileIds[row.key],
+                    downloadStage = row.downloadStage,
+                    uploadStage = row.uploadStage,
+                    downloadedBytes = row.downloadedBytes,
+                    downloadTotal = row.downloadTotal,
+                    uploadedBytes = row.uploadedBytes,
+                    uploadTotal = row.uploadTotal,
+                    error = row.error
+                )
+            }
+        )
+        store.save(snapshot)
+    }
+
+    private fun restore() {
+        val saved = store.load() ?: return
+        if (saved.items.isEmpty()) return
+        val sourceItems = LinkedHashMap<String, GooglePhotosWebItem>()
+        saved.items.forEach { sourceItems[it.item.mediaKey] = it.item }
+        val c = RunContext(
+            id = saved.id,
+            startedAt = saved.startedAt,
+            destinationId = saved.destinationId,
+            destinationName = saved.destinationName,
+            album = saved.album,
+            folderCreated = saved.folderCreated,
+            runDir = File(saved.runDir),
+            sourceItems = sourceItems
+        )
+        saved.items.forEach { row ->
+            row.localPath?.let { c.localPaths[row.item.mediaKey] = it }
+            row.fileId?.let { c.fileIds[row.item.mediaKey] = it }
+        }
+        ctx = c
+
+        val items = saved.items.map { row ->
+            CopyItemUi(
+                key = row.item.mediaKey,
+                name = row.name,
+                isVideo = row.item.isVideo,
+                downloadStage = when {
+                    row.downloadStage.isTerminal -> row.downloadStage
+                    row.downloadStage == CopyStage.COMPLETED -> CopyStage.COMPLETED
+                    row.uploadStage.isTerminal -> CopyStage.COMPLETED
+                    else -> CopyStage.PAUSED
+                },
+                downloadedBytes = row.downloadedBytes,
+                downloadTotal = row.downloadTotal,
+                uploadStage = if (row.uploadStage.isTerminal) row.uploadStage else CopyStage.PAUSED,
+                uploadedBytes = row.uploadedBytes,
+                uploadTotal = row.uploadTotal,
+                uploadState = if (row.uploadStage.isTerminal) null else "RESTORED",
+                error = row.error
+            )
+        }
+        val resumable = items.any { !it.isFinished }
+        _state.value = GPhotosCopyUiState(
+            run = CopyRunUi(
+                id = saved.id,
+                active = false,
+                paused = resumable,
+                resumable = resumable,
+                destination = saved.destinationName,
+                folderCount = if (saved.folderCreated) 1 else 0,
+                startedAt = saved.startedAt,
+                finishedAt = if (resumable) null else System.currentTimeMillis(),
+                items = items
+            )
+        )
+    }
 
     private suspend fun finishRun() {
         withContext(NonCancellable) {
@@ -861,51 +1163,55 @@ class GPhotosCopyEngine(
                 val finished = run.copy(
                     active = false,
                     paused = false,
+                    resumable = false,
                     finishedAt = finishedAt,
                     items = finalItems
                 )
-                val history = CopyHistoryUi(
-                    finishedAt = finishedAt,
-                    total = finished.total,
-                    completed = finished.completed,
-                    skipped = finished.skipped,
-                    failed = finished.failed,
-                    destination = finished.destination
-                )
                 state.copy(
                     run = finished,
-                    history = (listOf(history) + state.history).take(MAX_HISTORY)
+                    history = (
+                            listOf(
+                                CopyHistoryUi(
+                                    finishedAt = finishedAt,
+                                    total = finished.total,
+                                    completed = finished.completed,
+                                    skipped = finished.skipped,
+                                    failed = finished.failed,
+                                    destination = finished.destination
+                                )
+                            ) + state.history
+                            ).take(MAX_HISTORY)
                 )
             }
             paused = false
             cancelled = false
             cancelledItems.clear()
+            persist()
         }
     }
 
     /**
      * Deletes the run folder. Failed uploads keep their source file so the transfer can be
-     * retried from the transfers screen; such a folder is pruned later as stale.
+     * retried; such a folder is pruned later as stale.
      */
     private fun cleanupRunDir() {
-        val dir = runDir ?: return
-        runDir = null
+        val c = ctx ?: return
         val keepForRetry = _state.value.run?.items?.any {
             it.uploadStage == CopyStage.FAILED
         } == true
         if (keepForRetry) {
-            LumenLogger.w(TAG) { "Keeping $dir so failed uploads can be retried" }
+            LumenLogger.w(TAG) { "Keeping ${c.runDir} so failed uploads can be retried" }
         } else {
-            dir.deleteRecursively()
+            c.runDir.deleteRecursively()
         }
     }
 
     /** Removes run folders left behind by a process that was killed mid-copy. */
     private fun pruneStaleRuns() {
-        val root = File(context.cacheDir, ROOT_DIR)
+        val root = File(context.filesDir, ROOT_DIR)
         val cutoff = System.currentTimeMillis() - STALE_RUN_MS
         root.listFiles()?.forEach { child ->
-            if (child.lastModified() < cutoff) {
+            if (child.isDirectory && child.lastModified() < cutoff) {
                 runCatching { child.deleteRecursively() }
             }
         }
@@ -914,6 +1220,13 @@ class GPhotosCopyEngine(
     // ---------------------------------------------------------------------------------------
     // State helpers
     // ---------------------------------------------------------------------------------------
+
+    private fun resetControl() {
+        paused = false
+        cancelled = false
+        cancelledItems.clear()
+        itemTransferIds.clear()
+    }
 
     private fun updateItem(key: String, transform: (CopyItemUi) -> CopyItemUi) {
         _state.update { state ->
