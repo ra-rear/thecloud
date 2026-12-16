@@ -29,15 +29,21 @@ Explore your full Google Photos & Teledrive library and back up privately in one
 
 - **Two workspaces in one app:** explore your full Google Photos library (timelines, search, albums, favorites, archive, trash, category filters) and your encrypted private Telegram storage (TeleDrive), and back up to both in parallel.
 - **G-photos Gallery:** browse timelines, search, albums, favorites, archive, trash, category filters, storage quota, multi-account switcher, fullscreen viewer with filmstrip.
-- **Multi-select:** long-press and drag to select multiple photos/videos; actions: Favorite, Archive, Move to trash/Restore, Add to album, Save to device, Share.
+- **Multi-select:** long-press and drag to select multiple photos/videos; actions: Favorite, Pin, Archive, Move to trash/Restore, Add to album, Save to device, Share.
+- **Pin anything:** pin files and folders in TeleDrive and photos, videos or albums in G-photos. Pinned items always stay on top with a pin badge, and the gallery shows them in a dedicated Pinned section. Pins are stored on the device.
 - **Share & save:** batch **Share** opens one chooser with all selected items; **Save to device** writes each selected item to the device.
 - **Video playback:** instant start, choose & remember quality (Auto, 1080p, 720p, 360p, Original), swipe gestures for brightness/volume/lock, fullscreen with filmstrip.
+- **Photo grid everywhere:** Favorites, Archived, Hidden, Available offline and Trash switch between the file list and a photo grid with one tap.
+- **Organized library:** folder icons and colors, natural name sorting ("file 2" before "file 10"), Apps and Books storage categories, and more actions in search results (favorite, hide, archive, info, share, rename, edit note, move, copy, free up space).
+- **Home & drives:** a transfers card with progress and retry for failed transfers, and a drive's backup can be paused right from the drive list.
+- **G-photos media access:** a banner on Android 14+ when only limited photo access is granted, with shortcuts to fix permissions. The picker accepts any file and explains when an item can't be backed up.
+- **Clone & multi-user friendly:** works in cloned apps and second users, with storage paths that follow the current Android user.
 - **Automatic app updates:** in-app update sheet with progress, download and install directly.
 - **Live status:** a live alert capsule and a dual-upload island showing parallel uploads to TeleDrive and G-photos.
-- **Liquid Glass UI:** blur/transparency sliders, Pure Black AMOLED theme, DPI & UI size sliders, motion physics, swipe-gliding bottom navigation lens.
-- **Storage & cache:** storage stats, cache size limit, Clear Cache for all caches.
+- **Liquid Glass UI:** blur/transparency sliders, Pure Black AMOLED theme, DPI & UI size sliders, motion physics, swipe-gliding bottom navigation lens, tooltips on icon buttons.
+- **Storage & cache:** storage stats, cache size limit, Clear Cache for all caches, plus automatic cleanup of old thumbnails and cache files.
 - **Trash:** delete forever in Trash.
-- **Appearance:** accent / Material You / Pure Black options, plus DPI & UI size presets.
+- **Appearance:** accent / Material You / Pure Black options, plus DPI & UI size presets, and icons on every settings row.
 - **About:** GitHub repo link, Telegram support, issues feedback, credits.
 
 ## Screenshots
