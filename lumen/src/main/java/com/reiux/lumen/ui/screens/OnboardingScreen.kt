@@ -1579,6 +1579,16 @@ private fun OnboardingAccountPage(
             Spacer(modifier = Modifier.height(20.dp))
         }
 
+        com.reiux.lumen.ui.components.AccountRiskCard(
+            hasAcknowledged = localAcknowledged,
+            onAcknowledge = {
+                localAcknowledged = true
+                onAcknowledgeRisk()
+            }
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+
         if (selectedAccount != null) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
