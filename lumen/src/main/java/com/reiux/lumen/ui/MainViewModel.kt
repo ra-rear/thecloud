@@ -441,11 +441,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val files = mutableListOf<File>()
                     val originalPaths = mutableListOf<String?>()
                     val nameCounts = mutableMapOf<String, Int>()
+                    val unsupported = mutableListOf<String>()
                     var enqueued = false
                     try {
                         for (uri in uris) {
                             ensureActive()
                             val originalName = MediaFileReader.getFileNameFromUri(appCtx, uri)
+                            if (!MediaFileReader.isSupportedMedia(originalName)) {
+                                unsupported.add(originalName)
+                                continue
+                            }
                             val realPath = MediaFileReader.resolveRealFilePathFromUri(appCtx, uri)
                             val directFile = realPath?.let { File(it) }?.takeIf { it.exists() && it.canRead() && it.length() > 0 }
                             val occurrenceIndex = nameCounts.getOrDefault(originalName, 0)
@@ -458,11 +463,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
                         if (files.isEmpty() && uris.isNotEmpty()) {
-                            LumenLogger.w("BackupUI", "Could not read any of the ${uris.size} picked URIs")
+                            val allUnsupported = unsupported.size == uris.size
+                            LumenLogger.w(
+                                "BackupUI",
+                                if (allUnsupported) {
+                                    "None of the ${uris.size} picked URIs is a supported media file: $unsupported"
+                                } else {
+                                    "Could not read any of the ${uris.size} picked URIs"
+                                }
+                            )
                             withContext(Dispatchers.Main) {
                                 android.widget.Toast.makeText(
                                     appCtx,
-                                    appCtx.getString(R.string.backup_pick_failed_toast),
+                                    appCtx.getString(
+                                        if (allUnsupported) {
+                                            R.string.backup_pick_unsupported_toast
+                                        } else {
+                                            R.string.backup_pick_failed_toast
+                                        }
+                                    ),
                                     android.widget.Toast.LENGTH_LONG
                                 ).show()
                             }
