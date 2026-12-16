@@ -397,6 +397,7 @@
     <string name="condition_waiting_charger">Waiting for charger</string>
     <string name="backup_offline_toast">You\'re offline. Connect to the internet to back up.</string>
     <string name="backup_pick_failed_toast">Couldn\'t read the selected items. Please pick them again.</string>
+    <string name="backup_pick_unsupported_toast">Only photos and videos can be backed up to Google Photos.</string>
     <string name="backup_eta_seconds">~%1$ds left</string>
     <string name="backup_eta_minutes">~%1$dm %2$ds left</string>
     <string name="backup_eta_hours">~%1$dh %2$dm left</string>

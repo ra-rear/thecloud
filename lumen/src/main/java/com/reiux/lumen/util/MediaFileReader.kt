@@ -73,6 +73,10 @@ object MediaFileReader {
         "mp4", "mov", "mkv", "avi", "3gp", "webm"
     )
 
+    /** True when the upload engine can back this file name up to Google Photos. */
+    fun isSupportedMedia(name: String): Boolean =
+        name.substringAfterLast('.', "").lowercase() in supportedExts
+
     private fun isSymbolicLink(file: File): Boolean = try {
         Files.isSymbolicLink(file.toPath())
     } catch (_: Exception) {

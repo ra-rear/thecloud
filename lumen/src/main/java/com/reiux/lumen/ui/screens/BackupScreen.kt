@@ -518,7 +518,7 @@ fun BackupScreen(
                                         )
                                     },
                                     onPickFiles = {
-                                        documentPickerLauncher.launch(arrayOf("image/*", "video/*"))
+                                        documentPickerLauncher.launch(arrayOf("*/*"))
                                     }
                                 )
                             }
@@ -592,7 +592,7 @@ fun BackupScreen(
                                     )
                                 },
                                 onPickFiles = {
-                                    documentPickerLauncher.launch(arrayOf("image/*", "video/*"))
+                                    documentPickerLauncher.launch(arrayOf("*/*"))
                                 }
                             )
                         }
@@ -686,7 +686,7 @@ fun BackupScreen(
                         )
                     },
                     onPickFiles = {
-                        documentPickerLauncher.launch(arrayOf("image/*", "video/*"))
+                        documentPickerLauncher.launch(arrayOf("*/*"))
                     }
                 )
 
@@ -770,7 +770,7 @@ fun BackupScreen(
                         )
                     },
                     onPickFiles = {
-                        documentPickerLauncher.launch(arrayOf("image/*", "video/*"))
+                        documentPickerLauncher.launch(arrayOf("*/*"))
                     }
                 )
             }
