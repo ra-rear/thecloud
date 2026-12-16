@@ -174,6 +174,7 @@ import com.drdisagree.teledrive.presentation.common.UserNotices
 import org.koin.compose.koinInject
 import com.drdisagree.teledrive.presentation.common.platformConfiguration
 import com.drdisagree.teledrive.presentation.navigation.isReadyForNavigation
+import com.drdisagree.teledrive.presentation.navigation.navigateOnce
 
 enum class AppWorkspace {
     TELEDRIVE,
