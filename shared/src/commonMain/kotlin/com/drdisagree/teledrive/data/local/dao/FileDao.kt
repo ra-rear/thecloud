@@ -205,6 +205,9 @@ interface FileDao {
     @Query("UPDATE files SET isFavorite = :favorite WHERE id IN (:ids)")
     suspend fun setFavorite(ids: List<String>, favorite: Boolean)
 
+    @Query("UPDATE files SET isPinned = :pinned WHERE id IN (:ids)")
+    suspend fun setPinned(ids: List<String>, pinned: Boolean)
+
     @Query(
         """WITH RECURSIVE offline_folders(id) AS (
                SELECT id FROM folders WHERE isAvailableOffline = 1
@@ -519,6 +522,7 @@ interface FileDao {
         """SELECT f.folderId AS folderId,
                   fo.name AS name,
                   COUNT(*) AS itemCount,
+                  COALESCE(fo.isPinned, 0) AS isPinned,
                   MAX(f.modifiedAt) AS latestAt,
                   (SELECT c.id FROM files c
                      WHERE c.folderId IS f.folderId

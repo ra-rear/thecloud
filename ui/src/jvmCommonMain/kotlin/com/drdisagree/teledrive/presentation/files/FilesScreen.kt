@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tune
@@ -191,6 +192,7 @@ import com.drdisagree.teledrive.resources.common_free_space
 import com.drdisagree.teledrive.resources.common_make_available_offline
 import com.drdisagree.teledrive.resources.common_move_trash
 import com.drdisagree.teledrive.resources.common_organize
+import com.drdisagree.teledrive.resources.common_pin
 import com.drdisagree.teledrive.resources.common_remove_from_offline
 import com.drdisagree.teledrive.resources.common_rename
 import com.drdisagree.teledrive.resources.common_restore_trash_emptied
@@ -198,6 +200,7 @@ import com.drdisagree.teledrive.resources.common_select_all
 import com.drdisagree.teledrive.resources.common_selection_count
 import com.drdisagree.teledrive.resources.common_share
 import com.drdisagree.teledrive.resources.common_storage_actions
+import com.drdisagree.teledrive.resources.common_unpin
 import com.drdisagree.teledrive.resources.common_upload
 import com.drdisagree.teledrive.resources.files
 import com.drdisagree.teledrive.resources.files_add_files
@@ -348,6 +351,18 @@ fun FilesScreen(
                         Icons.Filled.StarOutline
                     }
                 ) { viewModel.favoriteSelected(!state.allSelectedFavorite) }
+            )
+            add(
+                MenuAction(
+                    label = stringResource(
+                        if (state.allSelectedPinned) {
+                            Res.string.common_unpin
+                        } else {
+                            Res.string.common_pin
+                        }
+                    ),
+                    icon = Icons.Filled.PushPin
+                ) { viewModel.pinSelected(!state.allSelectedPinned) }
             )
             add(
                 MenuAction(

@@ -3,6 +3,7 @@ package com.reiux.lumen.util
 import android.content.Context
 import android.database.ContentObserver
 import android.os.Build
+import android.os.Environment
 import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
@@ -84,8 +85,9 @@ class FolderWatcherManager(
                 return@synchronized
             }
 
+        val permState = context.mediaPermissionState()
         LumenLogger.i(TAG) {
-            "Starting folder watchers (reason='$reason', count=${enabledFolders.size})"
+            "Starting folder watchers (reason='$reason', count=${enabledFolders.size}, mediaPermissionState=$permState)"
         }
 
         val mask = FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO
@@ -262,6 +264,13 @@ class FolderWatcherManager(
 
     private suspend fun runMediaStoreWatermarkScan() {
         if (!settingsRepository.settings.value.autoBackupEnabled) return
+        val permState = context.mediaPermissionState()
+        if (permState != MediaPermissionState.Full) {
+            LumenLogger.w("Permissions") {
+                "Skipping MediaStore watermark scan: mediaPermissionState=$permState (requires Full)"
+            }
+            return
+        }
         val enabledFolders = settingsRepository.getAllFolders().filter { it.enabled && !it.accountEmail.isNullOrBlank() }
         if (enabledFolders.isEmpty()) {
             LumenLogger.d(TAG) { "MediaStore ContentObserver triggered, but zero folders are enabled. Ignoring." }
@@ -569,7 +578,9 @@ class FolderWatcherManager(
             return highestId
         }
 
-        private const val PRIMARY_STORAGE_ROOT = "/storage/emulated/0"
+        // Per-user storage root: a cloned app or secondary user sees /storage/emulated/<userId>.
+        private val PRIMARY_STORAGE_ROOT: String =
+            Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
 
         private fun isSymbolicLink(file: File): Boolean = try {
             Files.isSymbolicLink(file.toPath())

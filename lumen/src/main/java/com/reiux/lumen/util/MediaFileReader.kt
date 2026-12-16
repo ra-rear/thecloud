@@ -73,6 +73,10 @@ object MediaFileReader {
         "mp4", "mov", "mkv", "avi", "3gp", "webm"
     )
 
+    /** True when the upload engine can back this file name up to Google Photos. */
+    fun isSupportedMedia(name: String): Boolean =
+        name.substringAfterLast('.', "").lowercase() in supportedExts
+
     private fun isSymbolicLink(file: File): Boolean = try {
         Files.isSymbolicLink(file.toPath())
     } catch (_: Exception) {
@@ -1410,7 +1414,10 @@ object MediaFileReader {
         } catch (t: Throwable) {
             try { uniqueStagingDir.deleteRecursively() } catch (_: Exception) {}
             if (t is CancellationException) throw t
-            Log.w(TAG, "Failed to stage URI $uri: ${t.message}")
+            Log.w(TAG, "Failed to stage URI (authority=${uri.authority})", t)
+            LumenLogger.w(TAG, tr = t) {
+                "Failed to stage URI (authority=${uri.authority}): ${t.javaClass.simpleName}: ${t.message}"
+            }
             null
         } finally {
             activeStagingDirs.remove(dirKey)
@@ -1446,8 +1453,9 @@ object MediaFileReader {
 
     internal fun toShortDisplayPath(folderPath: String): String {
         val clean = folderPath.replace('\\', '/').trimEnd('/')
+        val root = Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
         return clean
-            .removePrefix("/storage/emulated/0/")
+            .removePrefix("$root/")
             .removePrefix("/sdcard/")
             .ifBlank { "Internal Storage" }
     }

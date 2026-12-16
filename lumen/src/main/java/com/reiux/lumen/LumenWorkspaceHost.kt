@@ -99,6 +99,7 @@ import com.reiux.lumen.ui.screens.OnboardingScreen
 import com.reiux.lumen.ui.screens.SettingsScreen
 import com.reiux.lumen.ui.theme.LumenTheme
 import com.reiux.lumen.util.LumenLogger
+import com.reiux.lumen.util.mediaPermissionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -159,16 +160,7 @@ fun LumenWorkspaceHost(
             val hasAllFilesAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
                 Environment.isExternalStorageManager()
             if (!hasAllFilesAccess) {
-                val hasMediaRead = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
-                        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
-                        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
-                        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
-                } else {
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-                }
+                val hasMediaRead = context.mediaPermissionState().hasAnyAccess
                 val hasMediaLocation = ContextCompat.checkSelfPermission(
                     context,
                     Manifest.permission.ACCESS_MEDIA_LOCATION

@@ -94,6 +94,11 @@ interface FileRepository {
 
     suspend fun setFilesFavorite(ids: List<String>, favorite: Boolean)
 
+    /** Pinning is a local preference; it is not published to the drive. */
+    suspend fun setFilesPinned(ids: List<String>, pinned: Boolean)
+
+    suspend fun setFolderPinned(id: String, pinned: Boolean)
+
     suspend fun setFilesAvailableOffline(ids: List<String>, available: Boolean)
 
     suspend fun setFilesHidden(ids: List<String>, hidden: Boolean)

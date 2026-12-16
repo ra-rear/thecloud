@@ -219,6 +219,28 @@
     <string name="manual_upload_btn_ignore">Ignore</string>
 
     <string name="account_add_dialog_title">Add Google Account</string>
+
+    <!-- Partial Media Access (Android 14+) -->
+    <string name="partial_media_access_title">Limited photo access</string>
+    <string name="partial_media_access_desc">Android only lets Lumen see photos you manually selected. Newly captured photos won\'t auto-back up until you allow full access.</string>
+    <string name="partial_media_access_btn_settings">Open App Settings</string>
+    <string name="partial_media_access_btn_all_files">All Files Access</string>
+    <string name="status_limited">Limited</string>
+    <string name="btn_fix">Fix</string>
+    <string name="account_risk_title">Heads up</string>
+    <string name="account_risk_body">Lumen is unofficial and may violate Google\'s Terms of Service. Google can restrict or disable an account, which can also lock you out of Gmail and Drive. Use an account you can afford to lose, and keep your original photos.</string>
+    <string name="account_risk_learn_more">Learn more</string>
+    <string name="account_risk_understand">I understand</string>
+    <string name="account_risk_acknowledged">Account safety acknowledged · View details</string>
+    <string name="account_safety_title">Account Safety &amp; Disclosures</string>
+    <string name="account_safety_subtitle">Important disclosures regarding Google account restrictions</string>
+    <string name="account_safety_point_1">Lumen is unofficial and is not affiliated with Google. It uploads to Google Photos in a way Google did not design for third-party apps.</string>
+    <string name="account_safety_point_2">This may violate Google\'s Terms of Service. Google can sign you out, restrict, or disable an account at any time, and this has happened to users of similar tools.</string>
+    <string name="account_safety_point_3">A disabled Google account can also lock you out of Gmail, Drive, and everything else tied to it.</string>
+    <string name="account_safety_point_4">Use an account you can afford to lose access to. Avoid your main email, or accounts used for work, school or banking.</string>
+    <string name="account_safety_point_5">Do not treat Google Photos as your only copy. Keep your original photos, especially if you enable \"Delete photos from phone after backup\" in Settings.</string>
+    <string name="account_safety_point_6">If Google signs you out or asks you to verify your account, stop and do not keep retrying. Lumen will pause uploads for you.</string>
+    <string name="account_safety_point_7">Each sign-in registers a device on your Google account. Avoid signing in and out repeatedly.</string>
     <string name="account_paste_credential_hint">Paste a full G-photos credential string (androidId=...&amp;Token=...).</string>
     <string name="account_paste_token_hint">Enter the oauth_token cookie obtained from Google Embedded Setup.</string>
     <string name="account_field_credential">Credential string</string>
@@ -374,6 +396,8 @@
     <string name="condition_waiting_wifi">Waiting for Wi-Fi</string>
     <string name="condition_waiting_charger">Waiting for charger</string>
     <string name="backup_offline_toast">You\'re offline. Connect to the internet to back up.</string>
+    <string name="backup_pick_failed_toast">Couldn\'t read the selected items (%1$s). Please pick them again.</string>
+    <string name="backup_pick_unsupported_toast">Only photos and videos can be backed up to Google Photos.</string>
     <string name="backup_eta_seconds">~%1$ds left</string>
     <string name="backup_eta_minutes">~%1$dm %2$ds left</string>
     <string name="backup_eta_hours">~%1$dh %2$dm left</string>

@@ -80,6 +80,8 @@
     <string name="common_actions">More actions</string>
     <string name="common_add">Add</string>
     <string name="common_add_favorites">Add to favorites</string>
+    <string name="common_pin">Pin</string>
+    <string name="common_unpin">Unpin</string>
     <string name="common_back">Back</string>
     <string name="common_backup_failed">Backup failed</string>
     <string name="common_backup_not_backed_up">Not backed up</string>
@@ -100,6 +102,7 @@
     <string name="common_collapse">Collapse</string>
     <string name="common_confirm_trash_count_title">Move %1$d to trash?</string>
     <string name="common_content_description_favorite">Favorite</string>
+    <string name="common_content_description_pinned">Pinned</string>
     <string name="common_make_available_offline">Make available offline</string>
     <string name="common_organize">Organize</string>
     <string name="common_storage_actions">Storage</string>
@@ -450,6 +453,7 @@
     <string name="gallery_tab_photos">Photos</string>
     <string name="gallery_tab_videos">Videos</string>
     <string name="gallery_title">Gallery</string>
+    <string name="gallery_pinned">Pinned</string>
 
     <!-- Preview -->
     <string name="preview_add_favorites">Add to favorites</string>

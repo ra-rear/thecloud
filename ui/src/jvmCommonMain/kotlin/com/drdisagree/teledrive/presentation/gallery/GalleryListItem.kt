@@ -13,4 +13,8 @@ sealed interface GalleryListItem {
     data class DayHeader(val dayStartMillis: Long, val scope: String) : GalleryListItem {
         override val key: String get() = "$scope:day-$dayStartMillis"
     }
+
+    data class PinnedHeader(val scope: String) : GalleryListItem {
+        override val key: String get() = "$scope:pinned"
+    }
 }
