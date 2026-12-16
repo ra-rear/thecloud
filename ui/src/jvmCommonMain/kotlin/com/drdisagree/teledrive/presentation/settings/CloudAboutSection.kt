@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -95,7 +94,6 @@ object CloudRepoLinks {
     const val RELEASES_API_URL = "https://api.github.com/repos/ra-rear/thecloud/releases?per_page=8"
     const val TELEDRIVE_URL = "https://github.com/Mahmud0808/TeleDrive"
     const val LUMEN_URL = "https://github.com/Reiux/lumen-android"
-    const val MEETUBE_URL = "https://github.com/yashoncode/meetube"
     const val TDLIB_URL = "https://core.telegram.org/tdlib"
 }
 
@@ -353,7 +351,7 @@ fun CloudAboutSection(
             }
         }
 
-        // GitHub Updater Check Group (MeeTube-inspired live sheet updater on Android)
+        // GitHub Updater Check Group (live sheet updater on Android)
         SettingsGroup("Updates") {
             add {
                 val (subtitleText, trailingIcon, isChecking, isError) = if (updaterState != null) {
@@ -396,9 +394,9 @@ fun CloudAboutSection(
                     trailing = {
                         when {
                             isChecking -> {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp
+                                LiquidGlassProgressBar(
+                                    modifier = Modifier.width(28.dp),
+                                    height = 3.dp
                                 )
                             }
                             trailingIcon != null -> {
@@ -574,22 +572,6 @@ fun CloudAboutSection(
                     subtitle = "Reiux/lumen-android · G-photos backup engine",
                     icon = Icons.Rounded.Favorite,
                     onClick = { uriHandler.openUri(CloudRepoLinks.LUMEN_URL) },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                )
-            }
-            add {
-                SettingsClickRow(
-                    title = "MeeTube",
-                    subtitle = "yashoncode/meetube · Liquid Glass & updater design",
-                    icon = Icons.Rounded.Favorite,
-                    onClick = { uriHandler.openUri(CloudRepoLinks.MEETUBE_URL) },
                     trailing = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
@@ -877,7 +859,7 @@ fun CloudUpdatePopupDialog(
 private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 /**
- * MeeTube-style Liquid Glass Update Bottom Sheet (`MobileUpdateActivity` + `sheet_mobile_update.xml` port):
+ * Liquid Glass Update Bottom Sheet (`MobileUpdateActivity` + `sheet_mobile_update.xml` port):
  * shows Checking / Up to date / Available (with multi-version simple bullets) / Downloading (with MB counter & Cancel) /
  * Ready (Install) / Unknown-apps permission guidance / Download or Check failed recovery.
  */
@@ -1058,7 +1040,7 @@ fun CloudUpdateBottomSheet(
                 )
             }
 
-            // Cap notes scroll height just like MeeTube's MaxHeightScrollView so action buttons never go off-screen
+            // Cap notes scroll height so action buttons never go off-screen
             if (message != null || (showNotes && state.releases.isNotEmpty())) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),

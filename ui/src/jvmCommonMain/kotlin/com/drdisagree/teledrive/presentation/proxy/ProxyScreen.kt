@@ -100,6 +100,7 @@ import com.drdisagree.teledrive.presentation.components.CollectionShortcuts
 import com.drdisagree.teledrive.presentation.components.ConfirmDialog
 import com.drdisagree.teledrive.presentation.components.EmptyState
 import com.drdisagree.teledrive.presentation.components.FocusRingHost
+import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.drdisagree.teledrive.presentation.components.VerticalScrollbar
 import com.drdisagree.teledrive.presentation.components.dpadExit
 import com.drdisagree.teledrive.presentation.components.glass.GlassScaffold
@@ -524,7 +525,7 @@ private fun ReachabilityLine(reachability: ProxyReachability) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         when (reachability) {
-            ProxyReachability.TESTING -> LoadingIndicator(modifier = Modifier.size(16.dp))
+            ProxyReachability.TESTING -> LiquidGlassProgressBar(modifier = Modifier.width(24.dp), height = 3.dp)
             ProxyReachability.ANSWERED -> Icon(
                 imageVector = Icons.Filled.CheckCircle,
                 contentDescription = null,

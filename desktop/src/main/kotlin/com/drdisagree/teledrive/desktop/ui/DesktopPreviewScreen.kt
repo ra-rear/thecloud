@@ -109,6 +109,7 @@ import com.drdisagree.teledrive.presentation.components.ConfirmDialog
 import com.drdisagree.teledrive.presentation.components.EmptyState
 import com.drdisagree.teledrive.presentation.components.ErrorState
 import com.drdisagree.teledrive.presentation.components.FileInfoSheet
+import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.drdisagree.teledrive.presentation.components.LoadingState
 import com.drdisagree.teledrive.presentation.components.RenameDialog
 import com.drdisagree.teledrive.presentation.components.VerticalScrollbar
@@ -566,14 +567,15 @@ private fun PreviewPane(
                     modifier = Modifier.padding(bottom = 20.dp)
                 )
                 if (current.total > 0) {
-                    LinearWavyProgressIndicator(
+                    LiquidGlassProgressBar(
                         progress = {
                             (current.transferred.toFloat() / current.total).coerceIn(0f, 1f)
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        height = 5.dp
                     )
                 } else {
-                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    LiquidGlassProgressBar(modifier = Modifier.fillMaxWidth(), height = 5.dp)
                 }
                 Text(
                     text = stringResource(

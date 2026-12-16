@@ -734,9 +734,15 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         val album = _uiState.value.activeAlbum
         viewModelScope.launch {
             _uiState.update { it.copy(loadingDetails = true) }
-            val details = runCatching {
+            var details = runCatching {
                 webClient.getItemDetails(account, item.mediaKey, album?.mediaKey, album?.authKey)
             }.getOrNull()
+            // The metadata RPC often has no file name; the download response does.
+            if (details != null && details.fileName.isNullOrBlank()) {
+                val url = details.downloadUrl ?: details.downloadOriginalUrl
+                val fetched = url?.let { webClient.fetchOriginalFileName(account, it) }
+                if (!fetched.isNullOrBlank()) details = details.copy(fileName = fetched)
+            }
             _uiState.update { it.copy(itemDetails = details, loadingDetails = false) }
         }
     }
@@ -1071,6 +1077,64 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    /**
+     * Downloads every item of [album] into a device folder named after the album
+     * (`DCIM/The Cloud/<album title>`), keeping photos and videos together.
+     */
+    fun saveAlbumToDevice(album: GooglePhotosWebAlbum) {
+        val account = selectedAccount.value ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(busyActionMessage = "Loading album \"${album.title}\"...") }
+            var total = 0
+            var saved = 0
+            var lastError: String? = null
+            try {
+                val items = mutableListOf<GooglePhotosWebItem>()
+                var pageId: String? = null
+                val seenPages = mutableSetOf<String>()
+                do {
+                    val page = webClient.getAlbumItems(account, album.mediaKey, pageId, album.authKey)
+                    items += page.items
+                    pageId = page.nextPageId?.takeIf { seenPages.add(it) }
+                    _uiState.update {
+                        it.copy(busyActionMessage = "Loading album \"${album.title}\" (${items.size} items)...")
+                    }
+                } while (pageId != null)
+
+                total = items.size
+                val folder = sanitizeFolderName(album.title)
+                for ((index, item) in items.withIndex()) {
+                    _uiState.update {
+                        it.copy(
+                            busyActionMessage =
+                                "Saving album \"${album.title}\" (${index + 1}/$total)..."
+                        )
+                    }
+                    runCatching { saveItemToDevice(account, item, folder) }
+                        .onSuccess { saved++ }
+                        .onFailure { lastError = it.message ?: it.javaClass.simpleName }
+                }
+            } catch (err: Throwable) {
+                lastError = err.message ?: err.javaClass.simpleName
+            } finally {
+                _uiState.update { it.copy(busyActionMessage = null) }
+            }
+            when {
+                total == 0 -> showToast("\"${album.title}\" has no items to save")
+                saved == 0 -> showToast("Action failed: ${lastError ?: "unknown error"}")
+                saved < total -> showToast("Saved $saved of $total album items")
+                else -> showToast("Saved \"${album.title}\" to device ($saved items)")
+            }
+        }
+    }
+
+    private fun sanitizeFolderName(title: String): String =
+        title.trim()
+            .replace(Regex("""[\\/:*?"<>|]"""), "_")
+            .trim('.', ' ')
+            .ifBlank { "Album" }
+            .take(64)
+
     private suspend fun prepareShareCopy(
         account: GoogleAccount,
         item: GooglePhotosWebItem
@@ -1084,9 +1148,9 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         return target to mime
     }
 
-    private suspend fun saveItemToDevice(account: GoogleAccount, item: GooglePhotosWebItem) {
+    private suspend fun saveItemToDevice(account: GoogleAccount, item: GooglePhotosWebItem, folder: String? = null) {
         val (downloadUrl, fileName, mime) = resolveDownload(account, item)
-        saveToDownloadsOrPictures(account, downloadUrl, fileName, mime, item.isVideo)
+        saveToDownloadsOrPictures(account, downloadUrl, fileName, mime, item.isVideo, folder)
     }
 
     private suspend fun resolveDownload(
@@ -1110,9 +1174,15 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         url: String,
         fileName: String,
         mime: String,
-        isVideo: Boolean
+        isVideo: Boolean,
+        folder: String? = null
     ) = withContext(Dispatchers.IO) {
         val ctx = getApplication<Application>()
+        val relativeDir = when {
+            folder != null -> "${Environment.DIRECTORY_DCIM}/The Cloud/$folder"
+            isVideo -> "${Environment.DIRECTORY_MOVIES}/The Cloud"
+            else -> "${Environment.DIRECTORY_PICTURES}/The Cloud"
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val collection = if (isVideo) {
                 MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -1122,10 +1192,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(
-                    MediaStore.MediaColumns.RELATIVE_PATH,
-                    if (isVideo) "${Environment.DIRECTORY_MOVIES}/The Cloud" else "${Environment.DIRECTORY_PICTURES}/The Cloud"
-                )
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDir)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val uri = ctx.contentResolver.insert(collection, values)
@@ -1147,9 +1214,15 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             @Suppress("DEPRECATION")
             val dir = File(
                 Environment.getExternalStoragePublicDirectory(
-                    if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
+                    if (folder != null) {
+                        Environment.DIRECTORY_DCIM
+                    } else if (isVideo) {
+                        Environment.DIRECTORY_MOVIES
+                    } else {
+                        Environment.DIRECTORY_PICTURES
+                    }
                 ),
-                "The Cloud"
+                if (folder != null) "The Cloud/$folder" else "The Cloud"
             ).apply { mkdirs() }
             val target = File(dir, fileName)
             webClient.openAuthenticatedStream(account, url) { input, _, _ ->

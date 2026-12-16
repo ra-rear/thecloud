@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import com.drdisagree.teledrive.presentation.components.HorizontalScrollbar
+import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.drdisagree.teledrive.presentation.components.VerticalScrollbar
 import kotlinx.coroutines.delay
 import java.io.File
@@ -60,7 +61,7 @@ fun DesktopPdfPreview(path: String, fallback: @Composable () -> Unit) {
     val current = result
     when {
         current == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
+            LiquidGlassProgressBar(modifier = Modifier.width(132.dp), height = 5.dp)
         }
 
         current.isFailure -> fallback()
