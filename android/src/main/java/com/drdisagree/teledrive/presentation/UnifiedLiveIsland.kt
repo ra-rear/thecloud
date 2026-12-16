@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,13 +35,12 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.drdisagree.teledrive.presentation.components.ConfirmDialog
 import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -57,12 +55,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.drdisagree.teledrive.domain.model.TransferState
 import com.drdisagree.teledrive.domain.model.TransferTask
@@ -176,6 +182,7 @@ fun UnifiedLiveIsland(
         if (visibleChannels.isEmpty()) return@AnimatedVisibility
         var expanded by remember { mutableStateOf(false) }
         var pendingCancel by remember { mutableStateOf<LiveIslandChannel?>(null) }
+        var islandBounds by remember { mutableStateOf(IntRect(0, 0, 0, 0)) }
         val haptic = LocalHapticFeedback.current
         // Paused channels render a static dim icon, so the breathing animation is only created
         // while something is actually running. Otherwise the island would request frames forever.
@@ -212,12 +219,43 @@ fun UnifiedLiveIsland(
         }
         val islandShape = RoundedCornerShape(22.dp)
 
+        // Anchor the details popup just below the pill: first tap expands, second tap on the
+        // pill (or any tap outside the popup) minimises it again.
+        val density = LocalDensity.current
+        val popupGapPx = with(density) { 8.dp.toPx() }
+        val popupPositionProvider = remember(islandBounds, popupGapPx) {
+            object : PopupPositionProvider {
+                override fun calculatePosition(
+                    anchorBounds: IntRect,
+                    windowSize: IntSize,
+                    layoutDirection: LayoutDirection,
+                    popupContentSize: IntSize
+                ): IntOffset {
+                    val x = ((windowSize.width - popupContentSize.width) / 2f)
+                        .roundToInt()
+                        .coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width))
+                    val y = (islandBounds.bottom + popupGapPx).roundToInt()
+                        .coerceIn(0, maxOf(0, windowSize.height - popupContentSize.height))
+                    return IntOffset(x, y)
+                }
+            }
+        }
+
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .animateContentSize(spring(dampingRatio = 0.72f, stiffness = 420f))
                 .colorOsSpringPress(0.975f, pullStrength = 0.9f)
                 .clip(islandShape)
+                .onGloballyPositioned { coordinates ->
+                    val bounds = coordinates.boundsInWindow()
+                    islandBounds = IntRect(
+                        bounds.left.roundToInt(),
+                        bounds.top.roundToInt(),
+                        bounds.right.roundToInt(),
+                        bounds.bottom.roundToInt()
+                    )
+                }
                 .let { m ->
                     if (useRealGlass) {
                         m.liquidGlass(backdrop, GlassStyles.bar(22.dp, islandColor))
@@ -302,27 +340,22 @@ fun UnifiedLiveIsland(
         // Expanded details as a Popup: tapping outside dismisses it (minimises the window).
         if (expanded) {
             Popup(
-                alignment = Alignment.TopCenter,
+                popupPositionProvider = popupPositionProvider,
                 onDismissRequest = { expanded = false },
-                properties = PopupProperties(focusable = true)
+                properties = PopupProperties(focusable = true, dismissOnClickOutside = true)
             ) {
-                Box(
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = islandColor,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = ColorOsStyle.glassBorder(emphasized = true),
+                    shadowElevation = 12.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(start = 12.dp, end = 12.dp, top = 60.dp, bottom = 8.dp)
+                        .padding(horizontal = 12.dp)
+                        .animateContentSize(spring(dampingRatio = 0.72f, stiffness = 420f))
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = islandColor,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        border = ColorOsStyle.glassBorder(emphasized = true),
-                        shadowElevation = 12.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .animateContentSize(spring(dampingRatio = 0.72f, stiffness = 420f))
-                    ) {
-                        Column(
+                    Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(12.dp),
@@ -372,29 +405,19 @@ fun UnifiedLiveIsland(
                     }
                 }
             }
-        }
 
         val cancelTarget = pendingCancel
         if (cancelTarget != null) {
-            AlertDialog(
-                onDismissRequest = { pendingCancel = null },
-                title = { Text("Cancel upload?") },
-                text = { Text("Stop uploading ${cancelTarget.label} files?") },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            pendingCancel = null
-                            cancelTarget.onCancel()
-                        }
-                    ) {
-                        Text("Cancel upload", color = MaterialTheme.colorScheme.error)
-                    }
+            ConfirmDialog(
+                title = "Cancel upload?",
+                message = "Stop uploading ${cancelTarget.label} files?",
+                confirmLabel = "Cancel upload",
+                destructive = true,
+                onConfirm = {
+                    pendingCancel = null
+                    cancelTarget.onCancel()
                 },
-                dismissButton = {
-                    TextButton(onClick = { pendingCancel = null }) {
-                        Text("Keep uploading")
-                    }
-                }
+                onDismiss = { pendingCancel = null }
             )
         }
     }
