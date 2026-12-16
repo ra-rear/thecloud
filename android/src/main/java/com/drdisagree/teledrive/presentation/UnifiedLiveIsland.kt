@@ -59,6 +59,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.drdisagree.teledrive.domain.model.TransferState
 import com.drdisagree.teledrive.domain.model.TransferTask
 import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
@@ -197,7 +199,7 @@ fun UnifiedLiveIsland(
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         }
-        val islandShape = RoundedCornerShape(if (expanded) 24.dp else 99.dp)
+        val islandShape = RoundedCornerShape(22.dp)
 
         Surface(
             modifier = Modifier
@@ -207,7 +209,7 @@ fun UnifiedLiveIsland(
                 .clip(islandShape)
                 .let { m ->
                     if (useRealGlass) {
-                        m.liquidGlass(backdrop, GlassStyles.bar(if (expanded) 24.dp else 99.dp, islandColor))
+                        m.liquidGlass(backdrop, GlassStyles.bar(22.dp, islandColor))
                     } else {
                         m
                     }
@@ -216,10 +218,10 @@ fun UnifiedLiveIsland(
             color = if (useRealGlass) Color.Transparent else islandColor,
             contentColor = MaterialTheme.colorScheme.onSurface,
             border = ColorOsStyle.glassBorder(emphasized = true),
-            shadowElevation = if (t > 0f) 10.dp else 4.dp
+            shadowElevation = if (t > 0f) 8.dp else 3.dp
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // Header: pulsing dot, live label, overall percent and expand chevron.
+                // Compact, clean pill. Tap to expand; tap outside the popup to minimise.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -227,68 +229,133 @@ fun UnifiedLiveIsland(
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             expanded = !expanded
                         }
-                        .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = if (expanded) 8.dp else 4.dp),
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(7.dp)
                             .clip(CircleShape)
                             .background(activeAccent.copy(alpha = (dotAlpha?.value ?: 0.55f) * 0.9f))
                     )
                     Spacer(Modifier.width(8.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        visibleChannels.take(2).forEach { channel ->
+                            Icon(
+                                imageVector = channel.icon,
+                                contentDescription = null,
+                                tint = channel.accent.copy(alpha = if (channel.isPaused) 0.55f else 0.95f),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (expanded) "Upload details" else "Live uploads",
+                        text = compactStatusText(visibleChannels),
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = "$overallPercent%",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = activeAccent
                     )
                     Icon(
                         imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = null,
+                        contentDescription = if (expanded) "Collapse" else "Expand",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .padding(start = 4.dp)
-                            .size(18.dp)
+                        modifier = Modifier.padding(start = 2.dp).size(18.dp)
                     )
                 }
 
-                if (!expanded) {
-                    // Concept 3: every active channel as its own row with a progress line.
-                    Column(
+                // Thin overall progress line keeps the pill informative but clean.
+                LiquidGlassProgressBar(
+                    progress = { (overallPercent / 100f).coerceIn(0f, 1f) },
+                    color = activeAccent,
+                    height = 2.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+                )
+            }
+        }
+
+        // Expanded details as a Popup: tapping outside dismisses it (minimises the window).
+        if (expanded) {
+            Popup(
+                alignment = Alignment.TopCenter,
+                onDismissRequest = { expanded = false },
+                properties = PopupProperties(focusable = true)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = islandColor,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = ColorOsStyle.glassBorder(emphasized = true),
+                        shadowElevation = 12.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp)
-                            .padding(bottom = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .animateContentSize(spring(dampingRatio = 0.72f, stiffness = 420f))
                     ) {
-                        visibleChannels.take(2).forEach { channel ->
-                            CollapsedChannelRow(channel = channel, haptic = haptic, pulseAlpha = dotAlpha?.value)
-                        }
-                    }
-                } else {
-                    // Concept 2: detailed glass cards with per-file rows and actions.
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
-                            .padding(bottom = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        visibleChannels.forEach { channel ->
-                            ExpandedChannelCard(
-                                channel = channel,
-                                haptic = haptic,
-                                pulseAlpha = dotAlpha?.value,
-                                transfers = if (channel.id == AppWorkspace.TELEDRIVE) teledriveTransfers else emptyList(),
-                                onOpenWorkspace = { onSwitchWorkspace(channel.id) }
-                            )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(role = Role.Button) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        expanded = false
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Upload details",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "$overallPercent%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowUp,
+                                    contentDescription = "Minimise",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 4.dp).size(18.dp)
+                                )
+                            }
+                            visibleChannels.forEach { channel ->
+                                ExpandedChannelCard(
+                                    channel = channel,
+                                    haptic = haptic,
+                                    pulseAlpha = dotAlpha?.value,
+                                    transfers = if (channel.id == AppWorkspace.TELEDRIVE) teledriveTransfers else emptyList(),
+                                    onOpenWorkspace = {
+                                        expanded = false
+                                        onSwitchWorkspace(channel.id)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -297,98 +364,16 @@ fun UnifiedLiveIsland(
     }
 }
 
-@Composable
-private fun CollapsedChannelRow(
-    channel: LiveIslandChannel,
-    haptic: HapticFeedback,
-    pulseAlpha: Float?
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(channel.accent.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = channel.icon,
-                    contentDescription = null,
-                    tint = channel.accent.copy(
-                        alpha = if (channel.isPaused) 0.55f else (pulseAlpha ?: 1f)
-                    ),
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = channel.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = channel.accent
-                    )
-                    Text(
-                        text = "• ${channel.subtitle}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Text(
-                    text = channel.fileName,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Text(
-                text = "${channel.percent}%",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold
-            )
-            IconButton(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    channel.onPauseToggle()
-                },
-                modifier = Modifier.size(28.dp)
-            ) {
-                Icon(
-                    imageVector = if (channel.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-            IconButton(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    channel.onCancel()
-                },
-                modifier = Modifier.size(28.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.error
-                )
-            }
-        }
-        Spacer(Modifier.size(6.dp))
-        LiquidGlassProgressBar(
-            progress = { (channel.percent / 100f).coerceIn(0f, 1f) },
-            color = channel.accent,
-            height = 3.dp,
-            modifier = Modifier.fillMaxWidth()
-        )
+private fun compactStatusText(channels: List<LiveIslandChannel>): String {
+    if (channels.isEmpty()) return "Uploading"
+    if (channels.size == 1) {
+        val c = channels.first()
+        val state = if (c.isPaused) "Paused" else "Uploading"
+        return "$state · ${c.label}"
     }
+    val names = channels.joinToString(" · ") { it.label }
+    val allPaused = channels.all { it.isPaused }
+    return if (allPaused) "Paused · $names" else "Uploading · $names"
 }
 
 private const val MAX_FILE_ROWS = 5
