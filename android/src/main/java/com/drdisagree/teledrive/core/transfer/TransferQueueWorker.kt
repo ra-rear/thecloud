@@ -69,7 +69,12 @@ class TransferQueueWorker(
             ).also { progress.cancel() }
         }
         return when (result) {
-            TransferDrainResult.COMPLETED -> Result.success()
+            TransferDrainResult.COMPLETED ->
+                // A transfer queued while the drain was finishing would otherwise sit
+                // QUEUED until the next kick, which may never come (the unique-work chain
+                // can be cancelled as a whole when the system stops this worker).
+                if (drainer.hasRunnableWork()) Result.retry() else Result.success()
+
             TransferDrainResult.INTERRUPTED -> Result.retry()
         }
     }
