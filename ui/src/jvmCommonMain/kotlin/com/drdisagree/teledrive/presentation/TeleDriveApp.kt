@@ -123,6 +123,7 @@ import com.drdisagree.teledrive.core.common.NotificationDestinations
 import com.drdisagree.teledrive.core.files.PendingShare
 import com.drdisagree.teledrive.domain.model.AppTheme
 import com.drdisagree.teledrive.presentation.components.LocalCompactLayout
+import com.drdisagree.teledrive.presentation.copy.GPhotosCopyOverlay
 import com.drdisagree.teledrive.presentation.components.LumenWorkspaceIcon
 import com.drdisagree.teledrive.presentation.components.ProvideColorOsStretchOverscroll
 import com.drdisagree.teledrive.presentation.components.TeleDriveWorkspaceIcon
@@ -195,6 +196,7 @@ fun TeleDriveApp(
     onSyncLumen: () -> Unit = {},
     liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit) -> Unit)? = null,
     lumenContent: (@Composable () -> Unit)? = null,
+    overlayContent: (@Composable () -> Unit)? = null,
     viewModel: AppViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -410,6 +412,7 @@ fun TeleDriveApp(
                                         }
                                     }
                                 }
+                                GPhotosCopyOverlay()
                             }
                         }
                     }
@@ -432,6 +435,7 @@ fun TeleDriveApp(
                         controller = appUpdater
                     )
                 }
+                overlayContent?.invoke()
             }
         }
     }
