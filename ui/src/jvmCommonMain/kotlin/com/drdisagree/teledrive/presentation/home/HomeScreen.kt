@@ -121,6 +121,7 @@ import com.drdisagree.teledrive.presentation.components.keyboardCollectionItem
 import com.drdisagree.teledrive.presentation.components.label
 import com.drdisagree.teledrive.presentation.components.rememberKeyboardCollection
 import com.drdisagree.teledrive.presentation.home.components.TransfersCard
+import com.drdisagree.teledrive.presentation.copy.GPhotosCopyHomeCard
 import com.drdisagree.teledrive.presentation.navigation.LocalBottomBarInset
 import com.drdisagree.teledrive.presentation.platform.LocalPermissionRequester
 import com.drdisagree.teledrive.presentation.platform.LocalPlatformCapabilities
@@ -330,6 +331,11 @@ fun HomeScreen(
                                 }
                             )
                         }
+                    }
+                }
+                item(key = "copy-status") {
+                    Column(Modifier.animateItem()) {
+                        GPhotosCopyHomeCard()
                     }
                 }
                 if (state.transferProgress.count > 0 || state.failedTransferCount > 0) {

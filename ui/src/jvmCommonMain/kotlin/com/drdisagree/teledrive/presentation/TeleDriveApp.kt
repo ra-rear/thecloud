@@ -123,7 +123,6 @@ import com.drdisagree.teledrive.core.common.NotificationDestinations
 import com.drdisagree.teledrive.core.files.PendingShare
 import com.drdisagree.teledrive.domain.model.AppTheme
 import com.drdisagree.teledrive.presentation.components.LocalCompactLayout
-import com.drdisagree.teledrive.presentation.copy.GPhotosCopyOverlay
 import com.drdisagree.teledrive.presentation.components.LumenWorkspaceIcon
 import com.drdisagree.teledrive.presentation.components.ProvideColorOsStretchOverscroll
 import com.drdisagree.teledrive.presentation.components.TeleDriveWorkspaceIcon
@@ -412,7 +411,6 @@ fun TeleDriveApp(
                                         }
                                     }
                                 }
-                                GPhotosCopyOverlay()
                             }
                         }
                     }

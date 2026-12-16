@@ -86,7 +86,11 @@ data class CopyRunUi(
     val id: Long = 0L,
     val active: Boolean = true,
     val paused: Boolean = false,
+    /** A run restored after the app died: paused until the user resumes it. */
+    val resumable: Boolean = false,
     val destination: String? = null,
+    /** Folders created by the run itself (the album's subfolder). */
+    val folderCount: Int = 0,
     val startedAt: Long = 0L,
     val finishedAt: Long? = null,
     val items: List<CopyItemUi> = emptyList()
@@ -96,6 +100,17 @@ data class CopyRunUi(
     val skipped: Int get() = items.count { it.uploadStage == CopyStage.SKIPPED }
     val failed: Int get() = items.count { it.isFailed }
     val finished: Int get() = items.count { it.isFinished }
+
+    val totalBytes: Long
+        get() = items.sumOf { maxOf(it.downloadTotal, it.uploadTotal) }
+
+    val doneBytes: Long
+        get() = items.sumOf {
+            when {
+                it.uploadStage == CopyStage.COMPLETED -> maxOf(it.uploadTotal, it.downloadTotal)
+                else -> maxOf(it.downloadedBytes, it.uploadedBytes)
+            }
+        }
 
     val percent: Int
         get() = if (items.isEmpty()) 0
@@ -135,8 +150,10 @@ data class GPhotosCopyUiState(
 class GPhotosCopyController(
     val state: StateFlow<GPhotosCopyUiState>,
     val onPauseResume: () -> Unit,
+    val onResume: () -> Unit,
     val onCancel: () -> Unit,
     val onCancelItem: (String) -> Unit,
+    val onRetryFailed: () -> Unit,
     val onDismissRun: () -> Unit
 )
 

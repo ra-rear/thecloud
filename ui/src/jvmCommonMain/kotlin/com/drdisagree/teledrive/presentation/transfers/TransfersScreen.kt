@@ -122,6 +122,7 @@ fun TransfersScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var confirmClearFinished by remember { mutableStateOf(false) }
     var confirmCancelAll by remember { mutableStateOf(false) }
+    var pendingCancel by remember { mutableStateOf<TransferTask?>(null) }
     var showMenu by remember { mutableStateOf(false) }
 
     if (confirmClearFinished) {
@@ -148,6 +149,20 @@ fun TransfersScreen(
                 viewModel.cancelAll()
             },
             onDismiss = { confirmCancelAll = false }
+        )
+    }
+
+    pendingCancel?.let { transfer ->
+        ConfirmDialog(
+            title = stringResource(Res.string.transfers_cancel_transfers),
+            message = transfer.displayName,
+            confirmLabel = stringResource(Res.string.transfers_cancel),
+            destructive = true,
+            onConfirm = {
+                pendingCancel = null
+                viewModel.cancel(transfer.id)
+            },
+            onDismiss = { pendingCancel = null }
         )
     }
 
@@ -259,7 +274,7 @@ fun TransfersScreen(
             onDelete = { index ->
                 rows.getOrNull(index)
                     ?.takeIf { it !in state.completed }
-                    ?.let { viewModel.cancel(it.id) }
+                    ?.let { pendingCancel = it }
             },
             onBack = onBack
         )
@@ -284,7 +299,7 @@ fun TransfersScreen(
                         primaryIcon = Icons.Filled.Pause,
                         primaryLabel = stringResource(Res.string.common_pause),
                         onPrimary = { viewModel.pause(transfer.id) },
-                        onCancel = { viewModel.cancel(transfer.id) },
+                        onCancel = { pendingCancel = transfer },
                         actionsFocusable = actionsFocusable(transfer),
                         modifier = itemModifier(transfer)
                     )
@@ -295,7 +310,7 @@ fun TransfersScreen(
                         primaryIcon = Icons.Filled.PlayArrow,
                         primaryLabel = stringResource(Res.string.common_resume),
                         onPrimary = { viewModel.resume(transfer.id) },
-                        onCancel = { viewModel.cancel(transfer.id) },
+                        onCancel = { pendingCancel = transfer },
                         actionsFocusable = actionsFocusable(transfer),
                         modifier = itemModifier(transfer)
                     )
@@ -306,7 +321,7 @@ fun TransfersScreen(
                         primaryIcon = Icons.Filled.Refresh,
                         primaryLabel = stringResource(Res.string.common_retry),
                         onPrimary = { viewModel.retry(transfer.id) },
-                        onCancel = { viewModel.cancel(transfer.id) },
+                        onCancel = { pendingCancel = transfer },
                         actionsFocusable = actionsFocusable(transfer),
                         modifier = itemModifier(transfer)
                     )
@@ -500,3 +515,4 @@ private fun TransferRow(
         }
     }
 }
+
