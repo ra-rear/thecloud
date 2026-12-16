@@ -46,6 +46,7 @@ import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.presentation.files.FolderPickerHost
 import com.drdisagree.teledrive.presentation.platform.ProvidePlatformActions
 import com.drdisagree.teledrive.presentation.platform.ProvideTvFocus
+import com.drdisagree.teledrive.presentation.components.ConfirmDialog
 import com.drdisagree.teledrive.presentation.copy.CopyToTeleDriveController
 import com.drdisagree.teledrive.presentation.copy.LocalCopyToTeleDrive
 import com.drdisagree.teledrive.presentation.navigation.Route
@@ -54,6 +55,9 @@ import com.drdisagree.teledrive.presentation.transfer.GPhotosTransferHolder
 import com.drdisagree.teledrive.presentation.theme.TeleDriveTheme
 import com.drdisagree.teledrive.presentation.theme.systemDarkTheme
 import com.drdisagree.teledrive.resources.Res
+import com.drdisagree.teledrive.resources.copy_confirm_cancel_action
+import com.drdisagree.teledrive.resources.copy_confirm_cancel_all_message
+import com.drdisagree.teledrive.resources.copy_confirm_cancel_all_title
 import com.drdisagree.teledrive.resources.copy_folder_picker_confirm
 import com.drdisagree.teledrive.resources.copy_folder_picker_title
 import com.drdisagree.teledrive.resources.copy_not_started_toast
@@ -268,11 +272,18 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val copyState by gphotosTransfer.state.collectAsStateWithLifecycle()
             var copyRequest by remember { mutableStateOf<GPhotosCopyRequest?>(null) }
             var openCopyHistory by remember { mutableStateOf(false) }
+            var confirmCancelCopy by remember { mutableStateOf(false) }
             val copyController = remember(gphotosTransfer) {
                 CopyToTeleDriveController(
                     state = gphotosTransfer.state,
-                    onTogglePause = gphotosTransfer::togglePause,
-                    onCancel = gphotosTransfer::cancel
+                    onToggleDownloadPause = gphotosTransfer::toggleDownloadPause,
+                    onToggleUploadPause = gphotosTransfer::toggleUploadPause,
+                    onCancelDownloads = gphotosTransfer::cancelDownloads,
+                    onCancelUploads = gphotosTransfer::cancelUploads,
+                    onToggleAllPause = gphotosTransfer::toggleAllPause,
+                    onCancelAll = gphotosTransfer::cancelAll,
+                    onToggleItemPause = gphotosTransfer::toggleItemPause,
+                    onCancelItem = gphotosTransfer::cancelItem
                 )
             }
 
@@ -351,8 +362,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                         isPaused = copyState.paused,
                                         accent = MaterialTheme.colorScheme.tertiary,
                                         icon = Icons.Rounded.CloudUpload,
-                                        onPauseToggle = gphotosTransfer::togglePause,
-                                        onCancel = gphotosTransfer::cancel,
+                                        onPauseToggle = gphotosTransfer::toggleAllPause,
+                                        onCancel = { confirmCancelCopy = true },
                                         onOpenDetails = {
                                             requestedWorkspace.value = AppWorkspace.TELEDRIVE
                                             openCopyHistory = true
@@ -447,6 +458,19 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         pureBlack = tdPrefs?.pureBlack ?: false,
                         colorOsMode = tdPrefs?.colorOsMode ?: false
                     ) {
+                        if (confirmCancelCopy) {
+                            ConfirmDialog(
+                                title = stringResource(Res.string.copy_confirm_cancel_all_title),
+                                message = stringResource(Res.string.copy_confirm_cancel_all_message),
+                                confirmLabel = stringResource(Res.string.copy_confirm_cancel_action),
+                                destructive = true,
+                                onConfirm = {
+                                    confirmCancelCopy = false
+                                    gphotosTransfer.cancelAll()
+                                },
+                                onDismiss = { confirmCancelCopy = false }
+                            )
+                        }
                         copyRequest?.let { request ->
                             FolderPickerHost(
                                 title = stringResource(Res.string.copy_folder_picker_title),

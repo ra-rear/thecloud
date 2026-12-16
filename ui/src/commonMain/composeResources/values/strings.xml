@@ -480,6 +480,30 @@
     <string name="copy_history_empty_title">No copies yet</string>
     <string name="copy_history_empty_desc">Pick media in G-photos and choose Copy to TeleDrive.</string>
     <string name="copy_history_summary">%1$d files • %2$d copied • %3$d skipped • %4$d failed</string>
+    <string name="copy_track_download">G-photos download</string>
+    <string name="copy_track_upload">TeleDrive upload</string>
+    <string name="copy_btn_pause">Pause</string>
+    <string name="copy_btn_resume">Resume</string>
+    <string name="copy_btn_cancel">Cancel</string>
+    <string name="copy_btn_pause_both">Pause both</string>
+    <string name="copy_btn_resume_both">Resume both</string>
+    <string name="copy_btn_cancel_both">Cancel both</string>
+    <string name="copy_confirm_cancel_action">Yes, cancel</string>
+    <string name="copy_confirm_cancel_all_title">Cancel copy?</string>
+    <string name="copy_confirm_cancel_all_message">The whole copy will stop and temporary files will be deleted.</string>
+    <string name="copy_confirm_cancel_downloads_title">Cancel downloads?</string>
+    <string name="copy_confirm_cancel_downloads_message">Files that are still downloading will stop. Files already downloaded keep uploading.</string>
+    <string name="copy_confirm_cancel_uploads_title">Cancel uploads?</string>
+    <string name="copy_confirm_cancel_uploads_message">Queued uploads will stop and pending downloads will be dropped.</string>
+    <string name="copy_confirm_cancel_item_title">Cancel this file?</string>
+    <string name="copy_confirm_cancel_item_message">The copy of this file will stop.</string>
+    <string name="copy_item_skipped">Already available in drive</string>
+    <string name="copy_item_downloading">Downloading… %1$d%%</string>
+    <string name="copy_item_uploading">Uploading… %1$d%%</string>
+    <string name="copy_item_paused">Paused</string>
+    <string name="copy_item_copied">Copied</string>
+    <string name="copy_item_cancelled">Cancelled</string>
+    <string name="copy_section_files">Files</string>
 
     <!-- Preview -->
     <string name="preview_add_favorites">Add to favorites</string>
