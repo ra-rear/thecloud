@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -60,6 +59,19 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.drdisagree.teledrive.domain.model.UserPreferences
@@ -95,7 +107,6 @@ object CloudRepoLinks {
     const val RELEASES_API_URL = "https://api.github.com/repos/ra-rear/thecloud/releases?per_page=8"
     const val TELEDRIVE_URL = "https://github.com/Mahmud0808/TeleDrive"
     const val LUMEN_URL = "https://github.com/Reiux/lumen-android"
-    const val MEETUBE_URL = "https://github.com/yashoncode/meetube"
     const val TDLIB_URL = "https://core.telegram.org/tdlib"
 }
 
@@ -297,129 +308,196 @@ fun CloudAboutSection(
         )
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        // Compact Modern Hero Identity Card
+    val updateStatusText: String
+    val updateChecking: Boolean
+    if (updaterState != null) {
+        when (updaterState.phase) {
+            CloudUpdatePhase.IDLE -> {
+                updateStatusText = "Current: v$appVersion · Tap to check ra-rear/thecloud"
+                updateChecking = false
+            }
+            CloudUpdatePhase.CHECKING -> {
+                updateStatusText = "Checking GitHub releases..."
+                updateChecking = true
+            }
+            CloudUpdatePhase.UP_TO_DATE -> {
+                updateStatusText = "You're on the latest version (${updaterState.latestTag ?: "v$appVersion"})"
+                updateChecking = false
+            }
+            CloudUpdatePhase.AVAILABLE -> {
+                updateStatusText = "Update ${updaterState.latestTag} available"
+                updateChecking = false
+            }
+            CloudUpdatePhase.DOWNLOADING -> {
+                updateStatusText = "Downloading ${updaterState.latestTag}..."
+                updateChecking = true
+            }
+            CloudUpdatePhase.READY -> {
+                updateStatusText = "Update ${updaterState.latestTag} ready to install"
+                updateChecking = false
+            }
+            CloudUpdatePhase.CHECK_FAILED, CloudUpdatePhase.DOWNLOAD_FAILED -> {
+                updateStatusText = updaterState.errorDetail ?: "Unable to check updates"
+                updateChecking = false
+            }
+        }
+    } else {
+        when (val s = updateState) {
+            CloudUpdateState.Idle -> {
+                updateStatusText = "Current: v$appVersion · Tap to check ra-rear/thecloud"
+                updateChecking = false
+            }
+            CloudUpdateState.Checking -> {
+                updateStatusText = "Checking GitHub releases..."
+                updateChecking = true
+            }
+            is CloudUpdateState.UpToDate -> {
+                updateStatusText = "Up to date (${s.latestTag}${if (s.isPrerelease) " pre-release" else ""})"
+                updateChecking = false
+            }
+            is CloudUpdateState.UpdateAvailable -> {
+                updateStatusText = "New version ${s.latestTag} available"
+                updateChecking = false
+            }
+            is CloudUpdateState.Failed -> {
+                updateStatusText = s.message
+                updateChecking = false
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Hero identity card: glowing icon, name, version badge and update action.
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            shape = RoundedCornerShape(20.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            shape = RoundedCornerShape(26.dp),
             color = ColorOsStyle.cardContainerColor(MaterialTheme.colorScheme.surfaceContainer),
             border = ColorOsStyle.glassBorder(emphasized = true)
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                val accent = MaterialTheme.colorScheme.primary
+                Box(modifier = Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .drawBehind {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            accent.copy(alpha = 0.36f),
+                                            accent.copy(alpha = 0.10f),
+                                            Color.Transparent
+                                        )
+                                    )
+                                )
+                            }
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.primaryContainer,
+                                        MaterialTheme.colorScheme.tertiaryContainer
+                                    )
+                                )
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = Color.White.copy(alpha = 0.25f),
+                                shape = RoundedCornerShape(20.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Cloud,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = appName,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AboutBadge(text = "v$appVersion", emphasized = true)
+                    AboutBadge(text = CloudRepoLinks.PACKAGE_ID)
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Telegram storage and G-photos, together in one place.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(16.dp))
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .shadow(elevation = 10.dp, shape = CircleShape)
+                        .colorOsSpringPress(0.97f)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(UpdateGradientStart, UpdateGradientMid, UpdateGradientEnd)
+                            )
+                        )
+                        .clickable(onClick = triggerCheck),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Cloud,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(24.dp)
+                    Text(
+                        text = "Check for updates",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF15212B)
                     )
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = appName,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        AboutBadge(text = "v$appVersion", emphasized = true)
-                    }
+                Spacer(Modifier.height(8.dp))
+                if (updateChecking) {
+                    LiquidGlassProgressBar(
+                        modifier = Modifier.fillMaxWidth(0.6f),
+                        height = 3.dp
+                    )
+                } else {
                     Text(
-                        text = CloudRepoLinks.PACKAGE_ID,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = updateStatusText,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        textAlign = TextAlign.Center
                     )
                 }
             }
         }
 
-        // GitHub Updater Check Group (MeeTube-inspired live sheet updater on Android)
+        // Updater preferences (same options as before, just below the hero).
         SettingsGroup("Updates") {
             add {
-                val (subtitleText, trailingIcon, isChecking, isError) = if (updaterState != null) {
-                    when (updaterState.phase) {
-                        CloudUpdatePhase.IDLE ->
-                            Quad("Current: v$appVersion · Tap to check ra-rear/thecloud", null, false, false)
-                        CloudUpdatePhase.CHECKING ->
-                            Quad("Checking GitHub releases...", null, true, false)
-                        CloudUpdatePhase.UP_TO_DATE ->
-                            Quad("You're on the latest version (${updaterState.latestTag ?: "v$appVersion"})", Icons.Rounded.CheckCircle, false, false)
-                        CloudUpdatePhase.AVAILABLE ->
-                            Quad("New update ${updaterState.latestTag} available — tap to update", Icons.Rounded.Download, false, false)
-                        CloudUpdatePhase.DOWNLOADING ->
-                            Quad("Downloading ${updaterState.latestTag}...", null, true, false)
-                        CloudUpdatePhase.READY ->
-                            Quad("Update ${updaterState.latestTag} downloaded — tap to install", Icons.Rounded.SystemUpdate, false, false)
-                        CloudUpdatePhase.CHECK_FAILED, CloudUpdatePhase.DOWNLOAD_FAILED ->
-                            Quad(updaterState.errorDetail ?: "Unable to check updates", Icons.Rounded.Info, false, true)
-                    }
-                } else {
-                    when (val s = updateState) {
-                        CloudUpdateState.Idle ->
-                            Quad("Current: v$appVersion · Tap to check ra-rear/thecloud", null, false, false)
-                        CloudUpdateState.Checking ->
-                            Quad("Checking GitHub releases...", null, true, false)
-                        is CloudUpdateState.UpToDate ->
-                            Quad("Up to date (${s.latestTag}${if (s.isPrerelease) " pre-release" else ""})", Icons.Rounded.CheckCircle, false, false)
-                        is CloudUpdateState.UpdateAvailable ->
-                            Quad("New version ${s.latestTag} available", Icons.Rounded.Download, false, false)
-                        is CloudUpdateState.Failed ->
-                            Quad(s.message, Icons.Rounded.Info, false, true)
-                    }
-                }
-
-                SettingsClickRow(
-                    title = "Check for updates",
-                    subtitle = subtitleText,
-                    icon = Icons.Rounded.SystemUpdate,
-                    onClick = triggerCheck,
-                    trailing = {
-                        when {
-                            isChecking -> {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            }
-                            trailingIcon != null -> {
-                                Icon(
-                                    imageVector = trailingIcon,
-                                    contentDescription = null,
-                                    tint = if (isError) {
-                                        MaterialTheme.colorScheme.error
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
-                                    },
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-                )
-            }
-            add {
                 SettingsSwitchRow(
-                     icon = Icons.Rounded.SystemUpdate,
+                    icon = Icons.Rounded.SystemUpdate,
                     title = "Auto-detect updates",
                     subtitle = "Automatically check GitHub releases on startup and show update sheet",
                     checked = updaterState?.autoCheckEnabled ?: prefs.updateCheckEnabled,
@@ -498,7 +576,7 @@ fun CloudAboutSection(
             }
         }
 
-        // Compact Community, Ideas & Source Links
+        // Community links (unchanged options, same rows).
         SettingsGroup("Community & Links") {
             add {
                 SettingsClickRow(
@@ -550,72 +628,60 @@ fun CloudAboutSection(
             }
         }
 
-        // Compact Credits & Acknowledgments
-        SettingsGroup("Credits") {
-            add {
-                SettingsClickRow(
-                    title = "TeleDrive",
-                    subtitle = "Mahmud0808/TeleDrive · Cloud storage & gallery core",
-                    icon = Icons.Rounded.Favorite,
-                    onClick = { uriHandler.openUri(CloudRepoLinks.TELEDRIVE_URL) },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                )
+        // Credits as compact glass chips.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(top = 4.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Built on",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AboutCreditChip("TeleDrive") { uriHandler.openUri(CloudRepoLinks.TELEDRIVE_URL) }
+                AboutCreditChip("Lumen") { uriHandler.openUri(CloudRepoLinks.LUMEN_URL) }
+                AboutCreditChip("TDLib") { uriHandler.openUri(CloudRepoLinks.TDLIB_URL) }
             }
-            add {
-                SettingsClickRow(
-                    title = "Lumen",
-                    subtitle = "Reiux/lumen-android · G-photos backup engine",
-                    icon = Icons.Rounded.Favorite,
-                    onClick = { uriHandler.openUri(CloudRepoLinks.LUMEN_URL) },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                )
-            }
-            add {
-                SettingsClickRow(
-                    title = "MeeTube",
-                    subtitle = "yashoncode/meetube · Liquid Glass & updater design",
-                    icon = Icons.Rounded.Favorite,
-                    onClick = { uriHandler.openUri(CloudRepoLinks.MEETUBE_URL) },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                )
-            }
-            add {
-                SettingsClickRow(
-                    title = "TDLib",
-                    subtitle = "Telegram Database Library · Encrypted transport",
-                    icon = Icons.Rounded.Favorite,
-                    onClick = { uriHandler.openUri(CloudRepoLinks.TDLIB_URL) },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                )
-            }
+        }
+        Text(
+            text = "Apache 2.0 · made with ♥",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp, bottom = 16.dp)
+        )
+    }
+}
+
+@Composable
+private fun AboutCreditChip(label: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = ColorOsStyle.subtleCardColor(MaterialTheme.colorScheme.surfaceContainerHigh),
+        border = ColorOsStyle.glassBorder()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(UpdateGradientStart, UpdateGradientEnd)))
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }
@@ -877,11 +943,10 @@ fun CloudUpdatePopupDialog(
 private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 /**
- * MeeTube-style Liquid Glass Update Bottom Sheet (`MobileUpdateActivity` + `sheet_mobile_update.xml` port):
- * shows Checking / Up to date / Available (with multi-version simple bullets) / Downloading (with MB counter & Cancel) /
- * Ready (Install) / Unknown-apps permission guidance / Download or Check failed recovery.
+ * Liquid Glass update popup: glowing hero icon, version badge, title, release
+ * notes and a gradient primary action. Every progress state reuses
+ * [LiquidGlassProgressBar] so the update flow matches the rest of the app.
  */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun CloudUpdateBottomSheet(
     state: CloudAppUpdateUiState,
@@ -949,16 +1014,15 @@ fun CloudUpdateBottomSheet(
                 onPrimary = { controller.checkNow(openSheet = true) }
             }
             CloudUpdatePhase.AVAILABLE -> {
-                headerTitle = "Update available"
-                val sizeLabel = state.apkSizeBytes?.let { " · ${Formatters.bytes(it)}" }.orEmpty()
-                subtitle = "$appName $latestTag$sizeLabel"
+                headerTitle = "A New Update is Ready"
+                subtitle = "$appName $latestTag"
                 if (state.isMeteredNetwork) {
                     message = "You're on a metered network (mobile data). Extra charges may apply."
                 }
                 showNotes = true
                 secondaryText = "Later"
                 onSecondary = { controller.dismissSheet() }
-                primaryText = "Update"
+                primaryText = "Update Now"
                 onPrimary = { controller.startDownload() }
                 showDontAsk = state.openedByAutoPrompt
             }
@@ -999,168 +1063,313 @@ fun CloudUpdateBottomSheet(
         }
     }
 
-    GlassModalBottomSheet(
-        onDismissRequest = { controller.dismissSheet() }
+    val versionTag = latestTag.ifBlank { state.installedVersion }
+    val pillText = when {
+        state.needsInstallPermission || state.installerMissing -> "VERSION $versionTag · UPDATE"
+        else -> when (state.phase) {
+            CloudUpdatePhase.IDLE, CloudUpdatePhase.CHECKING -> "VERSION $versionTag · CHECKING"
+            CloudUpdatePhase.UP_TO_DATE -> "VERSION $versionTag · LATEST"
+            CloudUpdatePhase.CHECK_FAILED -> "VERSION $versionTag · CHECK FAILED"
+            CloudUpdatePhase.AVAILABLE, CloudUpdatePhase.DOWNLOADING, CloudUpdatePhase.READY ->
+                "VERSION $versionTag · NEW"
+            CloudUpdatePhase.DOWNLOAD_FAILED -> "VERSION $versionTag · RETRY"
+        }
+    }
+
+    val bullets = state.releases
+        .flatMap { block -> block.bullets }
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .take(MAX_UPDATE_BULLETS)
+
+    val sizeLabel = state.apkSizeBytes?.takeIf { it > 0L }?.let { Formatters.bytes(it) }
+    val metaText = when {
+        state.phase == CloudUpdatePhase.AVAILABLE && sizeLabel != null -> "$sizeLabel · Ready to download"
+        state.phase == CloudUpdatePhase.READY && sizeLabel != null -> "$sizeLabel · Ready to install"
+        sizeLabel != null -> sizeLabel
+        else -> ""
+    }
+
+    val mainText = primaryText ?: secondaryText
+    val mainAction = onPrimary ?: onSecondary
+    val linkText = if (primaryText != null) secondaryText else null
+    val linkAction = if (primaryText != null) onSecondary else null
+    val progressValue = downloadProgress
+    val hasProgress = showIndeterminate || progressValue != null
+
+    Dialog(
+        onDismissRequest = { controller.dismissSheet() },
+        properties = DialogProperties(usePlatformDefaultWidth = true)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        GlassModalCard(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 32.dp,
+            showSheen = true
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SystemUpdate,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = headerTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (showIndeterminate) {
-                LiquidGlassProgressBar(modifier = Modifier.fillMaxWidth())
-            } else if (downloadProgress != null) {
-                LiquidGlassProgressBar(
-                    progress = { downloadProgress },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            progressLabel?.let { lbl ->
-                Text(
-                    text = lbl,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            // Cap notes scroll height just like MeeTube's MaxHeightScrollView so action buttons never go off-screen
-            if (message != null || (showNotes && state.releases.isNotEmpty())) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = ColorOsStyle.subtleCardColor(MaterialTheme.colorScheme.surfaceContainerLow),
-                    border = ColorOsStyle.glassBorder(),
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(210.dp)
+                        .padding(horizontal = 22.dp)
+                        .padding(top = 28.dp, bottom = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(scrollState)
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        message?.let { msg ->
+                    UpdateHeroIcon()
+                    Spacer(Modifier.height(14.dp))
+                    UpdateVersionBadge(pillText)
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = headerTitle,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (hasProgress) {
+                        Spacer(Modifier.height(18.dp))
+                        if (progressValue != null) {
+                            LiquidGlassProgressBar(
+                                progress = { progressValue },
+                                modifier = Modifier.fillMaxWidth(),
+                                height = 4.dp
+                            )
+                        } else {
+                            LiquidGlassProgressBar(
+                                modifier = Modifier.fillMaxWidth(),
+                                height = 4.dp
+                            )
+                        }
+                        progressLabel?.let { label ->
+                            Spacer(Modifier.height(8.dp))
                             Text(
-                                text = msg,
-                                style = MaterialTheme.typography.bodySmall,
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (showNotes) {
-                            state.releases.forEachIndexed { idx, rel ->
-                                if (idx > 0) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                                }
-                                Text(
-                                    text = if (state.phase == CloudUpdatePhase.UP_TO_DATE) {
-                                        "Version ${rel.versionTag}"
-                                    } else {
-                                        "What's new in ${rel.versionTag}"
-                                    },
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                rel.bullets.forEach { bullet ->
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.Top
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .padding(top = 7.dp)
-                                                .size(5.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.75f))
-                                        )
-                                        Text(
-                                            text = bullet,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                            TextButton(
-                                onClick = { controller.openReleasePage(state.releaseUrl) },
-                                modifier = Modifier.align(Alignment.Start)
-                            ) {
-                                Text("View on GitHub")
-                            }
-                        }
                     }
-                }
-            }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End
-            ) {
-                if (showDontAsk) {
-                    TextButton(
-                        onClick = { controller.dontAskAgain() },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                            Text("Don't ask again", maxLines = 1)
+                    if (message != null || showNotes) {
+                        Spacer(Modifier.height(16.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = if (hasProgress) 150.dp else 220.dp)
+                                .verticalScroll(scrollState),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            message?.let { msg ->
+                                Text(
+                                    text = msg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (showNotes) {
+                                bullets.forEach { bullet -> UpdateBullet(bullet) }
+                                TextButton(
+                                    onClick = { controller.openReleasePage(state.releaseUrl) },
+                                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                                ) {
+                                    Text("View on GitHub", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+
+                    if (metaText.isNotBlank()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = metaText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    if (mainText != null && mainAction != null) {
+                        Spacer(Modifier.height(18.dp))
+                        UpdateGradientButton(
+                            text = mainText,
+                            enabled = primaryEnabled,
+                            onClick = mainAction
+                        )
+                    }
+                    if (linkText != null && linkAction != null) {
+                        TextButton(onClick = linkAction, enabled = primaryEnabled) {
+                            Text(
+                                text = linkText,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (showDontAsk) {
+                        TextButton(onClick = { controller.dontAskAgain() }) {
+                            Text(
+                                text = "Don't ask again",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
-                if (secondaryText != null && onSecondary != null) {
-                    TextButton(
-                        enabled = primaryEnabled,
-                        onClick = onSecondary,
-                        modifier = Modifier.padding(end = 6.dp)
-                    ) {
-                        Text(secondaryText)
-                    }
-                }
-                if (primaryText != null && onPrimary != null) {
-                    Button(
-                        onClick = onPrimary,
-                        modifier = Modifier.colorOsSpringPress(0.95f)
-                    ) {
-                        Text(primaryText)
-                    }
+
+                IconButton(
+                    onClick = { controller.dismissSheet() },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
     }
 }
+
+@Composable
+private fun UpdateHeroIcon() {
+    val glow = MaterialTheme.colorScheme.primary
+    Box(modifier = Modifier.size(104.dp), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                glow.copy(alpha = 0.45f),
+                                glow.copy(alpha = 0.14f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                }
+        )
+        Icon(
+            imageVector = Icons.Rounded.Sync,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.92f),
+            modifier = Modifier.size(60.dp)
+        )
+        Icon(
+            imageVector = Icons.Rounded.AutoAwesome,
+            contentDescription = null,
+            tint = Color(0xFFEAD9FF),
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun UpdateVersionBadge(text: String) {
+    Surface(
+        shape = CircleShape,
+        color = Color.White.copy(alpha = 0.05f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(UpdateGradientStart, UpdateGradientEnd)))
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 1.1.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdateBullet(text: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.AutoAwesome,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(14.dp)
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+private val UpdateGradientStart = Color(0xFF8DE8E0)
+private val UpdateGradientMid = Color(0xFFDCD6F7)
+private val UpdateGradientEnd = Color(0xFFF6B8C8)
+
+@Composable
+private fun UpdateGradientButton(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val shape = CircleShape
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .alpha(if (enabled) 1f else 0.55f)
+            .shadow(elevation = 14.dp, shape = shape)
+            .colorOsSpringPress(0.97f)
+            .clip(shape)
+            .background(
+                Brush.horizontalGradient(
+                    listOf(UpdateGradientStart, UpdateGradientMid, UpdateGradientEnd)
+                )
+            )
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.30f), Color.Transparent)
+                    )
+                )
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFF15212B)
+        )
+    }
+}
+
+private const val MAX_UPDATE_BULLETS = 6

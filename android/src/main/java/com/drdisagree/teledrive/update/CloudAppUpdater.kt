@@ -42,7 +42,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * MeeTube-style in-app updater (AppUpdates state machine):
+ * In-app updater (AppUpdates state machine):
  * - Checks GitHub releases on launch and when returning to foreground (if >1 hour old)
  * - Auto-pops a clean bottom sheet for newer releases with 24h "Later" snooze & "Don't ask again"
  * - Downloads the APK inside the app with live progress + foreground notification service

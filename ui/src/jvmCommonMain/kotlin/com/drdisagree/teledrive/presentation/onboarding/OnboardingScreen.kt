@@ -55,13 +55,10 @@ import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
 import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -115,6 +112,7 @@ import com.drdisagree.teledrive.presentation.common.UiText
 import com.drdisagree.teledrive.presentation.common.resolve
 import com.drdisagree.teledrive.presentation.components.ChannelAvatar
 import com.drdisagree.teledrive.presentation.components.FocusRingHost
+import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.drdisagree.teledrive.presentation.components.QrCode
 import com.drdisagree.teledrive.presentation.components.VerticalScrollbar
 import com.drdisagree.teledrive.presentation.components.dpadExit
@@ -855,9 +853,14 @@ private fun QrStep(
                     .fillMaxWidth(QR_WIDTH_FRACTION)
                     .align(Alignment.CenterHorizontally)
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(QR_PADDING)) {
+                Box(modifier = Modifier.padding(QR_PADDING)) {
                     if (link == null) {
-                        CircularProgressIndicator(modifier = Modifier.padding(QR_PADDING))
+                        LiquidGlassProgressBar(
+                            modifier = Modifier
+                                .padding(QR_PADDING)
+                                .width(120.dp),
+                            height = 4.dp
+                        )
                     } else {
                         QrCode(
                             content = link,
@@ -904,9 +907,9 @@ private fun QrStep(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(SPINNER_SIZE),
-                    strokeWidth = SPINNER_STROKE
+                LiquidGlassProgressBar(
+                    modifier = Modifier.width(SPINNER_SIZE),
+                    height = 3.dp
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
@@ -1077,9 +1080,9 @@ private fun CountryField(
             label = { Text(stringResource(Res.string.onboarding_country)) },
             trailingIcon = {
                 if (loading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(SPINNER_SIZE),
-                        strokeWidth = SPINNER_STROKE
+                    LiquidGlassProgressBar(
+                        modifier = Modifier.width(SPINNER_SIZE),
+                        height = 3.dp
                     )
                 } else {
                     Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
@@ -1567,9 +1570,10 @@ private fun BigButton(
         modifier = Modifier.fillMaxWidth()
     ) {
         if (loading) {
-            LoadingIndicator(
+            LiquidGlassProgressBar(
                 color = LocalContentColor.current,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.width(26.dp),
+                height = 3.dp
             )
             Spacer(Modifier.size(10.dp))
         }

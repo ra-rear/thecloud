@@ -172,7 +172,8 @@ class TransferQueueWorker(
                 percent = percent,
                 indeterminate = false,
                 pauseIntent = pauseIntent,
-                cancelIntent = cancelIntent
+                cancelIntent = cancelIntent,
+                subText = subText
             )
         }
 
@@ -202,7 +203,8 @@ class TransferQueueWorker(
         percent: Int,
         indeterminate: Boolean,
         pauseIntent: PendingIntent,
-        cancelIntent: PendingIntent
+        cancelIntent: PendingIntent,
+        subText: String? = null
     ): Notification {
         val builder = Notification.Builder(applicationContext, AppNotifications.CHANNEL_TRANSFERS)
             .setSmallIcon(R.drawable.ic_notification)
@@ -238,7 +240,7 @@ class TransferQueueWorker(
             )
 
         if (!indeterminate) {
-            builder.setSubText("$percent%")
+            builder.setSubText(subText ?: "$percent%")
         }
 
         if (Build.VERSION.SDK_INT >= 37) {

@@ -129,7 +129,6 @@ Explore your full Google Photos & Teledrive library and back up privately in one
 
 - **[TeleDrive](https://github.com/Mahmud0808/TeleDrive)** by **Mahmud0808** — Core Telegram private-channel storage architecture (`Apache License 2.0`).
 - **[Lumen (`lumen-android`)](https://github.com/Reiux/lumen-android)** by **Reiux** — Integrated into the **G-photos** workspace for Google Photos backup and Live Alert upload progress support.
-- **[MeeTube](https://github.com/yashoncode/meetube)** by **yashoncode** — Liquid Glass UI design and in-app update sheet flow inspiration.
 - **[TDLib](https://github.com/tdlib/td)** / **[tdlibx/td](https://github.com/tdlibx/td)** (`BSL-1.0` / `Apache-2.0`) and **[tdlight-java](https://github.com/tdlight-team/tdlight-java)** — Underlying Telegram MTProto libraries.
 
 ### License
