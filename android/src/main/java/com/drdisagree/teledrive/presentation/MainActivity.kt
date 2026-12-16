@@ -38,6 +38,7 @@ import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.presentation.platform.ProvidePlatformActions
 import com.drdisagree.teledrive.presentation.platform.ProvideTvFocus
+import com.reiux.lumen.LumenDownloadTracker
 import com.reiux.lumen.LumenEngine
 import com.reiux.lumen.LumenWorkspaceHost
 import com.reiux.lumen.ui.screens.LocalGPhotosVideoPlayer
@@ -218,6 +219,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         setContent {
             val lumenEngine = remember { LumenEngine.get(applicationContext) }
             val lumenLiveStatus by lumenEngine.liveStatus.collectAsStateWithLifecycle()
+            val lumenDownloadStatus by LumenDownloadTracker.status.collectAsStateWithLifecycle()
             val lumenSettings by remember { lumenEngine.settingsRepository.settings }
                 .collectAsStateWithLifecycle()
             val tdPrefs by remember { settingsRepository.preferences }
@@ -295,6 +297,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 teledriveTransfers = tdActiveTransfers,
                                 teledrivePausedTransfers = tdPausedTransfers,
                                 lumenStatus = lumenLiveStatus,
+                                lumenDownloadStatus = lumenDownloadStatus,
+                                onCancelLumenDownload = { LumenDownloadTracker.requestCancel() },
                                 onPauseTeledrive = {
                                     scope.launch(Dispatchers.IO) { transferRepository.pauseAll() }
                                 },
