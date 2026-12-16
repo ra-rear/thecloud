@@ -308,7 +308,7 @@ private fun CollapsedChannelRow(
             Box(
                 modifier = Modifier
                     .size(26.dp)
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(9.dp))
                     .background(channel.accent.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -423,7 +423,7 @@ private fun ExpandedChannelCard(
                     Box(
                         modifier = Modifier
                             .size(26.dp)
-                            .clip(CircleShape)
+                            .clip(RoundedCornerShape(9.dp))
                             .background(channel.accent.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
