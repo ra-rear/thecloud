@@ -901,8 +901,7 @@ fun LumenGalleryScreen(
                                         GPhotosAlbumCard(
                                             album = album,
                                             imageLoader = imageLoader,
-                                            onClick = { galleryViewModel.openAlbum(album) },
-                                            onSaveToDevice = { galleryViewModel.saveAlbumToDevice(album) }
+                                            onClick = { galleryViewModel.openAlbum(album) }
                                         )
                                     }
                                     if (state.loadingMore) {
@@ -1306,10 +1305,8 @@ private fun GPhotosGridTile(
 private fun GPhotosAlbumCard(
     album: GooglePhotosWebAlbum,
     imageLoader: ImageLoader,
-    onClick: () -> Unit,
-    onSaveToDevice: () -> Unit
+    onClick: () -> Unit
 ) {
-    var showMenu by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
@@ -1335,25 +1332,6 @@ private fun GPhotosAlbumCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
-                }
-                Box(modifier = Modifier.align(Alignment.TopEnd)) {
-                    IconButton(onClick = { showMenu = true }) {
-                        Icon(
-                            Icons.Rounded.MoreVert,
-                            contentDescription = "Album actions",
-                            tint = Color.White
-                        )
-                    }
-                    GlassDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-                            text = { Text("Save album to device") },
-                            onClick = {
-                                showMenu = false
-                                onSaveToDevice()
-                            }
-                        )
-                    }
                 }
             }
             Column(
