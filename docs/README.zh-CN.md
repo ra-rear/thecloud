@@ -2,7 +2,7 @@
 
 <div align="center">
 
-<img src="../android/src/main/res/mipmap-xxxhdpi/ic_launcher.webp" width="120" alt="TeleDrive icon">
+<img src="../.github/thecloud_icon.svg" width="120" alt="The Cloud icon">
 
 # TeleDrive
 
@@ -57,7 +57,7 @@ TeleDrive 把你的文件存放在你自己账号下的私有 Telegram 频道里
 ## 截图
 
 <div align="center">
-<img src="../.github/screenshots/1.png" width="24%" alt="主页"> <img src="../.github/screenshots/2.png" width="24%" alt="文件"> <img src="../.github/screenshots/3.png" width="24%" alt="图库"> <img src="../.github/screenshots/4.png" width="24%" alt="设置">
+<img src="../.github/screenshots/01_teledrive_home.jpg" width="24%" alt="主页"> <img src="../.github/screenshots/06_file_info_sheet.jpg" width="24%" alt="文件"> <img src="../.github/screenshots/14_gphotos_gallery.jpg" width="24%" alt="图库"> <img src="../.github/screenshots/09_gphotos_settings.jpg" width="24%" alt="设置">
 </div>
 
 ## 安装
