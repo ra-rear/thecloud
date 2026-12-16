@@ -1263,9 +1263,14 @@ class GooglePhotosWebClient(context: Context) {
     private fun parseItemList(arr: JSONArray?): List<GooglePhotosWebItem> {
         if (arr == null) return emptyList()
         val result = ArrayList<GooglePhotosWebItem>(arr.length())
+        val seen = HashSet<String>()
         for (i in 0 until arr.length()) {
             val item = arr.optJSONArray(i) ?: continue
-            parseSingleItem(item)?.let(result::add)
+            parseSingleItem(item)?.let { parsed ->
+                // Trash pages can contain stale duplicate entries; duplicate mediaKeys
+                // produce duplicate Compose keys and crash the gallery grid.
+                if (seen.add(parsed.mediaKey)) result.add(parsed)
+            }
         }
         return result
     }
