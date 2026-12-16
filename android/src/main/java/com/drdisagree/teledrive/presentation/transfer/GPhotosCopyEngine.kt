@@ -3,6 +3,7 @@ package com.drdisagree.teledrive.presentation.transfer
 import android.content.Context
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.files.FileNameUtils
+import com.drdisagree.teledrive.core.files.Hashing
 import com.drdisagree.teledrive.core.transfer.TransferScheduler
 import com.drdisagree.teledrive.domain.model.TransferState
 import com.drdisagree.teledrive.domain.repository.FileRepository
@@ -21,6 +22,9 @@ import com.reiux.lumen.data.repository.AccountRepository
 import com.reiux.lumen.util.LumenLogger
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -225,7 +229,7 @@ class GPhotosCopyEngine(
                     items = items.map { item ->
                         CopyItemUi(
                             key = item.mediaKey,
-                            name = "GPhotos_${item.mediaKey.takeLast(8)}",
+                            name = fallbackName(item),
                             isVideo = item.isVideo
                         )
                     }
@@ -242,8 +246,21 @@ class GPhotosCopyEngine(
                         if (cancelled) break
                         try {
                             awaitAllowed(item.mediaKey)
-                            val file = download(account, item, album, dir)
-                            if (file != null) channel.send(item to file)
+                            val file = download(account, item, album, dir, destinationId)
+                            if (file != null) {
+                                channel.send(item to file)
+                            } else {
+                                updateItem(item.mediaKey) {
+                                    if (it.isFinished) {
+                                        it
+                                    } else {
+                                        it.copy(
+                                            downloadStage = CopyStage.FAILED,
+                                            error = "Download failed"
+                                        )
+                                    }
+                                }
+                            }
                         } catch (_: CopyItemCancelled) {
                             updateItem(item.mediaKey) {
                                 it.copy(
@@ -310,11 +327,75 @@ class GPhotosCopyEngine(
         }
     }
 
+    /** Where an already-stored copy of a file was found. */
+    private sealed interface Existing {
+        data object InDestination : Existing
+        data class Elsewhere(val fileId: String) : Existing
+    }
+
+    private suspend fun findExisting(
+        name: String,
+        sizeBytes: Long,
+        contentHash: String?,
+        destinationId: String?
+    ): Existing? {
+        val matches = fileRepository.findTransferMatches(name, sizeBytes, contentHash)
+        if (matches.any { it.folderId == destinationId }) return Existing.InDestination
+        val elsewhere = matches.firstOrNull() ?: return null
+        return Existing.Elsewhere(elsewhere.id)
+    }
+
+    /** Copies a stored file into the destination through TeleDrive's own copy feature. */
+    private suspend fun copyExisting(
+        item: GooglePhotosWebItem,
+        sourceId: String,
+        destinationId: String?
+    ): Boolean = when (val copied = fileRepository.copyFiles(listOf(sourceId), destinationId)) {
+        is AppResult.Success -> {
+            updateItem(item.mediaKey) {
+                it.copy(
+                    downloadStage = CopyStage.SKIPPED,
+                    uploadStage = CopyStage.COMPLETED,
+                    uploadSpeed = 0L,
+                    error = null
+                )
+            }
+            true
+        }
+
+        is AppResult.Failure -> {
+            LumenLogger.w(TAG) { "Server-side copy failed: ${copied.error}" }
+            updateItem(item.mediaKey) { it.copy(error = copied.error.toString()) }
+            false
+        }
+    }
+
+    private fun markSkipped(item: GooglePhotosWebItem) {
+        updateItem(item.mediaKey) {
+            it.copy(
+                downloadStage = CopyStage.SKIPPED,
+                uploadStage = CopyStage.SKIPPED,
+                uploadSpeed = 0L,
+                error = null
+            )
+        }
+    }
+
+    /** G-photos has no name for every item; a date-based name reads and sorts better than a key tail. */
+    private fun fallbackName(item: GooglePhotosWebItem): String {
+        val stamp = item.creationTimestampMs.takeIf { it > 0L } ?: item.timestampMs
+        val ext = if (item.isVideo) "mp4" else "jpg"
+        if (stamp <= 0L) return "GPhotos_${item.mediaKey.takeLast(8)}.$ext"
+        val formatted = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(stamp))
+        return "GPhotos_$formatted.$ext"
+    }
+
     private suspend fun download(
         account: GoogleAccount,
         item: GooglePhotosWebItem,
         album: GooglePhotosWebAlbum?,
-        dir: File
+        dir: File,
+        destinationId: String?
     ): File? {
         updateItem(item.mediaKey) { it.copy(downloadStage = CopyStage.DOWNLOADING) }
         var target: File? = null
@@ -325,6 +406,28 @@ class GPhotosCopyEngine(
                 albumMediaKey = album?.mediaKey,
                 authKey = album?.authKey
             )
+
+            // The original name and size are known before any bytes move: if the drive already
+            // holds this file, skip it or copy it server-side instead of downloading it.
+            val detailsName = details?.fileName
+                ?.takeIf { it.isNotBlank() }
+                ?.let(FileNameUtils::sanitize)
+            val detailsSize = details?.sizeBytes?.takeIf { it > 0L }
+            if (detailsName != null && detailsSize != null) {
+                when (val existing = findExisting(detailsName, detailsSize, null, destinationId)) {
+                    Existing.InDestination -> {
+                        markSkipped(item)
+                        return null
+                    }
+
+                    is Existing.Elsewhere -> if (copyExisting(item, existing.fileId, destinationId)) {
+                        return null
+                    }
+
+                    null -> Unit
+                }
+            }
+
             val url = details?.downloadOriginalUrl
                 ?: details?.downloadUrl
                 ?: if (item.isVideo) {
@@ -334,9 +437,7 @@ class GPhotosCopyEngine(
                 }
             if (url.isBlank()) throw IllegalStateException("No download URL")
 
-            val ext = if (item.isVideo) "mp4" else "jpg"
-            val rawName = details?.fileName?.takeIf { it.isNotBlank() }
-                ?: "GPhotos_${item.mediaKey.takeLast(8)}.$ext"
+            val rawName = detailsName ?: fallbackName(item)
             val name = FileNameUtils.sanitize(rawName)
             val file = File(dir, FileNameUtils.uniqueName(name) { File(dir, it).exists() })
             target = file
@@ -431,6 +532,30 @@ class GPhotosCopyEngine(
     ) {
         updateItem(item.mediaKey) { it.copy(uploadStage = CopyStage.UPLOADING) }
         try {
+            // Authoritative duplicate check once the bytes are local: the content hash can't
+            // collide, so a match here is the same file.
+            val hash = Hashing.sha256(file)
+            when (val existing = findExisting(file.name, file.length(), hash, folderId)) {
+                Existing.InDestination -> {
+                    file.delete()
+                    updateItem(item.mediaKey) {
+                        it.copy(
+                            uploadStage = CopyStage.SKIPPED,
+                            uploadedBytes = it.uploadTotal,
+                            uploadSpeed = 0L
+                        )
+                    }
+                    return
+                }
+
+                is Existing.Elsewhere -> if (copyExisting(item, existing.fileId, folderId)) {
+                    file.delete()
+                    return
+                }
+
+                null -> Unit
+            }
+
             when (val imported = fileRepository.importLocalFile(
                 localPath = file.absolutePath,
                 folderId = folderId,
@@ -505,8 +630,8 @@ class GPhotosCopyEngine(
         var retried = false
         var ignoredTaskId: String? = null
         var sawTask = false
-        var nudged = false
-        var forced = false
+        var kicks = 0
+        var requeues = 0
         var healing = false
         while (true) {
             if (cancelled || cancelledItems.contains(item.mediaKey)) {
@@ -557,9 +682,9 @@ class GPhotosCopyEngine(
                         itemTransferIds.remove(item.mediaKey)
                         // A forced worker restart cancels the running transfer; that is our
                         // own doing, so queue it again instead of failing the item.
-                        if (healing && !retried && !cancelled) {
+                        if (healing && !cancelled && requeues < MAX_HEAL_REQUEUES) {
                             healing = false
-                            retried = true
+                            requeues++
                             LumenLogger.w(TAG) {
                                 "Upload ${task.id} was cancelled by the restart, re-queueing"
                             }
@@ -568,8 +693,7 @@ class GPhotosCopyEngine(
                             }
                             lastBytes = -1L
                             lastProgressAt = System.currentTimeMillis()
-                            nudged = false
-                            forced = false
+                            kicks = 0
                         } else {
                             return UploadOutcome.Cancelled
                         }
@@ -582,23 +706,28 @@ class GPhotosCopyEngine(
                 if (task.transferredBytes > lastBytes) {
                     lastBytes = task.transferredBytes
                     lastProgressAt = now
-                    nudged = false
-                    forced = false
+                    kicks = 0
                 } else if (!wantPaused) {
                     // A queued row that nothing claims means the transfer worker chain is dead
-                    // or waiting on a constraint. Nudge it, then force a fresh worker.
+                    // or waiting on a constraint. Nudge it, then keep forcing a fresh worker.
                     val idle = now - lastProgressAt
-                    if (idle > FORCE_KICK_AFTER_MS && !forced) {
-                        forced = true
-                        healing = true
-                        LumenLogger.w(TAG) {
-                            "Upload ${task.id} still idle, restarting the transfer worker"
+                    if (idle > NUDGE_KICK_AFTER_MS) {
+                        val wanted = 1 + ((idle - NUDGE_KICK_AFTER_MS) / KICK_INTERVAL_MS).toInt()
+                        if (wanted > kicks) {
+                            kicks = wanted
+                            if (kicks == 1) {
+                                LumenLogger.w(TAG) {
+                                    "Upload ${task.id} idle, nudging the transfer worker"
+                                }
+                                runCatching { transferScheduler.kick(allowMetered()) }
+                            } else {
+                                healing = true
+                                LumenLogger.w(TAG) {
+                                    "Upload ${task.id} still idle, restarting the transfer worker"
+                                }
+                                runCatching { transferScheduler.rekick(allowMetered()) }
+                            }
                         }
-                        runCatching { transferScheduler.rekick(allowMetered()) }
-                    } else if (idle > NUDGE_KICK_AFTER_MS && !nudged) {
-                        nudged = true
-                        LumenLogger.w(TAG) { "Upload ${task.id} idle, nudging the transfer worker" }
-                        runCatching { transferScheduler.kick(allowMetered()) }
                     }
 
                     val limit = if (task.state == TransferState.RUNNING) {
@@ -609,8 +738,7 @@ class GPhotosCopyEngine(
                     if (idle > limit) {
                         if (!retried) {
                             retried = true
-                            nudged = false
-                            forced = false
+                            kicks = 0
                             healing = false
                             lastProgressAt = now
                             lastBytes = -1L
@@ -830,7 +958,8 @@ class GPhotosCopyEngine(
         const val MAX_HISTORY = 20
         const val FIRST_TASK_TIMEOUT_MS = 60_000L
         const val NUDGE_KICK_AFTER_MS = 20_000L
-        const val FORCE_KICK_AFTER_MS = 60_000L
+        const val KICK_INTERVAL_MS = 45_000L
+        const val MAX_HEAL_REQUEUES = 2
         const val STALL_RUNNING_TIMEOUT_MS = 300_000L
         const val STALL_QUEUED_TIMEOUT_MS = 180_000L
         const val STALE_RUN_MS = 24 * 60 * 60 * 1000L
