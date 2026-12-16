@@ -108,6 +108,16 @@ fun AddAccountDialog(
                     .fillMaxWidth()
                     .verticalScroll(scrollState)
             ) {
+                AccountRiskCard(
+                    hasAcknowledged = localAcknowledged,
+                    onAcknowledge = {
+                        localAcknowledged = true
+                        onAcknowledgeRisk()
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
                 if (errorMessage != null) {
                     Card(
                         modifier = Modifier
