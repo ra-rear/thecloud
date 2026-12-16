@@ -1419,7 +1419,8 @@ private fun GPhotosFullscreenViewer(
             onPageChanged(pagerState.currentPage)
         }
 
-        val currentItem = items.getOrNull(pagerState.currentPage) ?: items.first()
+        val safePage = pagerState.currentPage.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+        val currentItem = items.getOrNull(safePage) ?: return@Dialog
         val backdrop: GlassBackdrop? = if (LocalLiquidGlass.current) rememberGlassBackdrop() else null
         val liquidGlass = LocalLiquidGlass.current
 
@@ -1441,9 +1442,9 @@ private fun GPhotosFullscreenViewer(
                     modifier = Modifier
                         .fillMaxSize()
                         .glassSource(backdrop),
-                    key = { idx -> items[idx].mediaKey }
+                    key = { idx -> items.getOrNull(idx)?.mediaKey ?: "placeholder_$idx" }
                 ) { page ->
-                    val item = items[page]
+                    val item = items.getOrNull(page) ?: return@HorizontalPager
                     if (item.isVideo) {
                         var retryNonce by remember(item.mediaKey) { mutableIntStateOf(0) }
                         val streamUrls = remember(item.mediaKey, selectedVideoQuality, retryNonce) {
@@ -1713,8 +1714,11 @@ private fun GPhotosFullscreenViewer(
                         .padding(bottom = 14.dp)
                 ) {
                     val stripState = rememberLazyListState()
-                    LaunchedEffect(pagerState.currentPage) {
-                        stripState.animateScrollToItem(pagerState.currentPage, scrollOffset = -260)
+                    LaunchedEffect(pagerState.currentPage, items.size) {
+                        val target = pagerState.currentPage
+                        if (target in items.indices) {
+                            stripState.animateScrollToItem(target, scrollOffset = -260)
+                        }
                     }
                     Column(
                         modifier = Modifier.fillMaxWidth(),
