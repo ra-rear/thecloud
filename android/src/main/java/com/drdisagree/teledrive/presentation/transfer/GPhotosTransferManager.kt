@@ -684,7 +684,8 @@ class GPhotosTransferManager(
                         },
                         uploadTotal = task.sizeBytes.takeIf { size -> size > 0L } ?: it.uploadTotal,
                         uploadBytes = task.transferredBytes,
-                        uploadSpeed = task.speedBytesPerSecond
+                        uploadSpeed = task.speedBytesPerSecond,
+                        uploadStateLabel = task.state.name
                     )
                 }
                 if (appliedTransferPause[task.id] != wantPaused) {
@@ -852,7 +853,9 @@ class GPhotosTransferManager(
         const val PAUSE_POLL_MS = 250L
         const val MAX_ALBUM_PAGES = 500
         const val MAX_HISTORY = 20
-        const val STALL_RUNNING_TIMEOUT_MS = 60_000L
+        // Telegram can throttle a burst of uploads; only step in when nothing moves for a
+        // long time, and only re-queue once.
+        const val STALL_RUNNING_TIMEOUT_MS = 300_000L
         const val STALL_QUEUED_TIMEOUT_MS = 180_000L
     }
 }

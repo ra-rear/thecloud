@@ -546,8 +546,16 @@ private fun itemStatusText(item: GPhotosCopyItem): String = when {
     item.uploadStage == GPhotosCopyStage.DONE -> stringResource(Res.string.copy_item_copied)
     item.downloadStage == GPhotosCopyStage.RUNNING ->
         stringResource(Res.string.copy_item_downloading, (item.downloadFraction * 100).toInt()) + "%"
-    item.uploadStage == GPhotosCopyStage.RUNNING ->
-        stringResource(Res.string.copy_item_uploading, (item.uploadFraction * 100).toInt()) + "%"
+    item.uploadStage == GPhotosCopyStage.RUNNING ||
+            item.uploadStage == GPhotosCopyStage.PAUSED -> {
+        val base = stringResource(
+            Res.string.copy_item_uploading,
+            (item.uploadFraction * 100).toInt()
+        ) + "%"
+        item.uploadStateLabel?.let { label ->
+            "$base • ${label.lowercase().replace('_', ' ')}"
+        } ?: base
+    }
     item.downloadStage == GPhotosCopyStage.PAUSED ||
             item.uploadStage == GPhotosCopyStage.PAUSED ->
         stringResource(Res.string.copy_item_paused)

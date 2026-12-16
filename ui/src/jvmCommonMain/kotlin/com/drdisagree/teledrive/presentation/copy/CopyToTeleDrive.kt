@@ -17,6 +17,8 @@ data class GPhotosCopyItem(
     val uploadBytes: Long = 0L,
     val uploadTotal: Long = 0L,
     val uploadSpeed: Long = 0L,
+    /** Raw TeleDrive transfer state (QUEUED/RUNNING/PAUSED/...), for diagnostics. */
+    val uploadStateLabel: String? = null,
     val error: String? = null
 ) {
     val skipped: Boolean get() = uploadStage == GPhotosCopyStage.SKIPPED
