@@ -549,6 +549,23 @@ interface FileDao {
     @Query("SELECT name FROM files WHERE folderId IS :folderId AND trashedAt IS NULL")
     suspend fun namesInFolder(folderId: String?): List<String>
 
+    /**
+     * Files that may already hold the same content: same name and size, or the same content
+     * hash. Only rows with a remote copy, so a server-side copy is always possible.
+     */
+    @Query(
+        """SELECT * FROM files
+           WHERE chatId IS :chatId AND trashedAt IS NULL AND messageId IS NOT NULL
+             AND ((name = :name COLLATE NOCASE AND sizeBytes = :sizeBytes)
+                  OR (:contentHash IS NOT NULL AND contentHash = :contentHash))"""
+    )
+    suspend fun transferMatches(
+        name: String,
+        sizeBytes: Long,
+        contentHash: String?,
+        chatId: Long?
+    ): List<FileEntity>
+
     @Query(
         """SELECT id FROM files
            WHERE folderId IS :folderId AND trashedAt IS NULL AND chatId IS :chatId
