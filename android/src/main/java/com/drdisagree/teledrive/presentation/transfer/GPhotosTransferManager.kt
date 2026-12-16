@@ -506,11 +506,13 @@ class GPhotosTransferManager(
                                     it
                                 }
                             }
+                            // The stream callback is not a suspend lambda, so the wait blocks
+                            // this IO thread instead of delaying the coroutine.
                             while (state.value.downloadPaused || itemPaused(item.mediaKey)) {
                                 if (itemCancelled(item.mediaKey) || downloadsCancelled) {
                                     throw CopyItemCancelled()
                                 }
-                                delay(PAUSE_POLL_MS)
+                                Thread.sleep(PAUSE_POLL_MS)
                             }
                             updateItem(item.mediaKey) {
                                 if (it.downloadStage == GPhotosCopyStage.PAUSED) {
