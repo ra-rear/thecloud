@@ -225,9 +225,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val tdActiveTransfers by remember {
                 transferRepository.observeSection(TransferSection.ACTIVE, 100)
             }.collectAsStateWithLifecycle(initialValue = emptyList())
-            val tdPausedCount by remember {
-                transferRepository.observeSectionCount(TransferSection.PAUSED)
-            }.collectAsStateWithLifecycle(initialValue = 0)
+            val tdPausedTransfers by remember {
+                transferRepository.observeSection(TransferSection.PAUSED, 100)
+            }.collectAsStateWithLifecycle(initialValue = emptyList())
             val reqWorkspace by requestedWorkspace.collectAsStateWithLifecycle()
             val pendingLumenAction by lumenShortcutAction.collectAsStateWithLifecycle()
             val pendingGPhotosShares by gphotosShareUris.collectAsStateWithLifecycle()
@@ -293,7 +293,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 activeWorkspace = activeWorkspace,
                                 onSwitchWorkspace = onSwitchWorkspace,
                                 teledriveTransfers = tdActiveTransfers,
-                                teledrivePausedCount = tdPausedCount,
+                                teledrivePausedTransfers = tdPausedTransfers,
                                 lumenStatus = lumenLiveStatus,
                                 onPauseTeledrive = {
                                     scope.launch(Dispatchers.IO) { transferRepository.pauseAll() }
