@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Pause
@@ -78,6 +79,7 @@ import com.drdisagree.teledrive.presentation.components.glass.LocalGlassBackdrop
 import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
 import com.drdisagree.teledrive.presentation.components.glass.liquidGlass
 import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
+import com.reiux.lumen.LumenDownloadStatus
 import com.reiux.lumen.LumenLiveStatus
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -94,7 +96,8 @@ data class LiveIslandChannel(
     val onPauseToggle: () -> Unit,
     val onCancel: () -> Unit,
     val taskNoun: String = "upload",
-    val taskGerund: String = "uploading"
+    val taskGerund: String = "uploading",
+    val canPause: Boolean = true
 )
 
 @Composable
@@ -104,6 +107,8 @@ fun UnifiedLiveIsland(
     teledriveTransfers: List<TransferTask>,
     teledrivePausedTransfers: List<TransferTask>,
     lumenStatus: LumenLiveStatus?,
+    lumenDownloadStatus: LumenDownloadStatus? = null,
+    onCancelLumenDownload: () -> Unit = {},
     onPauseTeledrive: () -> Unit,
     onResumeTeledrive: () -> Unit,
     onCancelTeledrive: () -> Unit,
@@ -188,6 +193,32 @@ fun UnifiedLiveIsland(
                     icon = Icons.Rounded.PhotoLibrary,
                     onPauseToggle = if (lumenStatus.isPaused) onResumeLumen else onPauseLumen,
                     onCancel = onCancelLumen
+                )
+            )
+        }
+        if (lumenDownloadStatus != null) {
+            val detail = buildString {
+                append(fileLabel(lumenDownloadStatus.totalCount.coerceAtLeast(0)))
+                if (lumenDownloadStatus.speedBytesPerSecond > 0L) {
+                    append(" • ")
+                    append(formatSpeed(lumenDownloadStatus.speedBytesPerSecond))
+                }
+            }
+            add(
+                LiveIslandChannel(
+                    id = AppWorkspace.LUMEN,
+                    label = "G-photos",
+                    statusText = "Downloading",
+                    subtitle = detail,
+                    percent = lumenDownloadStatus.progressPercent,
+                    isPaused = false,
+                    accent = MaterialTheme.colorScheme.tertiary,
+                    icon = Icons.Rounded.Download,
+                    onPauseToggle = {},
+                    onCancel = onCancelLumenDownload,
+                    taskNoun = "download",
+                    taskGerund = "downloading",
+                    canPause = false
                 )
             )
         }
@@ -557,18 +588,20 @@ private fun ExpandedChannelCard(
                         )
                     }
                 }
-                IconButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        channel.onPauseToggle()
-                    },
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = if (channel.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
+                if (channel.canPause) {
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            channel.onPauseToggle()
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (channel.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
                 IconButton(
                     onClick = {
