@@ -1,5 +1,6 @@
 package com.reiux.lumen.ui.screens
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -375,10 +376,24 @@ fun BackupScreen(
         )
     }
 
+    // The picker grant otherwise dies with the activity; keep it for as long as the
+    // provider allows so a recreated screen can still read the picked items.
+    fun persistReadGrants(uris: List<Uri>) {
+        uris.forEach { uri ->
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {}
+        }
+    }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris ->
         if (uris.isNotEmpty()) {
+            persistReadGrants(uris)
             pendingPickedUriStrings = uris.map { it.toString() }
         }
     }
@@ -396,6 +411,7 @@ fun BackupScreen(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
+            persistReadGrants(uris)
             pendingPickedUriStrings = uris.map { it.toString() }
         }
     }
