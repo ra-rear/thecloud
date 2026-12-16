@@ -37,6 +37,7 @@ import com.drdisagree.teledrive.core.transfer.MaintenanceScheduler
 import com.drdisagree.teledrive.core.transfer.TransferScheduler
 import com.drdisagree.teledrive.domain.model.AppTheme
 import com.drdisagree.teledrive.domain.model.BackupTrigger
+import com.drdisagree.teledrive.domain.model.ThemeStyle
 import com.drdisagree.teledrive.domain.model.TransferSection
 import com.drdisagree.teledrive.domain.repository.BackupRepository
 import com.drdisagree.teledrive.domain.repository.FileRepository
@@ -48,6 +49,8 @@ import com.drdisagree.teledrive.presentation.platform.ProvideTvFocus
 import com.drdisagree.teledrive.presentation.transfer.GPhotosCopyRequest
 import com.drdisagree.teledrive.presentation.transfer.GPhotosTransferDetailsDialog
 import com.drdisagree.teledrive.presentation.transfer.GPhotosTransferHolder
+import com.drdisagree.teledrive.presentation.theme.TeleDriveTheme
+import com.drdisagree.teledrive.presentation.theme.systemDarkTheme
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.copy_folder_picker_confirm
 import com.drdisagree.teledrive.resources.copy_folder_picker_title
@@ -417,43 +420,56 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
                     val startedText = stringResource(Res.string.copy_started_toast)
                     val notStartedText = stringResource(Res.string.copy_not_started_toast)
-                    copyRequest?.let { request ->
-                        FolderPickerHost(
-                            title = stringResource(Res.string.copy_folder_picker_title),
-                            confirmLabel = stringResource(Res.string.copy_folder_picker_confirm),
-                            loadChildren = { parentId ->
-                                fileRepository.observeFolders(
-                                    parentId,
-                                    showHidden = true,
-                                    showArchived = true
-                                ).first()
-                            },
-                            createFolder = { parentId, name ->
-                                fileRepository.createFolder(parentId, name) is AppResult.Success
-                            },
-                            onConfirm = { folderId ->
-                                val started = gphotosTransfer.start(
-                                    request.items,
-                                    request.album,
-                                    folderId
-                                )
-                                copyRequest = null
-                                Toast.makeText(
-                                    this@MainActivity,
-                                    if (started) startedText else notStartedText,
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            },
-                            onDismiss = { copyRequest = null }
-                        )
+                    val copyDarkTheme = when (tdPrefs?.theme ?: AppTheme.SYSTEM) {
+                        AppTheme.LIGHT -> false
+                        AppTheme.DARK -> true
+                        AppTheme.SYSTEM -> systemDarkTheme()
                     }
-                    if (showCopyDetails) {
-                        GPhotosTransferDetailsDialog(
-                            state = copyState,
-                            onTogglePause = gphotosTransfer::togglePause,
-                            onCancel = gphotosTransfer::cancel,
-                            onDismiss = { showCopyDetails = false }
-                        )
+                    TeleDriveTheme(
+                        darkTheme = copyDarkTheme,
+                        themeColor = tdPrefs?.themeColor,
+                        themeStyle = tdPrefs?.themeStyle ?: ThemeStyle.VIBRANT,
+                        pureBlack = tdPrefs?.pureBlack ?: false,
+                        colorOsMode = tdPrefs?.colorOsMode ?: false
+                    ) {
+                        copyRequest?.let { request ->
+                            FolderPickerHost(
+                                title = stringResource(Res.string.copy_folder_picker_title),
+                                confirmLabel = stringResource(Res.string.copy_folder_picker_confirm),
+                                loadChildren = { parentId ->
+                                    fileRepository.observeFolders(
+                                        parentId,
+                                        showHidden = true,
+                                        showArchived = true
+                                    ).first()
+                                },
+                                createFolder = { parentId, name ->
+                                    fileRepository.createFolder(parentId, name) is AppResult.Success
+                                },
+                                onConfirm = { folderId ->
+                                    val started = gphotosTransfer.start(
+                                        request.items,
+                                        request.album,
+                                        folderId
+                                    )
+                                    copyRequest = null
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        if (started) startedText else notStartedText,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                },
+                                onDismiss = { copyRequest = null }
+                            )
+                        }
+                        if (showCopyDetails) {
+                            GPhotosTransferDetailsDialog(
+                                state = copyState,
+                                onTogglePause = gphotosTransfer::togglePause,
+                                onCancel = gphotosTransfer::cancel,
+                                onDismiss = { showCopyDetails = false }
+                            )
+                        }
                     }
                 }
             }
