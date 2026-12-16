@@ -32,6 +32,24 @@ class GPhotosCopyStateTest {
     }
 
     @Test
+    fun `a finished download with a queued upload shows as queued`() {
+        val row = item(downloadStage = CopyStage.COMPLETED, uploadStage = CopyStage.QUEUED)
+        assertEquals(CopyStage.QUEUED, row.stage)
+    }
+
+    @Test
+    fun `a completed upload shows as completed`() {
+        val row = item(downloadStage = CopyStage.COMPLETED, uploadStage = CopyStage.COMPLETED)
+        assertEquals(CopyStage.COMPLETED, row.stage)
+    }
+
+    @Test
+    fun `a failed download shows as failed`() {
+        val row = item(downloadStage = CopyStage.FAILED)
+        assertEquals(CopyStage.FAILED, row.stage)
+    }
+
+    @Test
     fun `a completed upload is finished`() {
         assertTrue(item(downloadStage = CopyStage.COMPLETED, uploadStage = CopyStage.COMPLETED).isFinished)
     }

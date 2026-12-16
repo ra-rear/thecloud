@@ -51,10 +51,12 @@ data class CopyItemUi(
     /** The one stage worth showing in a list row. */
     val stage: CopyStage
         get() = when {
-            uploadStage.isTerminal -> uploadStage
             uploadStage == CopyStage.UPLOADING || uploadStage == CopyStage.PAUSED -> uploadStage
-            downloadStage.isTerminal -> downloadStage
-            else -> downloadStage
+            uploadStage.isTerminal -> uploadStage
+            downloadStage == CopyStage.FAILED || downloadStage == CopyStage.CANCELLED -> downloadStage
+            downloadStage == CopyStage.PAUSED -> CopyStage.PAUSED
+            downloadStage == CopyStage.DOWNLOADING -> CopyStage.DOWNLOADING
+            else -> CopyStage.QUEUED
         }
 
     val downloadFraction: Float

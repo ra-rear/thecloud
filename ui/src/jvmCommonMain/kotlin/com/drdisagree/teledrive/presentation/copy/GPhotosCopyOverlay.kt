@@ -353,6 +353,9 @@ private fun itemStatus(item: CopyItemUi): String = when {
         "Downloading · ${Formatters.bytes(item.downloadedBytes)}" +
                 if (item.downloadTotal > 0) " / ${Formatters.bytes(item.downloadTotal)}" else ""
 
+    item.downloadedBytes > 0 && item.downloadedBytes >= item.downloadTotal ->
+        "Downloaded, waiting to upload"
+
     else -> "Queued"
 }
 

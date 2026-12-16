@@ -3,8 +3,10 @@ package com.drdisagree.teledrive.presentation.transfer
 import android.content.Context
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.files.FileNameUtils
+import com.drdisagree.teledrive.core.transfer.TransferScheduler
 import com.drdisagree.teledrive.domain.model.TransferState
 import com.drdisagree.teledrive.domain.repository.FileRepository
+import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.presentation.copy.CopyHistoryUi
 import com.drdisagree.teledrive.presentation.copy.CopyItemUi
@@ -56,13 +58,17 @@ object GPhotosCopyHolder {
         webClient: GooglePhotosWebClient,
         accountRepository: AccountRepository,
         fileRepository: FileRepository,
-        transferRepository: TransferRepository
+        transferRepository: TransferRepository,
+        transferScheduler: TransferScheduler,
+        settingsRepository: SettingsRepository
     ): GPhotosCopyEngine = engine ?: GPhotosCopyEngine(
         context = context.applicationContext,
         webClient = webClient,
         accountRepository = accountRepository,
         fileRepository = fileRepository,
-        transferRepository = transferRepository
+        transferRepository = transferRepository,
+        transferScheduler = transferScheduler,
+        settingsRepository = settingsRepository
     ).also { engine = it }
 }
 
@@ -85,7 +91,9 @@ class GPhotosCopyEngine(
     private val webClient: GooglePhotosWebClient,
     private val accountRepository: AccountRepository,
     private val fileRepository: FileRepository,
-    private val transferRepository: TransferRepository
+    private val transferRepository: TransferRepository,
+    private val transferScheduler: TransferScheduler,
+    private val settingsRepository: SettingsRepository
 ) {
     private val context: Context = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -497,6 +505,9 @@ class GPhotosCopyEngine(
         var retried = false
         var ignoredTaskId: String? = null
         var sawTask = false
+        var nudged = false
+        var forced = false
+        var healing = false
         while (true) {
             if (cancelled || cancelledItems.contains(item.mediaKey)) {
                 itemTransferIds.remove(item.mediaKey)?.let { id ->
@@ -528,30 +539,79 @@ class GPhotosCopyEngine(
                 }
                 if (!wantPaused && task.state == TransferState.PAUSED) {
                     runCatching { transferRepository.resume(task.id) }
+                    runCatching { transferScheduler.kick(allowMetered()) }
                 }
 
-                if (task.state.isTerminal) {
-                    itemTransferIds.remove(item.mediaKey)
-                    return when (task.state) {
-                        TransferState.COMPLETED -> UploadOutcome.Completed
-                        TransferState.CANCELLED -> UploadOutcome.Cancelled
-                        else -> UploadOutcome.Failed(task.errorMessage ?: "Upload failed")
+                when (task.state) {
+                    TransferState.COMPLETED -> {
+                        itemTransferIds.remove(item.mediaKey)
+                        return UploadOutcome.Completed
                     }
+
+                    TransferState.FAILED -> {
+                        itemTransferIds.remove(item.mediaKey)
+                        return UploadOutcome.Failed(task.errorMessage ?: "Upload failed")
+                    }
+
+                    TransferState.CANCELLED -> {
+                        itemTransferIds.remove(item.mediaKey)
+                        // A forced worker restart cancels the running transfer; that is our
+                        // own doing, so queue it again instead of failing the item.
+                        if (healing && !retried && !cancelled) {
+                            healing = false
+                            retried = true
+                            LumenLogger.w(TAG) {
+                                "Upload ${task.id} was cancelled by the restart, re-queueing"
+                            }
+                            if (transferRepository.enqueueUpload(fileId) is AppResult.Failure) {
+                                return UploadOutcome.Failed("Could not re-queue upload")
+                            }
+                            lastBytes = -1L
+                            lastProgressAt = System.currentTimeMillis()
+                            nudged = false
+                            forced = false
+                        } else {
+                            return UploadOutcome.Cancelled
+                        }
+                    }
+
+                    else -> Unit
                 }
 
                 val now = System.currentTimeMillis()
                 if (task.transferredBytes > lastBytes) {
                     lastBytes = task.transferredBytes
                     lastProgressAt = now
+                    nudged = false
+                    forced = false
                 } else if (!wantPaused) {
+                    // A queued row that nothing claims means the transfer worker chain is dead
+                    // or waiting on a constraint. Nudge it, then force a fresh worker.
+                    val idle = now - lastProgressAt
+                    if (idle > FORCE_KICK_AFTER_MS && !forced) {
+                        forced = true
+                        healing = true
+                        LumenLogger.w(TAG) {
+                            "Upload ${task.id} still idle, restarting the transfer worker"
+                        }
+                        runCatching { transferScheduler.rekick(allowMetered()) }
+                    } else if (idle > NUDGE_KICK_AFTER_MS && !nudged) {
+                        nudged = true
+                        LumenLogger.w(TAG) { "Upload ${task.id} idle, nudging the transfer worker" }
+                        runCatching { transferScheduler.kick(allowMetered()) }
+                    }
+
                     val limit = if (task.state == TransferState.RUNNING) {
                         STALL_RUNNING_TIMEOUT_MS
                     } else {
                         STALL_QUEUED_TIMEOUT_MS
                     }
-                    if (now - lastProgressAt > limit) {
+                    if (idle > limit) {
                         if (!retried) {
                             retried = true
+                            nudged = false
+                            forced = false
+                            healing = false
                             lastProgressAt = now
                             lastBytes = -1L
                             LumenLogger.w(TAG) {
@@ -570,10 +630,17 @@ class GPhotosCopyEngine(
                             if (transferRepository.enqueueUpload(fileId) is AppResult.Failure) {
                                 return UploadOutcome.Failed("Could not re-queue upload")
                             }
+                            runCatching { transferScheduler.kick(allowMetered()) }
                         } else {
                             LumenLogger.w(TAG) { "Upload ${task.id} stalled again, giving up" }
                             runCatching { transferRepository.cancel(task.id) }
-                            return UploadOutcome.Failed("Upload stalled")
+                            return UploadOutcome.Failed(
+                                if (task.state == TransferState.QUEUED) {
+                                    "Upload stuck in queue - check your network and transfer settings"
+                                } else {
+                                    "Upload stalled"
+                                }
+                            )
                         }
                     }
                 }
@@ -583,6 +650,9 @@ class GPhotosCopyEngine(
             delay(UPLOAD_POLL_MS)
         }
     }
+
+    private suspend fun allowMetered(): Boolean =
+        settingsRepository.preferences.first().allowMeteredTransfers
 
     // ---------------------------------------------------------------------------------------
     // Pause / cancel gates
@@ -759,6 +829,8 @@ class GPhotosCopyEngine(
         const val MAX_ALBUM_PAGES = 500
         const val MAX_HISTORY = 20
         const val FIRST_TASK_TIMEOUT_MS = 60_000L
+        const val NUDGE_KICK_AFTER_MS = 20_000L
+        const val FORCE_KICK_AFTER_MS = 60_000L
         const val STALL_RUNNING_TIMEOUT_MS = 300_000L
         const val STALL_QUEUED_TIMEOUT_MS = 180_000L
         const val STALE_RUN_MS = 24 * 60 * 60 * 1000L
