@@ -455,6 +455,24 @@
     <string name="gallery_title">Gallery</string>
     <string name="gallery_pinned">Pinned</string>
 
+    <!-- G-photos -> TeleDrive copy -->
+    <string name="copy_to_teledrive_label">G-photos → TeleDrive</string>
+    <string name="copy_preparing">Preparing…</string>
+    <string name="copy_started_toast">Copying to TeleDrive…</string>
+    <string name="copy_not_started_toast">Couldn\'t start copying. Sign in to G-photos and open a TeleDrive drive first.</string>
+    <string name="copy_folder_picker_title">Copy to TeleDrive</string>
+    <string name="copy_folder_picker_confirm">Copy here</string>
+    <string name="copy_details_title">Copy to TeleDrive</string>
+    <string name="copy_details_progress">%1$d%% • %2$d of %3$d • %4$d left</string>
+    <string name="copy_details_waiting">Waiting</string>
+    <string name="copy_details_done">Uploaded</string>
+    <string name="copy_details_skipped">Already in TeleDrive</string>
+    <string name="copy_details_failed">Failed</string>
+    <string name="copy_details_pause">Pause</string>
+    <string name="copy_details_resume">Resume</string>
+    <string name="copy_details_cancel">Cancel</string>
+    <string name="copy_details_close">Close</string>
+
     <!-- Preview -->
     <string name="preview_add_favorites">Add to favorites</string>
     <string name="preview_added_favorites">Added to favorites</string>

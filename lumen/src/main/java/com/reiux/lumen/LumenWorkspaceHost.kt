@@ -109,6 +109,10 @@ fun LumenWorkspaceHost(
     onActionConsumed: () -> Unit = {},
     incomingShareUris: List<android.net.Uri> = emptyList(),
     onIncomingShareConsumed: () -> Unit = {},
+    onCopyToTeleDrive: (
+        items: List<com.reiux.lumen.data.network.GooglePhotosWebItem>,
+        album: com.reiux.lumen.data.network.GooglePhotosWebAlbum?
+    ) -> Unit = { _, _ -> },
     viewModel: MainViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -361,7 +365,8 @@ fun LumenWorkspaceHost(
 
                         NavDestination.GALLERY -> LumenGalleryScreen(
                             onOpenAccounts = { showAccountsScreen = true },
-                            modifier = screenModifier
+                            modifier = screenModifier,
+                            onCopyToTeleDrive = onCopyToTeleDrive
                         )
 
                         NavDestination.SETTINGS -> SettingsScreen(

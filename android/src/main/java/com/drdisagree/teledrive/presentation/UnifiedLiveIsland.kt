@@ -80,7 +80,9 @@ data class LiveIslandChannel(
     val accent: Color,
     val icon: ImageVector,
     val onPauseToggle: () -> Unit,
-    val onCancel: () -> Unit
+    val onCancel: () -> Unit,
+    /** When set, tapping the island opens this instead of expanding it inline. */
+    val onOpenDetails: (() -> Unit)? = null
 )
 
 @Composable
@@ -95,7 +97,8 @@ fun UnifiedLiveIsland(
     onCancelTeledrive: () -> Unit,
     onPauseLumen: () -> Unit,
     onResumeLumen: () -> Unit,
-    onCancelLumen: () -> Unit
+    onCancelLumen: () -> Unit,
+    extraChannels: List<LiveIslandChannel> = emptyList()
 ) {
     val channels = buildList {
         val tdRunning = teledriveTransfers.filter { it.state == TransferState.RUNNING }
@@ -148,6 +151,7 @@ fun UnifiedLiveIsland(
                 )
             )
         }
+        addAll(extraChannels)
     }
 
     var cachedChannels by remember { mutableStateOf<List<LiveIslandChannel>>(emptyList()) }
@@ -219,7 +223,8 @@ fun UnifiedLiveIsland(
                         .fillMaxWidth()
                         .clickable(role = Role.Button) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            expanded = !expanded
+                            val openDetails = primaryChannel.onOpenDetails
+                            if (openDetails != null) openDetails() else expanded = !expanded
                         }
                         .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically

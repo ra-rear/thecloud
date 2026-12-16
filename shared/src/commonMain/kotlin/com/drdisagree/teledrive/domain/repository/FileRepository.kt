@@ -125,6 +125,13 @@ interface FileRepository {
 
     suspend fun filesByIds(ids: List<String>): List<DriveFile>
 
+    /** Existing files that may already hold an import: same content hash, or same name and size. */
+    suspend fun findTransferMatches(
+        name: String,
+        sizeBytes: Long,
+        contentHash: String?
+    ): List<DriveFile>
+
     /** So a copy deleted outside the app stops looking downloaded. */
     suspend fun reconcileLocalCopies(ids: List<String>)
 

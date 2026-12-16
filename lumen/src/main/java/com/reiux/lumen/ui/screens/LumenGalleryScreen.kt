@@ -83,6 +83,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -244,6 +245,8 @@ private sealed interface WebGalleryRow {
 fun LumenGalleryScreen(
     onOpenAccounts: () -> Unit,
     modifier: Modifier = Modifier,
+    onCopyToTeleDrive: (items: List<GooglePhotosWebItem>, album: GooglePhotosWebAlbum?) -> Unit =
+        { _, _ -> },
     galleryViewModel: LumenGalleryViewModel = viewModel()
 ) {
     val state by galleryViewModel.uiState.collectAsStateWithLifecycle()
@@ -415,6 +418,14 @@ fun LumenGalleryScreen(
                                                     onClick = {
                                                         showOverflowMenu = false
                                                         galleryViewModel.downloadOrShareItems(selectedItems, shareAfter = true)
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null) },
+                                                    text = { Text("Copy to TeleDrive") },
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        onCopyToTeleDrive(selectedItems, state.activeAlbum)
                                                     }
                                                 )
                                             }
@@ -591,6 +602,16 @@ fun LumenGalleryScreen(
                                                     galleryViewModel.setGridColumns(next)
                                                 }
                                             )
+                                            state.activeAlbum?.let { album ->
+                                                DropdownMenuItem(
+                                                    leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null) },
+                                                    text = { Text("Copy album to TeleDrive") },
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        onCopyToTeleDrive(emptyList(), album)
+                                                    }
+                                                )
+                                            }
                                             DropdownMenuItem(
                                                 text = { Text("Reconnect Google Photos session") },
                                                 onClick = {

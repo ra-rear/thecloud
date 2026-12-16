@@ -642,6 +642,14 @@ class FileRepositoryImpl(
     override suspend fun filesByIds(ids: List<String>): List<DriveFile> =
         rowsByIds(ids).map { it.toDomain() }
 
+    override suspend fun findTransferMatches(
+        name: String,
+        sizeBytes: Long,
+        contentHash: String?
+    ): List<DriveFile> =
+        fileDao.transferMatches(name, sizeBytes, contentHash, activeChannel.id())
+            .map { it.toDomain() }
+
     private suspend fun rowsByIds(ids: List<String>): List<FileEntity> =
         ids.chunked(SQL_BATCH).flatMap { fileDao.byIds(it) }
 

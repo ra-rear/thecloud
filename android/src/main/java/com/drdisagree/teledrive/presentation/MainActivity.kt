@@ -11,13 +11,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.core.content.IntentCompat
 import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.Lifecycle
@@ -34,10 +40,22 @@ import com.drdisagree.teledrive.domain.model.AppTheme
 import com.drdisagree.teledrive.domain.model.BackupTrigger
 import com.drdisagree.teledrive.domain.model.TransferSection
 import com.drdisagree.teledrive.domain.repository.BackupRepository
+import com.drdisagree.teledrive.domain.repository.FileRepository
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
+import com.drdisagree.teledrive.presentation.files.FolderPickerHost
 import com.drdisagree.teledrive.presentation.platform.ProvidePlatformActions
 import com.drdisagree.teledrive.presentation.platform.ProvideTvFocus
+import com.drdisagree.teledrive.presentation.transfer.GPhotosCopyRequest
+import com.drdisagree.teledrive.presentation.transfer.GPhotosTransferDetailsDialog
+import com.drdisagree.teledrive.presentation.transfer.GPhotosTransferHolder
+import com.drdisagree.teledrive.resources.Res
+import com.drdisagree.teledrive.resources.copy_folder_picker_confirm
+import com.drdisagree.teledrive.resources.copy_folder_picker_title
+import com.drdisagree.teledrive.resources.copy_not_started_toast
+import com.drdisagree.teledrive.resources.copy_started_toast
+import com.drdisagree.teledrive.resources.copy_to_teledrive_label
+import com.drdisagree.teledrive.resources.copy_preparing
 import com.reiux.lumen.LumenEngine
 import com.reiux.lumen.LumenWorkspaceHost
 import com.reiux.lumen.ui.screens.LocalGPhotosVideoPlayer
@@ -59,6 +77,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val pipController: PipController by inject()
     private val backupRepository: BackupRepository by inject()
     private val maintenanceScheduler: MaintenanceScheduler by inject()
+    private val fileRepository: FileRepository by inject()
 
 
     /**
@@ -232,6 +251,18 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val pendingLumenAction by lumenShortcutAction.collectAsStateWithLifecycle()
             val pendingGPhotosShares by gphotosShareUris.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
+            val gphotosTransfer = remember {
+                GPhotosTransferHolder.get(
+                    context = applicationContext,
+                    webClient = lumenEngine.photosWebClient,
+                    accountRepository = lumenEngine.accountRepository,
+                    fileRepository = fileRepository,
+                    transferRepository = transferRepository
+                )
+            }
+            val copyState by gphotosTransfer.state.collectAsStateWithLifecycle()
+            var showCopyDetails by remember { mutableStateOf(false) }
+            var copyRequest by remember { mutableStateOf<GPhotosCopyRequest?>(null) }
 
             ProvideTvFocus {
                 ProvidePlatformActions {
@@ -289,6 +320,29 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             }
                         },
                         liveAlertPill = { activeWorkspace, onSwitchWorkspace ->
+                            val copyChannel = if (copyState.active) {
+                                LiveIslandChannel(
+                                    id = AppWorkspace.LUMEN,
+                                    label = stringResource(Res.string.copy_to_teledrive_label),
+                                    fileName = copyState.currentName
+                                        ?: stringResource(Res.string.copy_preparing),
+                                    subtitle = buildString {
+                                        append("${copyState.percent}%")
+                                        append(" • ${copyState.finished}/${copyState.total}")
+                                        append(" • ${copyState.left} left")
+                                        if (copyState.paused) append(" • Paused")
+                                    },
+                                    percent = copyState.percent,
+                                    isPaused = copyState.paused,
+                                    accent = MaterialTheme.colorScheme.tertiary,
+                                    icon = Icons.Rounded.CloudUpload,
+                                    onPauseToggle = gphotosTransfer::togglePause,
+                                    onCancel = gphotosTransfer::cancel,
+                                    onOpenDetails = { showCopyDetails = true }
+                                )
+                            } else {
+                                null
+                            }
                             UnifiedLiveIsland(
                                 activeWorkspace = activeWorkspace,
                                 onSwitchWorkspace = onSwitchWorkspace,
@@ -310,7 +364,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 },
                                 onPauseLumen = { lumenEngine.pauseUploads() },
                                 onResumeLumen = { lumenEngine.resumeUploads() },
-                                onCancelLumen = { lumenEngine.cancelUploads() }
+                                onCancelLumen = { lumenEngine.cancelUploads() },
+                                extraChannels = listOfNotNull(copyChannel)
                             )
                         },
                         lumenContent = {
@@ -351,11 +406,55 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                     pendingAction = pendingLumenAction,
                                     onActionConsumed = { lumenShortcutAction.value = null },
                                     incomingShareUris = pendingGPhotosShares,
-                                    onIncomingShareConsumed = { gphotosShareUris.value = emptyList() }
+                                    onIncomingShareConsumed = { gphotosShareUris.value = emptyList() },
+                                    onCopyToTeleDrive = { items, album ->
+                                        copyRequest = GPhotosCopyRequest(items, album)
+                                    }
                                 )
                             }
                         }
                     )
+
+                    val startedText = stringResource(Res.string.copy_started_toast)
+                    val notStartedText = stringResource(Res.string.copy_not_started_toast)
+                    copyRequest?.let { request ->
+                        FolderPickerHost(
+                            title = stringResource(Res.string.copy_folder_picker_title),
+                            confirmLabel = stringResource(Res.string.copy_folder_picker_confirm),
+                            loadChildren = { parentId ->
+                                fileRepository.observeFolders(
+                                    parentId,
+                                    showHidden = true,
+                                    showArchived = true
+                                ).first()
+                            },
+                            createFolder = { parentId, name ->
+                                fileRepository.createFolder(parentId, name) is AppResult.Success
+                            },
+                            onConfirm = { folderId ->
+                                val started = gphotosTransfer.start(
+                                    request.items,
+                                    request.album,
+                                    folderId
+                                )
+                                copyRequest = null
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    if (started) startedText else notStartedText,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            onDismiss = { copyRequest = null }
+                        )
+                    }
+                    if (showCopyDetails) {
+                        GPhotosTransferDetailsDialog(
+                            state = copyState,
+                            onTogglePause = gphotosTransfer::togglePause,
+                            onCancel = gphotosTransfer::cancel,
+                            onDismiss = { showCopyDetails = false }
+                        )
+                    }
                 }
             }
         }

@@ -161,7 +161,24 @@ interface FileDao {
     ): List<FileEntity>
 
     @Query("SELECT * FROM files WHERE remoteUniqueId IN (:uniqueIds)")
-    suspend fun byRemoteUniqueIds(uniqueIds: List<String>): List<FileEntity>
+    suspend fun byRemoteUniqueIds(uniqueIds: List<String>)
+
+    /**
+     * Candidates for an import that may already exist in the drive: the same content hash, or the
+     * same name and size when the stored row has no hash.
+     */
+    @Query(
+        """SELECT * FROM files
+           WHERE chatId IS :chatId AND trashedAt IS NULL
+             AND ((:hash IS NOT NULL AND contentHash = :hash)
+                  OR (name = :name AND sizeBytes = :sizeBytes))"""
+    )
+    suspend fun transferMatches(
+        name: String,
+        sizeBytes: Long,
+        hash: String?,
+        chatId: Long?
+    ): List<FileEntity>: List<FileEntity>
 
     /**
      * One pass for every home screen number: separate observed queries each rescan the table on any
