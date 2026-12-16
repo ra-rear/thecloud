@@ -7,7 +7,7 @@
 Explore your full Google Photos & Teledrive library and back up privately in one fast, Liquid Glass Android app.
 
 [![Android](https://img.shields.io/badge/Android-10%20to%2017-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#about)
-[![Version](https://img.shields.io/badge/Release-thecloud%20v3.1.0-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
+[![Version](https://img.shields.io/badge/Release-thecloud%20v3.1.1-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![License](https://img.shields.io/badge/license-Apache%202.0-6750A4?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
 
