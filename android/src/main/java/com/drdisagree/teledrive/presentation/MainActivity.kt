@@ -16,8 +16,11 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.core.content.IntentCompat
 import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.Lifecycle
@@ -34,8 +37,14 @@ import com.drdisagree.teledrive.domain.model.AppTheme
 import com.drdisagree.teledrive.domain.model.BackupTrigger
 import com.drdisagree.teledrive.domain.model.TransferSection
 import com.drdisagree.teledrive.domain.repository.BackupRepository
+import com.drdisagree.teledrive.domain.repository.FileRepository
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
+import com.drdisagree.teledrive.presentation.copy.GPhotosCopyController
+import com.drdisagree.teledrive.presentation.copy.LocalGPhotosCopy
+import com.drdisagree.teledrive.presentation.files.FolderPickerHost
+import com.drdisagree.teledrive.presentation.transfer.GPhotosCopyHolder
+import com.drdisagree.teledrive.presentation.transfer.GPhotosCopyRequest
 import com.drdisagree.teledrive.presentation.platform.ProvidePlatformActions
 import com.drdisagree.teledrive.presentation.platform.ProvideTvFocus
 import com.reiux.lumen.LumenEngine
@@ -136,6 +145,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val pendingShare: PendingShare by inject()
     private val transferRepository: TransferRepository by inject()
     private val transferScheduler: TransferScheduler by inject()
+    private val fileRepository: FileRepository by inject()
 
     private val destination = MutableStateFlow<String?>(null)
     private val requestedWorkspace = MutableStateFlow<AppWorkspace?>(null)
@@ -233,8 +243,30 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val pendingGPhotosShares by gphotosShareUris.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
 
+            val gphotosCopy = remember {
+                GPhotosCopyHolder.get(
+                    context = applicationContext,
+                    webClient = lumenEngine.photosWebClient,
+                    accountRepository = lumenEngine.accountRepository,
+                    fileRepository = fileRepository,
+                    transferRepository = transferRepository
+                )
+            }
+            val copyController = remember(gphotosCopy) {
+                GPhotosCopyController(
+                    state = gphotosCopy.state,
+                    onPauseResume = gphotosCopy::togglePause,
+                    onCancel = gphotosCopy::cancel,
+                    onCancelItem = gphotosCopy::cancelItem,
+                    onDismissRun = gphotosCopy::dismissRun
+                )
+            }
+            var copyRequest by remember { mutableStateOf<GPhotosCopyRequest?>(null) }
+            val folderNames = remember { mutableStateMapOf<String, String>() }
+
             ProvideTvFocus {
                 ProvidePlatformActions {
+                    CompositionLocalProvider(LocalGPhotosCopy provides copyController) {
                     TeleDriveApp(
                         pendingShare = pendingShare,
                         notificationDestination = destination.collectAsStateWithLifecycle().value,
@@ -351,11 +383,51 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                     pendingAction = pendingLumenAction,
                                     onActionConsumed = { lumenShortcutAction.value = null },
                                     incomingShareUris = pendingGPhotosShares,
-                                    onIncomingShareConsumed = { gphotosShareUris.value = emptyList() }
+                                    onIncomingShareConsumed = { gphotosShareUris.value = emptyList() },
+                                    onCopyToTeleDrive = { items, album ->
+                                        copyRequest = GPhotosCopyRequest(items, album)
+                                    }
+                                )
+                            }
+                        },
+                        overlayContent = {
+                            copyRequest?.let { request ->
+                                FolderPickerHost(
+                                    title = "Copy to TeleDrive",
+                                    confirmLabel = "Copy here",
+                                    loadChildren = { parentId ->
+                                        fileRepository.observeFolders(
+                                            parentId,
+                                            showHidden = true,
+                                            showArchived = true
+                                        ).first().also { folders ->
+                                            folders.forEach { folder ->
+                                                folderNames[folder.id] = folder.name
+                                            }
+                                        }
+                                    },
+                                    createFolder = { parentId, name ->
+                                        fileRepository.createFolder(parentId, name) is AppResult.Success
+                                    },
+                                    onConfirm = { folderId ->
+                                        val started = gphotosCopy.start(
+                                            request = request,
+                                            targetFolderId = folderId,
+                                            targetFolderName = folderId?.let { folderNames[it] } ?: "My Drive"
+                                        )
+                                        copyRequest = null
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            if (started) "Copy started" else "Copy could not be started",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    onDismiss = { copyRequest = null }
                                 )
                             }
                         }
                     )
+                    }
                 }
             }
         }
