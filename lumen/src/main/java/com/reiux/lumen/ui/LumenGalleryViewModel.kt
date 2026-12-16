@@ -1225,6 +1225,9 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                     webClient.openAuthenticatedStream(account, url) { input, _, _ ->
                         copyWithProgress(input, out)
                     }
+                    if (LumenDownloadTracker.isCancelRequested()) {
+                        throw CancellationException("Download cancelled")
+                    }
                 } ?: throw IllegalStateException("Cannot open MediaStore output stream")
                 values.clear()
                 values.put(MediaStore.MediaColumns.IS_PENDING, 0)
