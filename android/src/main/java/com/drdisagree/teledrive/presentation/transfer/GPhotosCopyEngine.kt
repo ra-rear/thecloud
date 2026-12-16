@@ -437,14 +437,20 @@ class GPhotosCopyEngine(
                 }
             if (url.isBlank()) throw IllegalStateException("No download URL")
 
-            val rawName = detailsName ?: fallbackName(item)
-            val name = FileNameUtils.sanitize(rawName)
-            val file = File(dir, FileNameUtils.uniqueName(name) { File(dir, it).exists() })
-            target = file
-            updateItem(item.mediaKey) { it.copy(name = file.name) }
+            val file = webClient.openAuthenticatedDownload(account, url) { input, _, length, headerName ->
+                // The response's Content-Disposition carries the original name; the
+                // metadata RPC does not always have one.
+                val rawName = detailsName
+                    ?: headerName?.takeIf { it.isNotBlank() }?.let(FileNameUtils::sanitize)
+                    ?: fallbackName(item)
+                val targetFile = File(
+                    dir,
+                    FileNameUtils.uniqueName(rawName) { File(dir, it).exists() }
+                )
+                target = targetFile
+                updateItem(item.mediaKey) { it.copy(name = targetFile.name) }
 
-            webClient.openAuthenticatedStream(account, url) { input, _, length ->
-                FileOutputStream(file).use { output ->
+                FileOutputStream(targetFile).use { output ->
                     val buffer = ByteArray(BUFFER_SIZE)
                     var total = 0L
                     var windowStart = System.currentTimeMillis()
@@ -485,6 +491,7 @@ class GPhotosCopyEngine(
                         )
                     }
                 }
+                targetFile
             }
 
             val stamp = details?.timestampMs?.takeIf { it > 0L }
