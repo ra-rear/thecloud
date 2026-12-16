@@ -2,6 +2,8 @@ package com.drdisagree.teledrive.desktop.media.player
 
 import com.drdisagree.teledrive.core.common.SafeLog
 import com.drdisagree.teledrive.presentation.components.glass.GlassDropdownMenu
+import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
+import com.drdisagree.teledrive.presentation.components.LiquidGlassSlider
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -367,7 +370,7 @@ fun DesktopMediaPlayer(
         }
 
         if (buffering && !finished) {
-            CircularWavyProgressIndicator(modifier = Modifier.size(56.dp))
+            LiquidGlassProgressBar(modifier = Modifier.width(140.dp), height = 4.dp)
         }
 
         AnimatedVisibility(
@@ -455,7 +458,7 @@ private fun PlayerControlsBar(
             .background(Color.Black.copy(alpha = 0.55f))
             .padding(horizontal = 12.dp, vertical = 4.dp)
     ) {
-        Slider(
+        LiquidGlassSlider(
             value = scrubTarget ?: if (durationMs > 0) timeMs.toFloat() else 0f,
             onValueChange = { value ->
                 onInteraction()
@@ -466,16 +469,6 @@ private fun PlayerControlsBar(
                 scrubTarget = null
             },
             valueRange = 0f..durationMs.coerceAtLeast(1).toFloat(),
-            thumb = {
-                Box(
-                    modifier = Modifier
-                        .size(width = THUMB_WIDTH, height = THUMB_HEIGHT)
-                        .background(
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = CircleShape
-                        )
-                )
-            },
             modifier = Modifier.fillMaxWidth()
         )
 

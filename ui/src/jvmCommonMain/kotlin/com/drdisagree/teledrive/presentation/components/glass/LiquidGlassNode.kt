@@ -174,7 +174,7 @@ internal class LiquidGlassNode(
         clipPath(outline) {
             scale(scale, pivot = Offset.Zero) { drawLayer(layer) }
 
-            // 1. MeeTube glass tint overlay (#66000000 dark / #D9F2F2F4 light, scaled by user slider)
+            // 1. Glass tint overlay (#66000000 dark / #D9F2F2F4 light, scaled by user slider)
             val tint = if (live) style.tint else style.fallbackTint
             if (tint.alpha > 0f) {
                 drawRect(tint)
@@ -194,7 +194,7 @@ internal class LiquidGlassNode(
                 )
             }
 
-            // 3. MeeTube fine surface grain (~4% luminance noise)
+            // 3. Fine surface grain (~4% luminance noise)
             if (style.grainEnabled) {
                 drawRect(
                     brush = noiseBrush,
@@ -202,7 +202,7 @@ internal class LiquidGlassNode(
                 )
             }
 
-            // 4. MeeTube 45-degree additive specular rim highlight (AGSL on API 33+/Skia, linear fallback on 26-32)
+            // 4. 45-degree additive specular rim highlight (AGSL on API 33+/Skia, linear fallback on 26-32)
             if (style.highlightColor.alpha > 0f) {
                 val strokeWidth = style.rimTopWidth.toPx().coerceAtLeast(1f)
                 drawPath(

@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * MeeTube SheetGlass-style frosted backdrop for Dialogs, ModalBottomSheets, Popups, and overlay cards.
+ * SheetGlass-style frosted backdrop for Dialogs, ModalBottomSheets, Popups, and overlay cards.
  * Uses PixelCopy + RenderEffect (API 31+) or fast 3-pass box blur (Android 8-11 / API 26-30) on Android,
  * aligning the blurred backdrop to screen coordinates so dragging sheets keeps the background pinned.
  */

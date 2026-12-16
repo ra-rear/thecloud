@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
@@ -332,7 +333,9 @@ fun HomeScreen(
                         }
                     }
                 }
-                if (state.transferProgress.count > 0 || state.failedTransferCount > 0) {
+                // Live progress already shows in the top island; the card stays only for
+                // failed transfers so retry is still reachable from home.
+                if (state.failedTransferCount > 0) {
                     item(key = "transfers") {
                         Column(Modifier.animateItem()) {
                             TransfersCard(
@@ -721,7 +724,7 @@ private fun BackupCard(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(MaterialShapes.Cookie9Sided.toShape())
+                        .clip(RoundedCornerShape(16.dp))
                         .background(
                             MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f)
                         )

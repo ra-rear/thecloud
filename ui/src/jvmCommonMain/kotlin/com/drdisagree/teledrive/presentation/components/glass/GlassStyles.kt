@@ -15,7 +15,7 @@ import com.drdisagree.teledrive.presentation.theme.LocalPureBlack
  * Unified Liquid Glass parameters across navigation bars, tab pills, toolbars,
  * menus, cards, and Live Island surfaces.
  *
- * Uses MeeTube's crisp low-blur saturated lens optics (`8..24dp` blur, `1.5x` saturation,
+ * Uses crisp low-blur saturated lens optics (`8..24dp` blur, `1.5x` saturation,
  * `#66000000` / `#D9F2F2F4` frosted tints, 4% grain, and 45-degree specular rim highlight).
  */
 object GlassStyles {
@@ -63,11 +63,11 @@ object GlassStyles {
             )
         }
 
-        // At 0% slider -> 0dp blur; default 65% -> ~11.7dp (crisp MeeTube 8..12dp); 100% -> 20dp
+        // At 0% slider -> 0dp blur; default 65% -> ~11.7dp (crisp 8..12dp); 100% -> 20dp
         val blur = if (b <= 0.005f) 0.dp else (b * 20f).dp
         val refract = if (b <= 0.005f) 0.45f + 0.55f * t else (0.55f + 0.60f * t)
         return if (dark) {
-            // MeeTube night bar glass tint: #66000000 (0.40 alpha at default t=0.75)
+            // Night bar glass tint: #66000000 (0.40 alpha at default t=0.75)
             val tintAlpha = (0.64f - 0.32f * t).coerceIn(0.24f, 0.72f)
             val fallbackAlpha = (0.86f - 0.20f * t).coerceIn(0.62f, 0.92f)
             GlassStyle(
@@ -87,7 +87,7 @@ object GlassStyles {
                 grainEnabled = true
             )
         } else {
-            // MeeTube light bar glass tint: #D9F2F2F4 modulated by intensity slider
+            // Light bar glass tint: #D9F2F2F4 modulated by intensity slider
             val tintAlpha = (0.88f - 0.44f * t).coerceIn(0.32f, 0.90f)
             val fallbackAlpha = (0.94f - 0.18f * t).coerceIn(0.72f, 0.96f)
             GlassStyle(
@@ -123,16 +123,16 @@ object GlassStyles {
                 shadowColor = Color.Transparent
             )
         }
-        // MeeTube selected pill: #24FFFFFF (14% white) in dark, #14000000 (8% dark) in light + subtle accent blend
-        val meeTubePill = if (dark) {
+        // Selected pill: #24FFFFFF (14% white) in dark, #14000000 (8% dark) in light + subtle accent blend
+        val selectedPill = if (dark) {
             blendColor(Color.White, color, 0.22f).copy(alpha = (0.28f - 0.14f * t).coerceIn(0.12f, 0.34f))
         } else {
             blendColor(Color.Black, color, 0.28f).copy(alpha = (0.20f - 0.08f * t).coerceIn(0.08f, 0.24f))
         }
         return GlassStyle(
             cornerRadius = null,
-            tint = meeTubePill,
-            fallbackTint = meeTubePill.copy(alpha = (meeTubePill.alpha + 0.18f).coerceAtMost(0.48f)),
+            tint = selectedPill,
+            fallbackTint = selectedPill.copy(alpha = (selectedPill.alpha + 0.18f).coerceAtMost(0.48f)),
             rimTopWidth = 1.dp,
             rimBottomWidth = 0.5.dp,
             rimTopColor = Color.White.copy(alpha = if (dark) 0.50f else 0.85f),
