@@ -18,9 +18,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OfflinePin
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarOutline
@@ -166,6 +170,7 @@ import com.drdisagree.teledrive.resources.common_download
 import com.drdisagree.teledrive.resources.common_make_available_offline
 import com.drdisagree.teledrive.resources.common_move_trash
 import com.drdisagree.teledrive.resources.common_organize
+import com.drdisagree.teledrive.resources.common_pin
 import com.drdisagree.teledrive.resources.common_remove_from_offline
 import com.drdisagree.teledrive.resources.common_rename
 import com.drdisagree.teledrive.resources.common_rename_file
@@ -173,6 +178,7 @@ import com.drdisagree.teledrive.resources.common_restore_trash_emptied
 import com.drdisagree.teledrive.resources.common_select_all
 import com.drdisagree.teledrive.resources.common_selection_count
 import com.drdisagree.teledrive.resources.common_storage_actions
+import com.drdisagree.teledrive.resources.common_unpin
 import com.drdisagree.teledrive.resources.common_upload
 import com.drdisagree.teledrive.resources.date_days_ago
 import com.drdisagree.teledrive.resources.date_today
@@ -187,6 +193,7 @@ import com.drdisagree.teledrive.resources.gallery_albums_appear_organise_media
 import com.drdisagree.teledrive.resources.gallery_no_albums
 import com.drdisagree.teledrive.resources.gallery_no_media
 import com.drdisagree.teledrive.resources.gallery_photos_videos_appear_here
+import com.drdisagree.teledrive.resources.gallery_pinned
 import com.drdisagree.teledrive.resources.gallery_title
 import com.drdisagree.teledrive.resources.info_details
 import com.drdisagree.teledrive.resources.nav_gallery
@@ -210,6 +217,29 @@ private fun DayHeaderRow(dayStartMillis: Long, modifier: Modifier = Modifier) {
             .semantics { heading() }
             .padding(start = 4.dp, top = 12.dp, bottom = 4.dp)
     )
+}
+
+@Composable
+private fun PinnedHeaderRow(modifier: Modifier = Modifier) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .semantics { heading() }
+            .padding(start = 4.dp, top = 12.dp, bottom = 4.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Filled.PushPin,
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = stringResource(Res.string.gallery_pinned),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }
 
 @Composable
@@ -439,6 +469,18 @@ fun GalleryScreen(
             add(
                 MenuAction(
                     label = stringResource(
+                        if (state.allSelectedPinned) {
+                            Res.string.common_unpin
+                        } else {
+                            Res.string.common_pin
+                        }
+                    ),
+                    icon = Icons.Filled.PushPin
+                ) { viewModel.pinSelected(!state.allSelectedPinned) }
+            )
+            add(
+                MenuAction(
+                    label = stringResource(
                         if (state.allSelectedAvailableOffline) {
                             Res.string.common_remove_from_offline
                         } else {
@@ -553,6 +595,16 @@ fun GalleryScreen(
                 ),
                 icon = if (folder.isFavorite) Icons.Filled.Star else Icons.Filled.StarOutline
             ) { viewModel.setAlbumFavorite(folder.id, !folder.isFavorite) },
+            MenuAction(
+                label = stringResource(
+                    if (folder.isPinned) {
+                        Res.string.common_unpin
+                    } else {
+                        Res.string.common_pin
+                    }
+                ),
+                icon = Icons.Filled.PushPin
+            ) { viewModel.setAlbumPinned(folder.id, !folder.isPinned) },
             MenuAction(
                 label = stringResource(
                     if (folder.isAvailableOffline) {
@@ -956,6 +1008,7 @@ fun GalleryScreen(
                     var next = 0
                     IntArray(days.size) { day -> next.also { next += days[day].count + 1 } }
                 }
+                val pinnedLabel = stringResource(Res.string.gallery_pinned)
                 val dateLabel: (Int) -> String? = { index ->
                     var low = 0
                     var high = dayStarts.lastIndex
@@ -963,7 +1016,9 @@ fun GalleryScreen(
                         val mid = (low + high + 1) / 2
                         if (dayStarts[mid] <= index) low = mid else high = mid - 1
                     }
-                    days.getOrNull(low)?.let { Formatters.date(it.dayStartMillis) }
+                    days.getOrNull(low)?.let {
+                        if (it.isPinned) pinnedLabel else Formatters.date(it.dayStartMillis)
+                    }
                 }
                 val isMedia: (Int) -> Boolean = { index ->
                     index < media.itemCount && media.peek(index) is GalleryListItem.Media
@@ -1046,13 +1101,20 @@ fun GalleryScreen(
                                     count = media.itemCount,
                                     key = media.itemKey { it.key },
                                     contentType = { index ->
-                                        if (media.peek(index) is GalleryListItem.DayHeader) 0 else 1
+                                        when (media.peek(index)) {
+                                            is GalleryListItem.DayHeader,
+                                            is GalleryListItem.PinnedHeader -> 0
+
+                                            else -> 1
+                                        }
                                     }
                                 ) { index ->
                                     when (val item = media[index]) {
                                         is GalleryListItem.DayHeader -> DayHeaderRow(
                                             dayStartMillis = item.dayStartMillis
                                         )
+
+                                        is GalleryListItem.PinnedHeader -> PinnedHeaderRow()
 
                                         is GalleryListItem.Media -> {
                                             val file = item.file
@@ -1124,13 +1186,20 @@ fun GalleryScreen(
                                     count = media.itemCount,
                                     key = media.itemKey { it.key },
                                     contentType = { index ->
-                                        if (media.peek(index) is GalleryListItem.DayHeader) 0 else 1
+                                        when (media.peek(index)) {
+                                            is GalleryListItem.DayHeader,
+                                            is GalleryListItem.PinnedHeader -> 0
+
+                                            else -> 1
+                                        }
                                     },
                                     span = { index ->
-                                        if (media.peek(index) is GalleryListItem.DayHeader) {
-                                            GridItemSpan(maxLineSpan)
-                                        } else {
-                                            GridItemSpan(1)
+                                        when (media.peek(index)) {
+                                            is GalleryListItem.DayHeader,
+                                            is GalleryListItem.PinnedHeader ->
+                                                GridItemSpan(maxLineSpan)
+
+                                            else -> GridItemSpan(1)
                                         }
                                     }
                                 ) { index ->
@@ -1138,6 +1207,8 @@ fun GalleryScreen(
                                         is GalleryListItem.DayHeader -> DayHeaderRow(
                                             dayStartMillis = item.dayStartMillis
                                         )
+
+                                        is GalleryListItem.PinnedHeader -> PinnedHeaderRow()
 
                                         is GalleryListItem.Media -> {
                                             val file = item.file

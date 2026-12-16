@@ -78,7 +78,7 @@ interface FolderDao {
             WHERE parentId IS :parentId AND chatId IS :chatId AND trashedAt IS NULL
               AND (:showHidden = 1 OR isHidden = 0)
               AND (:showArchived = 1 OR isArchived = 0)
-            ORDER BY nameKey ASC"""
+            ORDER BY isPinned DESC, nameKey ASC"""
     )
     fun observeChildrenWithCountsScoped(
         parentId: String?,
@@ -104,7 +104,7 @@ interface FolderDao {
               AND name LIKE :pattern ESCAPE '\'
               AND (:showHidden = 1 OR isHidden = 0)
               AND (:showArchived = 1 OR isArchived = 0)
-            ORDER BY nameKey ASC
+            ORDER BY isPinned DESC, nameKey ASC
             LIMIT :limit"""
     )
     fun observeMatchingWithCountsScoped(
@@ -140,7 +140,7 @@ interface FolderDao {
              FROM folders
             WHERE trashedAt IS NULL AND isFavorite = 1 AND chatId IS :chatId
               AND (parentId IS NULL OR parentId NOT IN (SELECT id FROM covering_folders))
-            ORDER BY nameKey ASC"""
+            ORDER BY isPinned DESC, nameKey ASC"""
     )
     fun observeFavorites(chatId: Long?): Flow<List<FolderWithCount>>
 
@@ -160,7 +160,7 @@ interface FolderDao {
              FROM folders
             WHERE trashedAt IS NULL AND isAvailableOffline = 1 AND chatId IS :chatId
               AND (parentId IS NULL OR parentId NOT IN (SELECT id FROM covering_folders))
-            ORDER BY nameKey ASC"""
+            ORDER BY isPinned DESC, nameKey ASC"""
     )
     fun observeAvailableOffline(chatId: Long?): Flow<List<FolderWithCount>>
     @Query(
@@ -178,7 +178,7 @@ interface FolderDao {
              FROM folders
             WHERE trashedAt IS NULL AND isArchived = 1 AND chatId IS :chatId
               AND (parentId IS NULL OR parentId NOT IN (SELECT id FROM covering_folders))
-            ORDER BY nameKey ASC"""
+            ORDER BY isPinned DESC, nameKey ASC"""
     )
     fun observeArchived(chatId: Long?): Flow<List<FolderWithCount>>
     @Query(
@@ -196,7 +196,7 @@ interface FolderDao {
              FROM folders
             WHERE trashedAt IS NULL AND isHidden = 1 AND chatId IS :chatId
               AND (parentId IS NULL OR parentId NOT IN (SELECT id FROM covering_folders))
-            ORDER BY nameKey ASC"""
+            ORDER BY isPinned DESC, nameKey ASC"""
     )
     fun observeHidden(chatId: Long?): Flow<List<FolderWithCount>>
 
@@ -230,6 +230,9 @@ interface FolderDao {
 
     @Query("UPDATE folders SET isFavorite = :favorite, changedAt = :changedAt WHERE id = :id")
     suspend fun setFavorite(id: String, favorite: Boolean, changedAt: Long)
+
+    @Query("UPDATE folders SET isPinned = :pinned WHERE id = :id")
+    suspend fun setPinned(id: String, pinned: Boolean)
 
     @Query("UPDATE folders SET isAvailableOffline = :available WHERE id = :id")
     suspend fun setAvailableOffline(id: String, available: Boolean)

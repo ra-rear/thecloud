@@ -828,7 +828,9 @@ class SettingsRepository(
         editor.remove(blockKey)
         editor.apply()
 
-        _recentAlbumsFlow.value = emptyList()
+        _recentAlbumsFlow.value = _recentAlbumsFlow.value.filterNot {
+            it.accountEmail?.trim()?.equals(cleanEmail, ignoreCase = true) == true
+        }
         LumenLogger.i("Settings") { "Purged persisted settings data for removed account ${LumenLogger.redact(cleanEmail)}" }
     }
 
@@ -857,9 +859,12 @@ class SettingsRepository(
     companion object {
         fun normalizeFolderPath(path: String): String {
             val normalized = com.reiux.lumen.util.FolderWatcherManager.normalizeStoragePath(path)
+            // The storage root is per user: cloned apps and secondary users get
+            // /storage/emulated/<userId> instead of /storage/emulated/0.
+            val root = android.os.Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
             return when {
-                normalized == "/storage/emulated/0" -> ""
-                normalized.startsWith("/storage/emulated/0/") -> normalized.removePrefix("/storage/emulated/0/")
+                normalized == root -> ""
+                normalized.startsWith("$root/") -> normalized.removePrefix("$root/")
                 else -> normalized
             }
                 .trimEnd('/')

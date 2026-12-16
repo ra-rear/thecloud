@@ -11,6 +11,7 @@ fun FolderEntity.toDomain(): DriveFolder = DriveFolder(
     isHidden = isHidden,
     isArchived = isArchived,
     isFavorite = isFavorite,
+    isPinned = isPinned,
     isAvailableOffline = isAvailableOffline,
     icon = icon,
     trashedAt = trashedAt,

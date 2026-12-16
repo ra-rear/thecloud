@@ -507,6 +507,16 @@ class FilesViewModel(
         }
     }
 
+    fun pinSelected(pinned: Boolean) {
+        val ids = selection.value.toList()
+        val folderIds = folderSelection.value.toList()
+        clearSelection()
+        viewModelScope.launch {
+            if (ids.isNotEmpty()) fileRepository.setFilesPinned(ids, pinned)
+            folderIds.forEach { fileRepository.setFolderPinned(it, pinned) }
+        }
+    }
+
     fun hideSelected(hidden: Boolean) {
         val ids = selection.value.toList()
         val folderIds = folderSelection.value.toList()

@@ -52,6 +52,8 @@ data class FileEntity(
     val isHidden: Boolean = false,
     val isArchived: Boolean = false,
     val isFavorite: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val isPinned: Boolean = false,
     val isAvailableOffline: Boolean = false,
     val isEncrypted: Boolean = false,
     val width: Int? = null,

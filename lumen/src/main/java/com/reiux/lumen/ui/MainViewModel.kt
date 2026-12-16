@@ -171,7 +171,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ): com.reiux.lumen.data.network.GoogleAlbum {
         val accountEmail = targetAccountEmail ?: selectedAccount.value?.email ?: ""
         val engine = com.reiux.lumen.LumenEngine.get(getApplication())
-        val resolvedKey = engine.photosClient.resolveAlbumInput(keyOrUrl)
+        val resolvedKey = com.reiux.lumen.data.network.GooglePhotosClient.resolveAlbumInput(keyOrUrl)
         val titleToSave = nickname?.ifBlank { null } ?: resolvedKey.ifBlank { keyOrUrl.trim() }
 
         settingsRepo.saveAlbumMediaKey(accountEmail, titleToSave, resolvedKey, previousAccountEmail)
@@ -418,6 +418,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val account = targetAccount ?: selectedAccount.value
         if (account == null) {
             LumenLogger.w("BackupUI", "Cannot upload selected URIs: No account selected")
+            android.widget.Toast.makeText(
+                getApplication<Application>(),
+                getApplication<Application>().getString(R.string.manual_upload_no_account_toast),
+                android.widget.Toast.LENGTH_LONG
+            ).show()
             return
         }
 
@@ -428,7 +433,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        LumenLogger.i("BackupUI", "User picked ${uris.size} URIs via System Photo Picker (albumMode=$targetAlbumMode, customName='$customAlbumName', customNickname='$customAlbumNickname')")
+        LumenLogger.i("BackupUI", "User picked ${uris.size} URIs via System Photo Picker (authorities=${uris.map { it.authority }.distinct()}, albumMode=$targetAlbumMode, customName='$customAlbumName', customNickname='$customAlbumNickname')")
 
         viewModelScope.launch {
             try {
@@ -436,11 +441,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val files = mutableListOf<File>()
                     val originalPaths = mutableListOf<String?>()
                     val nameCounts = mutableMapOf<String, Int>()
+                    val unsupported = mutableListOf<String>()
+                    val failureReasons = mutableListOf<String>()
                     var enqueued = false
                     try {
                         for (uri in uris) {
                             ensureActive()
                             val originalName = MediaFileReader.getFileNameFromUri(appCtx, uri)
+                            if (!MediaFileReader.isSupportedMedia(originalName)) {
+                                unsupported.add(originalName)
+                                continue
+                            }
                             val realPath = MediaFileReader.resolveRealFilePathFromUri(appCtx, uri)
                             val directFile = realPath?.let { File(it) }?.takeIf { it.exists() && it.canRead() && it.length() > 0 }
                             val occurrenceIndex = nameCounts.getOrDefault(originalName, 0)
@@ -450,6 +461,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             if (file != null) {
                                 files.add(file)
                                 originalPaths.add(realPath ?: file.absolutePath)
+                            } else {
+                                failureReasons.add(readFailureReason(appCtx, uri))
+                            }
+                        }
+                        if (files.isEmpty() && uris.isNotEmpty()) {
+                            val allUnsupported = unsupported.size == uris.size
+                            LumenLogger.w(
+                                "BackupUI",
+                                if (allUnsupported) {
+                                    "None of the ${uris.size} picked URIs is a supported media file: $unsupported"
+                                } else {
+                                    "Could not read any of the ${uris.size} picked URIs"
+                                }
+                            )
+                            withContext(Dispatchers.Main) {
+                                android.widget.Toast.makeText(
+                                    appCtx,
+                                    if (allUnsupported) {
+                                        appCtx.getString(R.string.backup_pick_unsupported_toast)
+                                    } else {
+                                        appCtx.getString(
+                                            R.string.backup_pick_failed_toast,
+                                            failureReasons.distinct().joinToString(", ")
+                                        )
+                                    },
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
                             }
                         }
                         if (files.isNotEmpty()) {
@@ -479,8 +517,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 throw ce
             } catch (e: Exception) {
                 LumenLogger.e("BackupUI", tr = e) { "Error staging URIs for upload: ${e.message}" }
+                android.widget.Toast.makeText(
+                    getApplication<Application>(),
+                    getApplication<Application>().getString(
+                        R.string.backup_pick_failed_toast,
+                        e.javaClass.simpleName
+                    ),
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
             }
         }
+    }
+
+    /** One short label for why the provider refused a picked URI; shown in the failure toast. */
+    private fun readFailureReason(context: Context, uri: Uri): String = try {
+        context.contentResolver.openInputStream(uri)?.use { "stream ok" } ?: "empty stream"
+    } catch (e: SecurityException) {
+        "no permission"
+    } catch (e: java.io.FileNotFoundException) {
+        "file missing"
+    } catch (e: Exception) {
+        e.javaClass.simpleName
     }
 
     fun pauseBackup() {

@@ -50,6 +50,35 @@ class GalleryQueryTest {
     }
 
     @Test
+    fun `pinned photos lead the timeline in their own section`() = runBlocking {
+        files.upsert(photo("a", at(2026, 3, 1, 9)))
+        files.upsert(photo("b", at(2026, 3, 1, 18)))
+        files.upsert(photo("c", at(2026, 3, 2, 12)))
+        files.setPinned(listOf("a"), true)
+
+        assertEquals(
+            listOf(null, "a", "2026-03-02", "c", "2026-03-01", "b"),
+            rows(SortDirection.DESCENDING)
+        )
+    }
+
+    @Test
+    fun `pinned photos are counted in the pinned day, not their own`() = runBlocking {
+        files.upsert(photo("a", at(2026, 3, 1, 9)))
+        files.upsert(photo("b", at(2026, 3, 1, 18)))
+        files.upsert(photo("c", at(2026, 3, 2, 12)))
+        files.setPinned(listOf("a"), true)
+
+        val query = FileQueryBuilder.buildGalleryDays(spec(SortDirection.DESCENDING))
+        val days = files.observeGalleryDays(query).first()
+
+        assertEquals(
+            listOf(null to 1, "2026-03-02" to 1, "2026-03-01" to 1),
+            days.map { it.day to it.count }
+        )
+    }
+
+    @Test
     fun `days and their photo counts follow the display order`() = runBlocking {
         files.upsert(photo("a", at(2026, 3, 1, 9)))
         files.upsert(photo("b", at(2026, 3, 1, 18)))
