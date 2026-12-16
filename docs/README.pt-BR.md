@@ -2,7 +2,7 @@
 
 <div align="center">
 
-<img src="../android/src/main/res/mipmap-xxxhdpi/ic_launcher.webp" width="120" alt="Ícone do TeleDrive">
+<img src="../.github/thecloud_icon.svg" width="120" alt="Ícone do The Cloud">
 
 # TeleDrive
 
@@ -63,7 +63,7 @@ navegam pelo mesmo drive.
 ## Capturas de tela
 
 <div align="center">
-<img src="../.github/screenshots/1.png" width="24%" alt="Início"> <img src="../.github/screenshots/2.png" width="24%" alt="Arquivos"> <img src="../.github/screenshots/3.png" width="24%" alt="Galeria"> <img src="../.github/screenshots/4.png" width="24%" alt="Configurações">
+<img src="../.github/screenshots/01_teledrive_home.jpg" width="24%" alt="Início"> <img src="../.github/screenshots/06_file_info_sheet.jpg" width="24%" alt="Arquivos"> <img src="../.github/screenshots/14_gphotos_gallery.jpg" width="24%" alt="Galeria"> <img src="../.github/screenshots/09_gphotos_settings.jpg" width="24%" alt="Configurações">
 </div>
 
 ## Instalação

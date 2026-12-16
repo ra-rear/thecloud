@@ -2,7 +2,7 @@
 
 <div align="center">
 
-<img src="../android/src/main/res/mipmap-xxxhdpi/ic_launcher.webp" width="120" alt="TeleDrive icon">
+<img src="../.github/thecloud_icon.svg" width="120" alt="The Cloud icon">
 
 # TeleDrive
 
@@ -63,7 +63,7 @@ drive yang sama.
 ## Tangkapan layar
 
 <div align="center">
-<img src="../.github/screenshots/1.png" width="24%" alt="Beranda"> <img src="../.github/screenshots/2.png" width="24%" alt="File"> <img src="../.github/screenshots/3.png" width="24%" alt="Galeri"> <img src="../.github/screenshots/4.png" width="24%" alt="Pengaturan">
+<img src="../.github/screenshots/01_teledrive_home.jpg" width="24%" alt="Beranda"> <img src="../.github/screenshots/06_file_info_sheet.jpg" width="24%" alt="File"> <img src="../.github/screenshots/14_gphotos_gallery.jpg" width="24%" alt="Galeri"> <img src="../.github/screenshots/09_gphotos_settings.jpg" width="24%" alt="Pengaturan">
 </div>
 
 ## Instal
