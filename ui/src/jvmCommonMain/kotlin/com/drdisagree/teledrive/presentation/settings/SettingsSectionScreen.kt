@@ -100,6 +100,7 @@ import com.drdisagree.teledrive.presentation.common.Formatters
 import com.drdisagree.teledrive.presentation.common.UiText
 import com.drdisagree.teledrive.presentation.components.ChoiceDialog
 import com.drdisagree.teledrive.presentation.components.ConfirmDialog
+import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.drdisagree.teledrive.presentation.components.LoadingState
 import com.drdisagree.teledrive.presentation.components.VerticalScrollbar
 import com.drdisagree.teledrive.presentation.components.glass.GlassScaffold
@@ -515,7 +516,7 @@ private fun AccountSection(
                 },
                 onClick = { if (!state.syncing) viewModel.resync() },
                 trailing = if (state.syncing) {
-                    { LoadingIndicator(modifier = Modifier.size(24.dp)) }
+                    { LiquidGlassProgressBar(modifier = Modifier.width(32.dp), height = 3.dp) }
                 } else null
             )
         }

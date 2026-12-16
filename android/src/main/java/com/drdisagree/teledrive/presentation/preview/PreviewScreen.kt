@@ -98,7 +98,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -169,6 +168,7 @@ import com.drdisagree.teledrive.presentation.components.EmptyState
 import com.drdisagree.teledrive.presentation.components.ErrorState
 import com.drdisagree.teledrive.presentation.components.FileInfoSheet
 import com.drdisagree.teledrive.presentation.components.FocusRingHost
+import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.drdisagree.teledrive.presentation.components.LoadingState
 import com.drdisagree.teledrive.presentation.components.ProvideColorOsStretchOverscroll
 import com.drdisagree.teledrive.presentation.components.RenameDialog
@@ -870,14 +870,15 @@ private fun PreviewPage(
                 modifier = Modifier.padding(bottom = 20.dp)
             )
             if (content.total > 0) {
-                LinearWavyProgressIndicator(
+                LiquidGlassProgressBar(
                     progress = {
                         (content.transferred.toFloat() / content.total).coerceIn(0f, 1f)
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 5.dp
                 )
             } else {
-                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                LiquidGlassProgressBar(modifier = Modifier.fillMaxWidth(), height = 5.dp)
             }
             Text(
                 text = stringResource(

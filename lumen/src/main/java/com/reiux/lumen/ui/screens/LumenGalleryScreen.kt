@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -29,6 +30,9 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +46,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -96,7 +101,6 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -149,6 +153,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -207,6 +212,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.tanh
 
 data class GPhotosVideoPlayerRequest(
@@ -567,6 +573,18 @@ fun LumenGalleryScreen(
                                             expanded = showOverflowMenu,
                                             onDismissRequest = { showOverflowMenu = false }
                                         ) {
+                                            if (state.isAlbumDrilldown) {
+                                                state.activeAlbum?.let { album ->
+                                                    DropdownMenuItem(
+                                                        leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                                                        text = { Text("Save album to device") },
+                                                        onClick = {
+                                                            showOverflowMenu = false
+                                                            galleryViewModel.saveAlbumToDevice(album)
+                                                        }
+                                                    )
+                                                }
+                                            }
                                             DropdownMenuItem(
                                                 leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
                                                 text = { Text("Refresh") },
@@ -883,7 +901,8 @@ fun LumenGalleryScreen(
                                         GPhotosAlbumCard(
                                             album = album,
                                             imageLoader = imageLoader,
-                                            onClick = { galleryViewModel.openAlbum(album) }
+                                            onClick = { galleryViewModel.openAlbum(album) },
+                                            onSaveToDevice = { galleryViewModel.saveAlbumToDevice(album) }
                                         )
                                     }
                                     if (state.loadingMore) {
@@ -1287,8 +1306,10 @@ private fun GPhotosGridTile(
 private fun GPhotosAlbumCard(
     album: GooglePhotosWebAlbum,
     imageLoader: ImageLoader,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onSaveToDevice: () -> Unit
 ) {
+    var showMenu by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
@@ -1314,6 +1335,25 @@ private fun GPhotosAlbumCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
+                }
+                Box(modifier = Modifier.align(Alignment.TopEnd)) {
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(
+                            Icons.Rounded.MoreVert,
+                            contentDescription = "Album actions",
+                            tint = Color.White
+                        )
+                    }
+                    GlassDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                        DropdownMenuItem(
+                            leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                            text = { Text("Save album to device") },
+                            onClick = {
+                                showMenu = false
+                                onSaveToDevice()
+                            }
+                        )
+                    }
                 }
             }
             Column(
@@ -1384,6 +1424,7 @@ private fun GPhotosFullscreenViewer(
         var chromeVisible by remember { mutableStateOf(true) }
         var showOverflow by remember { mutableStateOf(false) }
         var showInfoSheet by remember { mutableStateOf(false) }
+        var infoDragY by remember { mutableStateOf(0f) }
         var isCurrentPageZoomed by remember { mutableStateOf(false) }
         var captionTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
         var dateTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
@@ -1868,6 +1909,28 @@ private fun GPhotosFullscreenViewer(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
+                        .offset { IntOffset(0, infoDragY.roundToInt()) }
+                        .draggable(
+                            orientation = Orientation.Vertical,
+                            state = rememberDraggableState { delta ->
+                                infoDragY = (infoDragY + delta).coerceAtLeast(0f)
+                            },
+                            onDragStopped = { velocity ->
+                                if (infoDragY > 160f || velocity > 900f) {
+                                    infoDragY = 0f
+                                    showInfoSheet = false
+                                    onDismissDetails()
+                                } else {
+                                    scope.launch {
+                                        animate(
+                                            initialValue = infoDragY,
+                                            targetValue = 0f,
+                                            animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f)
+                                        ) { value, _ -> infoDragY = value }
+                                    }
+                                }
+                            }
+                        )
                         .let { m ->
                             if (backdrop != null && liquidGlass) {
                                 m.liquidGlass(backdrop, GlassStyles.menu(28.dp))
@@ -2054,7 +2117,10 @@ private fun GPhotosFullscreenViewer(
                             singleLine = true
                         )
                         if (searching) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            LiquidGlassProgressBar(
+                                modifier = Modifier.fillMaxWidth(),
+                                height = 3.dp
+                            )
                         }
                         found?.let { (latitude, longitude) ->
                             Text(

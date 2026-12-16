@@ -17,11 +17,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -70,9 +70,9 @@ fun SavedLink(
                 .fillMaxWidth()
                 .padding(vertical = 32.dp)
         ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(SPINNER_SIZE),
-                strokeWidth = SPINNER_STROKE
+            LiquidGlassProgressBar(
+                modifier = Modifier.width(SPINNER_SIZE * 2),
+                height = 3.dp
             )
         }
 
@@ -193,6 +193,5 @@ private fun ArticleCard(
 
 private const val PREVIEW_ASPECT = 16f / 9f
 private val SPINNER_SIZE = 22.dp
-private val SPINNER_STROKE = 2.dp
 private val BARE_ICON_SIZE = 48.dp
 private val BUTTON_ICON_SIZE = 18.dp

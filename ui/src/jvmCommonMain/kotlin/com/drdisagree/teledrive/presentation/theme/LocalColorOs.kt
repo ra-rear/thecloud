@@ -40,7 +40,7 @@ val LocalPureBlack = compositionLocalOf { false }
 val LocalFlowCustomization = compositionLocalOf { FlowCustomization() }
 
 /**
- * Uniform Liquid Glass & MeeTube-inspired frosted card/sheet tokens across TeleDrive and G-photos.
+ * Uniform Liquid Glass-inspired frosted card/sheet tokens across TeleDrive and G-photos.
  * Every surface reads the same [liquidGlass], [glassIntensityPercent], and [glassBlurPercent] sliders.
  */
 object ColorOsStyle {
@@ -121,7 +121,7 @@ object ColorOsStyle {
         val enabled = LocalColorOsMode.current
         if (!enabled && !(LocalPureBlack.current && dark)) return null
         val t = glassIntensity().coerceAtLeast(if (enabled) 0.25f else 0.12f)
-        // MeeTube crisp white rim (#3DFFFFFF dark / #1F000000 subtle light, brighter top sheen)
+        // Crisp white rim (#3DFFFFFF dark / #1F000000 subtle light, brighter top sheen)
         val topAlpha = when {
             enabled && dark -> (0.20f + 0.18f * t) * (if (emphasized) 1.25f else 1f)
             enabled -> (0.60f + 0.28f * t) * (if (emphasized) 1.08f else 1f)
