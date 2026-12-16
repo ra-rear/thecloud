@@ -1247,12 +1247,12 @@ private fun BackupTopHeader(
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(
-                shape = RoundedCornerShape(50),
+                shape = RoundedCornerShape(12.dp),
                 color = statusContainer,
-                border = ColorOsStyle.glassBorder(emphasized = true)
+                border = ColorOsStyle.glassBorder()
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -1264,7 +1264,7 @@ private fun BackupTopHeader(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = statusLabel,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = statusColor,
                         maxLines = 1,

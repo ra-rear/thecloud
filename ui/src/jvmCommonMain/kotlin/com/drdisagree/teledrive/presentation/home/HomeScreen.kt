@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
@@ -54,7 +53,6 @@ import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -78,7 +76,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -659,26 +656,13 @@ private fun SectionHeader(
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .weight(1f)
                 .semantics { heading() }
         )
         if (actionLabel != null && onAction != null) {
-            Surface(
-                onClick = onAction,
-                shape = RoundedCornerShape(50),
-                color = ColorOsStyle.subtleCardColor(MaterialTheme.colorScheme.surfaceContainerHigh),
-                border = ColorOsStyle.glassBorder()
-            ) {
-                Text(
-                    text = actionLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                )
-            }
+            TextButton(onClick = onAction) { Text(actionLabel) }
         }
     }
 }
@@ -972,50 +956,34 @@ private fun StorageCard(
     val totalFiles = remember(slices) { slices.sumOf { it.fileCount } }
     if (totalBytes <= 0L) return
 
-    Surface(
+    Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp),
-        color = ColorOsStyle.cardContainerColor(),
-        border = ColorOsStyle.glassBorder(emphasized = true)
+        colors = CardDefaults.cardColors(
+            containerColor = ColorOsStyle.cardContainerColor()
+        ),
+        border = ColorOsStyle.glassBorder(),
+        shape = MaterialTheme.shapes.extraLarge
     ) {
-        Column(modifier = Modifier.padding(vertical = 10.dp)) {
-            Row(
+        Column(modifier = Modifier.padding(vertical = 8.dp)) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(role = Role.Button, onClick = onOpenAllFiles)
                     .semantics(mergeDescendants = true) {}
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Storage",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = Formatters.bytes(totalBytes),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-                    border = ColorOsStyle.glassBorder()
-                ) {
-                    Text(
-                        text = pluralStringResource(Res.plurals.file_count, totalFiles, totalFiles),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
+                Text(
+                    text = Formatters.bytes(totalBytes),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = pluralStringResource(Res.plurals.file_count, totalFiles, totalFiles),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(4.dp))
             StorageBar(
                 slices = slices,
                 totalBytes = totalBytes,
@@ -1042,20 +1010,12 @@ private fun StorageBar(
     ) {
         slices.forEach { slice ->
             val fraction = (slice.totalBytes.toFloat() / totalBytes).coerceAtLeast(MIN_SLICE)
-            val sliceColor = slice.category.chartColor()
             Box(
                 modifier = Modifier
                     .weight(fraction)
                     .fillMaxHeight()
                     .clip(CircleShape)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                sliceColor.copy(alpha = 0.95f),
-                                sliceColor.copy(alpha = 0.62f)
-                            )
-                        )
-                    )
+                    .background(slice.category.chartColor())
             )
         }
     }
