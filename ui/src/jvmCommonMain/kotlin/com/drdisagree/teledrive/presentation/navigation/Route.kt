@@ -51,6 +51,9 @@ sealed interface Route {
     data object Transfers : Route
 
     @Serializable
+    data object CopyHistory : Route
+
+    @Serializable
     data class Search(val category: String? = null, val folderId: String? = null) : Route
 
     @Serializable

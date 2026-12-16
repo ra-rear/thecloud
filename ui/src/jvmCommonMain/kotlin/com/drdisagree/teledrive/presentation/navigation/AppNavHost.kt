@@ -37,6 +37,7 @@ import com.drdisagree.teledrive.presentation.settings.SettingsScreen
 import com.drdisagree.teledrive.presentation.settings.SettingsSectionScreen
 import com.drdisagree.teledrive.presentation.settings.SettingsSectionType
 import com.drdisagree.teledrive.presentation.transfers.TransfersScreen
+import com.drdisagree.teledrive.presentation.copy.CopyHistoryScreen
 import com.drdisagree.teledrive.presentation.trash.TrashScreen
 
 @Composable
@@ -107,6 +108,7 @@ fun AppNavHost(
                     onOpenFolder = { navController.navigateOnce(Route.Files(it)) },
                     onOpenTransfers = { navController.navigateOnce(Route.Transfers) },
                     onOpenTrash = { navController.navigateOnce(Route.Trash) },
+                    onOpenCopyHistory = { navController.navigateOnce(Route.CopyHistory) },
                     onOpenChannels = { navController.navigateOnce(Route.Channels) },
                     onOpenCollection = { navController.navigateOnce(Route.Collection(it.name)) },
                     onOpenAllFiles = {
@@ -269,6 +271,11 @@ fun AppNavHost(
         }
         composable<Route.Trash> {
             TrashScreen(onBack = { navController.popBackStackOnce() })
+        }
+        composable<Route.CopyHistory> {
+            UnderBottomBar {
+                CopyHistoryScreen(onBack = { navController.popBackStackOnce() })
+            }
         }
         composable<Route.Settings> {
             UnderBottomBar {

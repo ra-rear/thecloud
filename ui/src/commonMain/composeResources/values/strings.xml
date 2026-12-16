@@ -472,6 +472,14 @@
     <string name="copy_details_resume">Resume</string>
     <string name="copy_details_cancel">Cancel</string>
     <string name="copy_details_close">Close</string>
+    <string name="copy_history_title">Copy to TeleDrive</string>
+    <string name="copy_history_subtitle">Copies from G-photos to this drive</string>
+    <string name="copy_history_active">Copying… %1$d%%</string>
+    <string name="copy_history_screen_title">Copy history</string>
+    <string name="copy_history_section_past">History</string>
+    <string name="copy_history_empty_title">No copies yet</string>
+    <string name="copy_history_empty_desc">Pick media in G-photos and choose Copy to TeleDrive.</string>
+    <string name="copy_history_summary">%1$d files • %2$d copied • %3$d skipped • %4$d failed</string>
 
     <!-- Preview -->
     <string name="preview_add_favorites">Add to favorites</string>

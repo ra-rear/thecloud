@@ -7,6 +7,10 @@ import com.drdisagree.teledrive.core.files.Hashing
 import com.drdisagree.teledrive.domain.model.TransferState
 import com.drdisagree.teledrive.domain.repository.FileRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
+import com.drdisagree.teledrive.presentation.copy.GPhotosCopyHistoryEntry
+import com.drdisagree.teledrive.presentation.copy.GPhotosCopyItem
+import com.drdisagree.teledrive.presentation.copy.GPhotosCopyPhase
+import com.drdisagree.teledrive.presentation.copy.GPhotosCopyState
 import com.reiux.lumen.data.model.GoogleAccount
 import com.reiux.lumen.data.network.GooglePhotosWebAlbum
 import com.reiux.lumen.data.network.GooglePhotosWebClient
@@ -35,58 +39,6 @@ data class GPhotosCopyRequest(
     val items: List<GooglePhotosWebItem>,
     val album: GooglePhotosWebAlbum?
 )
-
-enum class GPhotosCopyPhase { QUEUED, DOWNLOADING, UPLOADING, DONE, SKIPPED, FAILED }
-
-data class GPhotosCopyItem(
-    val mediaKey: String,
-    val name: String,
-    val isVideo: Boolean,
-    val sizeBytes: Long = 0L,
-    val phase: GPhotosCopyPhase = GPhotosCopyPhase.QUEUED,
-    val transferredBytes: Long = 0L,
-    val speedBytesPerSecond: Long = 0L,
-    val error: String? = null
-) {
-    val fraction: Float
-        get() = when (phase) {
-            GPhotosCopyPhase.DONE,
-            GPhotosCopyPhase.SKIPPED,
-            GPhotosCopyPhase.FAILED -> 1f
-
-            GPhotosCopyPhase.QUEUED -> 0f
-
-            else -> if (sizeBytes > 0L) {
-                (transferredBytes.toFloat() / sizeBytes).coerceIn(0f, 1f)
-            } else {
-                0.5f
-            }
-        }
-
-    val isFinished: Boolean
-        get() = phase == GPhotosCopyPhase.DONE ||
-                phase == GPhotosCopyPhase.SKIPPED ||
-                phase == GPhotosCopyPhase.FAILED
-}
-
-data class GPhotosCopyState(
-    val active: Boolean = false,
-    val paused: Boolean = false,
-    val items: List<GPhotosCopyItem> = emptyList()
-) {
-    val total: Int get() = items.size
-    val finished: Int get() = items.count { it.isFinished }
-    val left: Int get() = (total - finished).coerceAtLeast(0)
-    val percent: Int
-        get() = if (items.isEmpty()) {
-            0
-        } else {
-            ((items.sumOf { it.fraction.toDouble() } / items.size) * 100.0).toInt().coerceIn(0, 100)
-        }
-    val downloading: GPhotosCopyItem? get() = items.firstOrNull { it.phase == GPhotosCopyPhase.DOWNLOADING }
-    val uploading: GPhotosCopyItem? get() = items.firstOrNull { it.phase == GPhotosCopyPhase.UPLOADING }
-    val currentName: String? get() = uploading?.name ?: downloading?.name
-}
 
 /**
  * Keeps one manager for the process, so a copy keeps running (and stays visible) when the
@@ -152,7 +104,29 @@ class GPhotosTransferManager(
             } catch (e: Exception) {
                 markRemainingFailed(e.message)
             } finally {
-                _state.update { it.copy(active = false, paused = false) }
+                val snapshot = _state.value
+                val historyEntry = if (snapshot.items.isNotEmpty()) {
+                    GPhotosCopyHistoryEntry(
+                        finishedAt = System.currentTimeMillis(),
+                        total = snapshot.items.size,
+                        completed = snapshot.items.count { it.phase == GPhotosCopyPhase.DONE },
+                        skipped = snapshot.items.count { it.phase == GPhotosCopyPhase.SKIPPED },
+                        failed = snapshot.items.count { it.phase == GPhotosCopyPhase.FAILED }
+                    )
+                } else {
+                    null
+                }
+                _state.update {
+                    it.copy(
+                        active = false,
+                        paused = false,
+                        history = if (historyEntry != null) {
+                            (listOf(historyEntry) + it.history).take(MAX_HISTORY)
+                        } else {
+                            it.history
+                        }
+                    )
+                }
             }
         }
         return true
@@ -507,5 +481,6 @@ class GPhotosTransferManager(
         const val UPLOAD_POLL_MS = 500L
         const val PAUSE_POLL_MS = 250L
         const val MAX_ALBUM_PAGES = 500
+        const val MAX_HISTORY = 20
     }
 }

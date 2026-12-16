@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
@@ -107,6 +108,7 @@ import com.drdisagree.teledrive.presentation.components.ConnectionIndicator
 import com.drdisagree.teledrive.presentation.components.DriveAvatarSwitcher
 import com.drdisagree.teledrive.presentation.components.FileThumbnail
 import com.drdisagree.teledrive.presentation.components.GroupedList
+import com.drdisagree.teledrive.presentation.copy.LocalCopyToTeleDrive
 import com.drdisagree.teledrive.presentation.components.HorizontalScrollbar
 import com.drdisagree.teledrive.presentation.components.PermissionWarningCard
 import com.drdisagree.teledrive.presentation.components.VerticalScrollbar
@@ -152,6 +154,9 @@ import com.drdisagree.teledrive.resources.home_backup_waiting_wifi
 import com.drdisagree.teledrive.resources.home_cancel_backup_action
 import com.drdisagree.teledrive.resources.home_cancel_backup_title
 import com.drdisagree.teledrive.resources.home_choose_folders
+import com.drdisagree.teledrive.resources.copy_history_active
+import com.drdisagree.teledrive.resources.copy_history_subtitle
+import com.drdisagree.teledrive.resources.copy_history_title
 import com.drdisagree.teledrive.resources.home_deleted_files_kept_removal
 import com.drdisagree.teledrive.resources.home_failed_count
 import com.drdisagree.teledrive.resources.home_lock_app
@@ -193,6 +198,7 @@ fun HomeScreen(
     onOpenFolder: (String) -> Unit,
     onOpenTransfers: () -> Unit,
     onOpenTrash: () -> Unit,
+    onOpenCopyHistory: () -> Unit = {},
     onOpenChannels: () -> Unit,
     onOpenCollection: (CollectionType) -> Unit,
     onOpenAllFiles: () -> Unit,
@@ -503,7 +509,8 @@ fun HomeScreen(
                             offlineBytes = state.offlineBytes,
                             onOpenCollection = onOpenCollection,
                             onOpenTransfers = onOpenTransfers,
-                            onOpenTrash = onOpenTrash
+                            onOpenTrash = onOpenTrash,
+                            onOpenCopyHistory = onOpenCopyHistory
                         )
                     }
                 }
@@ -521,8 +528,11 @@ private fun CollectionLinks(
     offlineBytes: Long,
     onOpenCollection: (CollectionType) -> Unit,
     onOpenTransfers: () -> Unit,
-    onOpenTrash: () -> Unit
+    onOpenTrash: () -> Unit,
+    onOpenCopyHistory: () -> Unit
 ) {
+    val copyController = LocalCopyToTeleDrive.current
+    val copyState = copyController?.state?.collectAsStateWithLifecycle()?.value
     GroupedList(horizontalPadding = 0.dp) {
         CollectionType.entries.forEach { collection ->
             val visible = when (collection) {
@@ -566,6 +576,18 @@ private fun CollectionLinks(
                 title = stringResource(Res.string.trash),
                 subtitle = stringResource(Res.string.home_deleted_files_kept_removal),
                 onClick = onOpenTrash
+            )
+        }
+        add {
+            CollectionRow(
+                icon = Icons.Filled.ContentCopy,
+                title = stringResource(Res.string.copy_history_title),
+                subtitle = if (copyState?.active == true) {
+                    stringResource(Res.string.copy_history_active, copyState.percent)
+                } else {
+                    stringResource(Res.string.copy_history_subtitle)
+                },
+                onClick = onOpenCopyHistory
             )
         }
     }

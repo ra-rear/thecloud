@@ -187,6 +187,8 @@ fun TeleDriveApp(
     onDestinationHandled: () -> Unit = {},
     requestedWorkspace: AppWorkspace? = null,
     onWorkspaceRequestHandled: () -> Unit = {},
+    requestedRoute: Route? = null,
+    onRouteRequestHandled: () -> Unit = {},
     teledriveActiveUpload: Boolean = false,
     lumenActiveUpload: Boolean = false,
     teledriveAutoBackupEnabled: Boolean = false,
@@ -377,6 +379,8 @@ fun TeleDriveApp(
                                         onDestinationHandled = onDestinationHandled,
                                         onUpdateRequested = { appUpdater?.openAvailableSheet() },
                                         driveMissing = viewModel.driveMissing,
+                                        requestedRoute = requestedRoute,
+                                        onRouteRequestHandled = onRouteRequestHandled,
                                         onFullscreenViewerChanged = { inTeledriveFullscreen = it }
                                     )
                                 } else {
@@ -402,6 +406,8 @@ fun TeleDriveApp(
                                                     onDestinationHandled = onDestinationHandled,
                                                     onUpdateRequested = { appUpdater?.openAvailableSheet() },
                                                     driveMissing = viewModel.driveMissing,
+                                                    requestedRoute = requestedRoute,
+                                                    onRouteRequestHandled = onRouteRequestHandled,
                                                     onSwitchToGPhotos = { activeWorkspace = AppWorkspace.LUMEN },
                                                     onFullscreenViewerChanged = { inTeledriveFullscreen = it }
                                                 )
@@ -445,6 +451,8 @@ private fun MainScaffold(
     onDestinationHandled: () -> Unit,
     onUpdateRequested: () -> Unit,
     driveMissing: Flow<Unit>,
+    requestedRoute: Route? = null,
+    onRouteRequestHandled: () -> Unit = {},
     onSwitchToGPhotos: (() -> Unit)? = null,
     onFullscreenViewerChanged: (Boolean) -> Unit = {}
 ) {
@@ -516,6 +524,20 @@ private fun MainScaffold(
             else -> Unit
         }
         onDestinationHandled()
+    }
+
+    LaunchedEffect(requestedRoute, onboardingComplete) {
+        val target = requestedRoute ?: return@LaunchedEffect
+        if (!onboardingComplete) return@LaunchedEffect
+
+        val graphReady = withTimeoutOrNull(NAV_READY_TIMEOUT_MS.milliseconds) {
+            while (navController.currentBackStackEntry == null) delay(NAV_READY_POLL_MS.milliseconds)
+            true
+        } == true
+        if (!graphReady) return@LaunchedEffect
+
+        navController.navigateOnce(target)
+        onRouteRequestHandled()
     }
 
     val showRail = useRail && isTopLevel

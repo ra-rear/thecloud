@@ -46,8 +46,10 @@ import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.presentation.files.FolderPickerHost
 import com.drdisagree.teledrive.presentation.platform.ProvidePlatformActions
 import com.drdisagree.teledrive.presentation.platform.ProvideTvFocus
+import com.drdisagree.teledrive.presentation.copy.CopyToTeleDriveController
+import com.drdisagree.teledrive.presentation.copy.LocalCopyToTeleDrive
+import com.drdisagree.teledrive.presentation.navigation.Route
 import com.drdisagree.teledrive.presentation.transfer.GPhotosCopyRequest
-import com.drdisagree.teledrive.presentation.transfer.GPhotosTransferDetailsDialog
 import com.drdisagree.teledrive.presentation.transfer.GPhotosTransferHolder
 import com.drdisagree.teledrive.presentation.theme.TeleDriveTheme
 import com.drdisagree.teledrive.presentation.theme.systemDarkTheme
@@ -264,159 +266,172 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 )
             }
             val copyState by gphotosTransfer.state.collectAsStateWithLifecycle()
-            var showCopyDetails by remember { mutableStateOf(false) }
             var copyRequest by remember { mutableStateOf<GPhotosCopyRequest?>(null) }
+            var openCopyHistory by remember { mutableStateOf(false) }
+            val copyController = remember(gphotosTransfer) {
+                CopyToTeleDriveController(
+                    state = gphotosTransfer.state,
+                    onTogglePause = gphotosTransfer::togglePause,
+                    onCancel = gphotosTransfer::cancel
+                )
+            }
 
             ProvideTvFocus {
                 ProvidePlatformActions {
-                    TeleDriveApp(
-                        pendingShare = pendingShare,
-                        notificationDestination = destination.collectAsStateWithLifecycle().value,
-                        onDestinationHandled = { destination.value = null },
-                        requestedWorkspace = reqWorkspace,
-                        onWorkspaceRequestHandled = { requestedWorkspace.value = null },
-                        teledriveActiveUpload = tdActiveTransfers.isNotEmpty(),
-                        lumenActiveUpload = lumenLiveStatus?.isActive == true,
-                        teledriveAutoBackupEnabled = tdPrefs?.autoBackupEnabled == true,
-                        lumenAutoBackupEnabled = lumenSettings.autoBackupEnabled,
-                        onSyncTeleDrive = {
-                            scope.launch(Dispatchers.IO) {
-                                val nextEnabled = !(settingsRepository.preferences.first().autoBackupEnabled)
-                                settingsRepository.update { it.copy(autoBackupEnabled = nextEnabled) }
-                                val prefs = settingsRepository.preferences.first()
-                                maintenanceScheduler.scheduleAll(
-                                    backupEnabled = prefs.autoBackupEnabled && prefs.backupIntervalHours > 0,
-                                    backupIntervalHours = prefs.backupIntervalHours,
-                                    wifiOnly = prefs.backupWifiOnly,
-                                    chargingOnly = prefs.backupChargingOnly,
-                                    instantBackup = prefs.instantBackupEnabled,
-                                    updateChecks = false
-                                )
-                                if (nextEnabled) {
-                                    backupRepository.syncActiveSessionWithSelection()
-                                    backupRepository.startBackup(BackupTrigger.MANUAL)
+                    CompositionLocalProvider(LocalCopyToTeleDrive provides copyController) {
+                        TeleDriveApp(
+                            pendingShare = pendingShare,
+                            notificationDestination = destination.collectAsStateWithLifecycle().value,
+                            onDestinationHandled = { destination.value = null },
+                            requestedWorkspace = reqWorkspace,
+                            onWorkspaceRequestHandled = { requestedWorkspace.value = null },
+                            requestedRoute = if (openCopyHistory) Route.CopyHistory else null,
+                            onRouteRequestHandled = { openCopyHistory = false },
+                            teledriveActiveUpload = tdActiveTransfers.isNotEmpty(),
+                            lumenActiveUpload = lumenLiveStatus?.isActive == true,
+                            teledriveAutoBackupEnabled = tdPrefs?.autoBackupEnabled == true,
+                            lumenAutoBackupEnabled = lumenSettings.autoBackupEnabled,
+                            onSyncTeleDrive = {
+                                scope.launch(Dispatchers.IO) {
+                                    val nextEnabled = !(settingsRepository.preferences.first().autoBackupEnabled)
+                                    settingsRepository.update { it.copy(autoBackupEnabled = nextEnabled) }
+                                    val prefs = settingsRepository.preferences.first()
+                                    maintenanceScheduler.scheduleAll(
+                                        backupEnabled = prefs.autoBackupEnabled && prefs.backupIntervalHours > 0,
+                                        backupIntervalHours = prefs.backupIntervalHours,
+                                        wifiOnly = prefs.backupWifiOnly,
+                                        chargingOnly = prefs.backupChargingOnly,
+                                        instantBackup = prefs.instantBackupEnabled,
+                                        updateChecks = false
+                                    )
+                                    if (nextEnabled) {
+                                        backupRepository.syncActiveSessionWithSelection()
+                                        backupRepository.startBackup(BackupTrigger.MANUAL)
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        val msg = if (nextEnabled) {
+                                            "Auto Backup enabled (TeleDrive)"
+                                        } else {
+                                            "Auto Backup disabled (TeleDrive)"
+                                        }
+                                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                                    }
                                 }
-                                withContext(Dispatchers.Main) {
-                                    val msg = if (nextEnabled) {
-                                        "Auto Backup enabled (TeleDrive)"
+                            },
+                            onSyncLumen = {
+                                val nextEnabled = !lumenEngine.settingsRepository.settings.value.autoBackupEnabled
+                                lumenEngine.settingsRepository.updateAutoBackup(nextEnabled)
+                                if (nextEnabled) {
+                                    val started = lumenEngine.triggerManualSync()
+                                    val msg = if (started) {
+                                        "Auto Backup enabled (G-photos)"
                                     } else {
-                                        "Auto Backup disabled (TeleDrive)"
+                                        "Auto Backup enabled — add a Google account in G-photos"
                                     }
                                     Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                        onSyncLumen = {
-                            val nextEnabled = !lumenEngine.settingsRepository.settings.value.autoBackupEnabled
-                            lumenEngine.settingsRepository.updateAutoBackup(nextEnabled)
-                            if (nextEnabled) {
-                                val started = lumenEngine.triggerManualSync()
-                                val msg = if (started) {
-                                    "Auto Backup enabled (G-photos)"
                                 } else {
-                                    "Auto Backup enabled — add a Google account in G-photos"
+                                    com.reiux.lumen.service.MediaContentJobService.cancelMediaWatcher(applicationContext)
+                                    Toast.makeText(this@MainActivity, "Auto Backup disabled (G-photos)", Toast.LENGTH_SHORT).show()
                                 }
-                                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
-                            } else {
-                                com.reiux.lumen.service.MediaContentJobService.cancelMediaWatcher(applicationContext)
-                                Toast.makeText(this@MainActivity, "Auto Backup disabled (G-photos)", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        liveAlertPill = { activeWorkspace, onSwitchWorkspace ->
-                            val copyChannel = if (copyState.active) {
-                                LiveIslandChannel(
-                                    id = AppWorkspace.LUMEN,
-                                    label = stringResource(Res.string.copy_to_teledrive_label),
-                                    fileName = copyState.currentName
-                                        ?: stringResource(Res.string.copy_preparing),
-                                    subtitle = buildString {
-                                        append("${copyState.percent}%")
-                                        append(" • ${copyState.finished}/${copyState.total}")
-                                        append(" • ${copyState.left} left")
-                                        if (copyState.paused) append(" • Paused")
+                            },
+                            liveAlertPill = { activeWorkspace, onSwitchWorkspace ->
+                                val copyChannel = if (copyState.active) {
+                                    LiveIslandChannel(
+                                        id = AppWorkspace.LUMEN,
+                                        label = stringResource(Res.string.copy_to_teledrive_label),
+                                        fileName = copyState.currentName
+                                            ?: stringResource(Res.string.copy_preparing),
+                                        subtitle = buildString {
+                                            append("${copyState.percent}%")
+                                            append(" • ${copyState.finished}/${copyState.total}")
+                                            append(" • ${copyState.left} left")
+                                            if (copyState.paused) append(" • Paused")
+                                        },
+                                        percent = copyState.percent,
+                                        isPaused = copyState.paused,
+                                        accent = MaterialTheme.colorScheme.tertiary,
+                                        icon = Icons.Rounded.CloudUpload,
+                                        onPauseToggle = gphotosTransfer::togglePause,
+                                        onCancel = gphotosTransfer::cancel,
+                                        onOpenDetails = {
+                                            requestedWorkspace.value = AppWorkspace.TELEDRIVE
+                                            openCopyHistory = true
+                                        }
+                                    )
+                                } else {
+                                    null
+                                }
+                                UnifiedLiveIsland(
+                                    activeWorkspace = activeWorkspace,
+                                    onSwitchWorkspace = onSwitchWorkspace,
+                                    teledriveTransfers = tdActiveTransfers,
+                                    teledrivePausedCount = tdPausedCount,
+                                    lumenStatus = lumenLiveStatus,
+                                    onPauseTeledrive = {
+                                        scope.launch(Dispatchers.IO) { transferRepository.pauseAll() }
                                     },
-                                    percent = copyState.percent,
-                                    isPaused = copyState.paused,
-                                    accent = MaterialTheme.colorScheme.tertiary,
-                                    icon = Icons.Rounded.CloudUpload,
-                                    onPauseToggle = gphotosTransfer::togglePause,
-                                    onCancel = gphotosTransfer::cancel,
-                                    onOpenDetails = { showCopyDetails = true }
+                                    onResumeTeledrive = {
+                                        scope.launch(Dispatchers.IO) {
+                                            transferRepository.resumeAll()
+                                            val allowMetered = settingsRepository.preferences.first().allowMeteredTransfers
+                                            transferScheduler.kick(allowMetered)
+                                        }
+                                    },
+                                    onCancelTeledrive = {
+                                        scope.launch(Dispatchers.IO) { transferRepository.cancelAll() }
+                                    },
+                                    onPauseLumen = { lumenEngine.pauseUploads() },
+                                    onResumeLumen = { lumenEngine.resumeUploads() },
+                                    onCancelLumen = { lumenEngine.cancelUploads() },
+                                    extraChannels = listOfNotNull(copyChannel)
                                 )
-                            } else {
-                                null
-                            }
-                            UnifiedLiveIsland(
-                                activeWorkspace = activeWorkspace,
-                                onSwitchWorkspace = onSwitchWorkspace,
-                                teledriveTransfers = tdActiveTransfers,
-                                teledrivePausedCount = tdPausedCount,
-                                lumenStatus = lumenLiveStatus,
-                                onPauseTeledrive = {
-                                    scope.launch(Dispatchers.IO) { transferRepository.pauseAll() }
-                                },
-                                onResumeTeledrive = {
-                                    scope.launch(Dispatchers.IO) {
-                                        transferRepository.resumeAll()
-                                        val allowMetered = settingsRepository.preferences.first().allowMeteredTransfers
-                                        transferScheduler.kick(allowMetered)
+                            },
+                            lumenContent = {
+                                CompositionLocalProvider(
+                                    LocalGPhotosVideoPlayer provides { req, mod ->
+                                        val client = remember(req.accountEmail) {
+                                            req.accountEmail?.let { lumenEngine.photosWebClient.httpClientFor(it) }
+                                        }
+                                        GPhotosExoVideoPlayer(
+                                            streamUrls = req.streamUrls,
+                                            okHttpClient = client,
+                                            thumbnailUrl = req.thumbnailUrl,
+                                            imageLoader = req.imageLoader,
+                                            isActivePage = req.isActivePage,
+                                            chromeVisible = req.chromeVisible,
+                                            onChromeVisibleChange = req.onChromeVisibleChange,
+                                            availableQualities = req.availableQualities,
+                                            selectedQuality = req.selectedQuality,
+                                            onSelectQuality = req.onSelectQuality,
+                                            onRetryStream = req.onRetryStream,
+                                            onResolveFallbackUrls = req.onResolveFallbackUrls,
+                                            modifier = mod
+                                        )
+                                    },
+                                    LocalGPhotosZoomableImage provides { url, desc, imgLoader, onTap, onSwipeUp, onZoomedChanged, mod ->
+                                        ZoomableImage(
+                                            model = url,
+                                            contentDescription = desc,
+                                            imageLoader = imgLoader,
+                                            onTap = onTap,
+                                            onSwipeUp = onSwipeUp,
+                                            onZoomedChanged = onZoomedChanged,
+                                            modifier = mod
+                                        )
                                     }
-                                },
-                                onCancelTeledrive = {
-                                    scope.launch(Dispatchers.IO) { transferRepository.cancelAll() }
-                                },
-                                onPauseLumen = { lumenEngine.pauseUploads() },
-                                onResumeLumen = { lumenEngine.resumeUploads() },
-                                onCancelLumen = { lumenEngine.cancelUploads() },
-                                extraChannels = listOfNotNull(copyChannel)
-                            )
-                        },
-                        lumenContent = {
-                            CompositionLocalProvider(
-                                LocalGPhotosVideoPlayer provides { req, mod ->
-                                    val client = remember(req.accountEmail) {
-                                        req.accountEmail?.let { lumenEngine.photosWebClient.httpClientFor(it) }
-                                    }
-                                    GPhotosExoVideoPlayer(
-                                        streamUrls = req.streamUrls,
-                                        okHttpClient = client,
-                                        thumbnailUrl = req.thumbnailUrl,
-                                        imageLoader = req.imageLoader,
-                                        isActivePage = req.isActivePage,
-                                        chromeVisible = req.chromeVisible,
-                                        onChromeVisibleChange = req.onChromeVisibleChange,
-                                        availableQualities = req.availableQualities,
-                                        selectedQuality = req.selectedQuality,
-                                        onSelectQuality = req.onSelectQuality,
-                                        onRetryStream = req.onRetryStream,
-                                        onResolveFallbackUrls = req.onResolveFallbackUrls,
-                                        modifier = mod
-                                    )
-                                },
-                                LocalGPhotosZoomableImage provides { url, desc, imgLoader, onTap, onSwipeUp, onZoomedChanged, mod ->
-                                    ZoomableImage(
-                                        model = url,
-                                        contentDescription = desc,
-                                        imageLoader = imgLoader,
-                                        onTap = onTap,
-                                        onSwipeUp = onSwipeUp,
-                                        onZoomedChanged = onZoomedChanged,
-                                        modifier = mod
+                                ) {
+                                    LumenWorkspaceHost(
+                                        pendingAction = pendingLumenAction,
+                                        onActionConsumed = { lumenShortcutAction.value = null },
+                                        incomingShareUris = pendingGPhotosShares,
+                                        onIncomingShareConsumed = { gphotosShareUris.value = emptyList() },
+                                        onCopyToTeleDrive = { items, album ->
+                                            copyRequest = GPhotosCopyRequest(items, album)
+                                        }
                                     )
                                 }
-                            ) {
-                                LumenWorkspaceHost(
-                                    pendingAction = pendingLumenAction,
-                                    onActionConsumed = { lumenShortcutAction.value = null },
-                                    incomingShareUris = pendingGPhotosShares,
-                                    onIncomingShareConsumed = { gphotosShareUris.value = emptyList() },
-                                    onCopyToTeleDrive = { items, album ->
-                                        copyRequest = GPhotosCopyRequest(items, album)
-                                    }
-                                )
                             }
-                        }
-                    )
+                        )
 
                     val startedText = stringResource(Res.string.copy_started_toast)
                     val notStartedText = stringResource(Res.string.copy_not_started_toast)
@@ -462,14 +477,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 onDismiss = { copyRequest = null }
                             )
                         }
-                        if (showCopyDetails) {
-                            GPhotosTransferDetailsDialog(
-                                state = copyState,
-                                onTogglePause = gphotosTransfer::togglePause,
-                                onCancel = gphotosTransfer::cancel,
-                                onDismiss = { showCopyDetails = false }
-                            )
-                        }
+                    }
                     }
                 }
             }
