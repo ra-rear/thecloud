@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -307,129 +308,196 @@ fun CloudAboutSection(
         )
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        // Compact Modern Hero Identity Card
+    val updateStatusText: String
+    val updateChecking: Boolean
+    if (updaterState != null) {
+        when (updaterState.phase) {
+            CloudUpdatePhase.IDLE -> {
+                updateStatusText = "Current: v$appVersion · Tap to check ra-rear/thecloud"
+                updateChecking = false
+            }
+            CloudUpdatePhase.CHECKING -> {
+                updateStatusText = "Checking GitHub releases..."
+                updateChecking = true
+            }
+            CloudUpdatePhase.UP_TO_DATE -> {
+                updateStatusText = "You're on the latest version (${updaterState.latestTag ?: "v$appVersion"})"
+                updateChecking = false
+            }
+            CloudUpdatePhase.AVAILABLE -> {
+                updateStatusText = "Update ${updaterState.latestTag} available"
+                updateChecking = false
+            }
+            CloudUpdatePhase.DOWNLOADING -> {
+                updateStatusText = "Downloading ${updaterState.latestTag}..."
+                updateChecking = true
+            }
+            CloudUpdatePhase.READY -> {
+                updateStatusText = "Update ${updaterState.latestTag} ready to install"
+                updateChecking = false
+            }
+            CloudUpdatePhase.CHECK_FAILED, CloudUpdatePhase.DOWNLOAD_FAILED -> {
+                updateStatusText = updaterState.errorDetail ?: "Unable to check updates"
+                updateChecking = false
+            }
+        }
+    } else {
+        when (val s = updateState) {
+            CloudUpdateState.Idle -> {
+                updateStatusText = "Current: v$appVersion · Tap to check ra-rear/thecloud"
+                updateChecking = false
+            }
+            CloudUpdateState.Checking -> {
+                updateStatusText = "Checking GitHub releases..."
+                updateChecking = true
+            }
+            is CloudUpdateState.UpToDate -> {
+                updateStatusText = "Up to date (${s.latestTag}${if (s.isPrerelease) " pre-release" else ""})"
+                updateChecking = false
+            }
+            is CloudUpdateState.UpdateAvailable -> {
+                updateStatusText = "New version ${s.latestTag} available"
+                updateChecking = false
+            }
+            is CloudUpdateState.Failed -> {
+                updateStatusText = s.message
+                updateChecking = false
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Hero identity card: glowing icon, name, version badge and update action.
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            shape = RoundedCornerShape(20.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            shape = RoundedCornerShape(26.dp),
             color = ColorOsStyle.cardContainerColor(MaterialTheme.colorScheme.surfaceContainer),
             border = ColorOsStyle.glassBorder(emphasized = true)
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                val accent = MaterialTheme.colorScheme.primary
+                Box(modifier = Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .drawBehind {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            accent.copy(alpha = 0.36f),
+                                            accent.copy(alpha = 0.10f),
+                                            Color.Transparent
+                                        )
+                                    )
+                                )
+                            }
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.primaryContainer,
+                                        MaterialTheme.colorScheme.tertiaryContainer
+                                    )
+                                )
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = Color.White.copy(alpha = 0.25f),
+                                shape = RoundedCornerShape(20.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Cloud,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = appName,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AboutBadge(text = "v$appVersion", emphasized = true)
+                    AboutBadge(text = CloudRepoLinks.PACKAGE_ID)
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Telegram storage and G-photos, together in one place.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(16.dp))
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .shadow(elevation = 10.dp, shape = CircleShape)
+                        .colorOsSpringPress(0.97f)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(UpdateGradientStart, UpdateGradientMid, UpdateGradientEnd)
+                            )
+                        )
+                        .clickable(onClick = triggerCheck),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Cloud,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(24.dp)
+                    Text(
+                        text = "Check for updates",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF15212B)
                     )
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = appName,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        AboutBadge(text = "v$appVersion", emphasized = true)
-                    }
+                Spacer(Modifier.height(8.dp))
+                if (updateChecking) {
+                    LiquidGlassProgressBar(
+                        modifier = Modifier.fillMaxWidth(0.6f),
+                        height = 3.dp
+                    )
+                } else {
                     Text(
-                        text = CloudRepoLinks.PACKAGE_ID,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = updateStatusText,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        textAlign = TextAlign.Center
                     )
                 }
             }
         }
 
-        // GitHub Updater Check Group (live sheet updater on Android)
+        // Updater preferences (same options as before, just below the hero).
         SettingsGroup("Updates") {
             add {
-                val (subtitleText, trailingIcon, isChecking, isError) = if (updaterState != null) {
-                    when (updaterState.phase) {
-                        CloudUpdatePhase.IDLE ->
-                            Quad("Current: v$appVersion · Tap to check ra-rear/thecloud", null, false, false)
-                        CloudUpdatePhase.CHECKING ->
-                            Quad("Checking GitHub releases...", null, true, false)
-                        CloudUpdatePhase.UP_TO_DATE ->
-                            Quad("You're on the latest version (${updaterState.latestTag ?: "v$appVersion"})", Icons.Rounded.CheckCircle, false, false)
-                        CloudUpdatePhase.AVAILABLE ->
-                            Quad("New update ${updaterState.latestTag} available — tap to update", Icons.Rounded.Download, false, false)
-                        CloudUpdatePhase.DOWNLOADING ->
-                            Quad("Downloading ${updaterState.latestTag}...", null, true, false)
-                        CloudUpdatePhase.READY ->
-                            Quad("Update ${updaterState.latestTag} downloaded — tap to install", Icons.Rounded.SystemUpdate, false, false)
-                        CloudUpdatePhase.CHECK_FAILED, CloudUpdatePhase.DOWNLOAD_FAILED ->
-                            Quad(updaterState.errorDetail ?: "Unable to check updates", Icons.Rounded.Info, false, true)
-                    }
-                } else {
-                    when (val s = updateState) {
-                        CloudUpdateState.Idle ->
-                            Quad("Current: v$appVersion · Tap to check ra-rear/thecloud", null, false, false)
-                        CloudUpdateState.Checking ->
-                            Quad("Checking GitHub releases...", null, true, false)
-                        is CloudUpdateState.UpToDate ->
-                            Quad("Up to date (${s.latestTag}${if (s.isPrerelease) " pre-release" else ""})", Icons.Rounded.CheckCircle, false, false)
-                        is CloudUpdateState.UpdateAvailable ->
-                            Quad("New version ${s.latestTag} available", Icons.Rounded.Download, false, false)
-                        is CloudUpdateState.Failed ->
-                            Quad(s.message, Icons.Rounded.Info, false, true)
-                    }
-                }
-
-                SettingsClickRow(
-                    title = "Check for updates",
-                    subtitle = subtitleText,
-                    icon = Icons.Rounded.SystemUpdate,
-                    onClick = triggerCheck,
-                    trailing = {
-                        when {
-                            isChecking -> {
-                                LiquidGlassProgressBar(
-                                    modifier = Modifier.width(28.dp),
-                                    height = 3.dp
-                                )
-                            }
-                            trailingIcon != null -> {
-                                Icon(
-                                    imageVector = trailingIcon,
-                                    contentDescription = null,
-                                    tint = if (isError) {
-                                        MaterialTheme.colorScheme.error
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
-                                    },
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-                )
-            }
-            add {
                 SettingsSwitchRow(
-                     icon = Icons.Rounded.SystemUpdate,
+                    icon = Icons.Rounded.SystemUpdate,
                     title = "Auto-detect updates",
                     subtitle = "Automatically check GitHub releases on startup and show update sheet",
                     checked = updaterState?.autoCheckEnabled ?: prefs.updateCheckEnabled,
@@ -508,7 +576,7 @@ fun CloudAboutSection(
             }
         }
 
-        // Compact Community, Ideas & Source Links
+        // Community links (unchanged options, same rows).
         SettingsGroup("Community & Links") {
             add {
                 SettingsClickRow(
@@ -560,56 +628,60 @@ fun CloudAboutSection(
             }
         }
 
-        // Compact Credits & Acknowledgments
-        SettingsGroup("Credits") {
-            add {
-                SettingsClickRow(
-                    title = "TeleDrive",
-                    subtitle = "Mahmud0808/TeleDrive · Cloud storage & gallery core",
-                    icon = Icons.Rounded.Favorite,
-                    onClick = { uriHandler.openUri(CloudRepoLinks.TELEDRIVE_URL) },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                )
+        // Credits as compact glass chips.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(top = 4.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Built on",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AboutCreditChip("TeleDrive") { uriHandler.openUri(CloudRepoLinks.TELEDRIVE_URL) }
+                AboutCreditChip("Lumen") { uriHandler.openUri(CloudRepoLinks.LUMEN_URL) }
+                AboutCreditChip("TDLib") { uriHandler.openUri(CloudRepoLinks.TDLIB_URL) }
             }
-            add {
-                SettingsClickRow(
-                    title = "Lumen",
-                    subtitle = "Reiux/lumen-android · G-photos backup engine",
-                    icon = Icons.Rounded.Favorite,
-                    onClick = { uriHandler.openUri(CloudRepoLinks.LUMEN_URL) },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                )
-            }
-            add {
-                SettingsClickRow(
-                    title = "TDLib",
-                    subtitle = "Telegram Database Library · Encrypted transport",
-                    icon = Icons.Rounded.Favorite,
-                    onClick = { uriHandler.openUri(CloudRepoLinks.TDLIB_URL) },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                )
-            }
+        }
+        Text(
+            text = "Apache 2.0 · made with ♥",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp, bottom = 16.dp)
+        )
+    }
+}
+
+@Composable
+private fun AboutCreditChip(label: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = ColorOsStyle.subtleCardColor(MaterialTheme.colorScheme.surfaceContainerHigh),
+        border = ColorOsStyle.glassBorder()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(UpdateGradientStart, UpdateGradientEnd)))
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }
