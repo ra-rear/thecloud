@@ -42,6 +42,10 @@ import okhttp3.Request
 import okio.Buffer
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import com.drdisagree.teledrive.core.files.FileNameUtils
 
 enum class GPhotosGalleryTab(val label: String) {
     ALL("All"),
@@ -1075,41 +1079,57 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         account: GoogleAccount,
         item: GooglePhotosWebItem
     ): Pair<File, String> {
-        val (downloadUrl, fileName, mime) = resolveDownload(account, item)
+        val plan = resolveDownload(account, item)
         val shareDir = File(getApplication<Application>().cacheDir, "shared_gphotos").apply { mkdirs() }
-        val target = File(shareDir, fileName)
-        webClient.openAuthenticatedStream(account, downloadUrl) { input, _, _ ->
-            FileOutputStream(target).use { out -> input.copyTo(out) }
+        val target = webClient.openAuthenticatedDownload(account, plan.url) { input, _, _, headerName ->
+            val name = FileNameUtils.sanitize(
+                headerName?.takeIf { it.isNotBlank() } ?: plan.name
+            )
+            val file = File(shareDir, FileNameUtils.uniqueName(name) { File(shareDir, it).exists() })
+            FileOutputStream(file).use { out -> input.copyTo(out) }
+            plan.timestampMs?.let { file.setLastModified(it) }
+            file
         }
-        return target to mime
+        return target to plan.mime
     }
 
     private suspend fun saveItemToDevice(account: GoogleAccount, item: GooglePhotosWebItem) {
-        val (downloadUrl, fileName, mime) = resolveDownload(account, item)
-        saveToDownloadsOrPictures(account, downloadUrl, fileName, mime, item.isVideo)
+        val plan = resolveDownload(account, item)
+        saveToDownloadsOrPictures(account, plan, item.isVideo)
     }
+
+    private data class DownloadPlan(
+        val url: String,
+        val name: String,
+        val mime: String,
+        val timestampMs: Long?
+    )
 
     private suspend fun resolveDownload(
         account: GoogleAccount,
         item: GooglePhotosWebItem
-    ): Triple<String, String, String> {
+    ): DownloadPlan {
         val album = _uiState.value.activeAlbum
         val details = webClient.getItemDetails(account, item.mediaKey, album?.mediaKey, album?.authKey)
         val downloadUrl = details?.downloadOriginalUrl
             ?: details?.downloadUrl
             ?: if (item.isVideo) item.streamVideoFallbackUrl() else "${item.thumbUrl}=d"
         val defaultExt = if (item.isVideo) "mp4" else "jpg"
+        val stamp = details?.timestampMs?.takeIf { it > 0L }
+            ?: item.creationTimestampMs.takeIf { it > 0L }
+            ?: item.timestampMs.takeIf { it > 0L }
         val fileName = details?.fileName?.takeIf { it.isNotBlank() }
+            ?: stamp?.let {
+                "GPhotos_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(it))}.$defaultExt"
+            }
             ?: "GPhotos_${item.mediaKey.takeLast(8)}.$defaultExt"
         val mime = if (item.isVideo) "video/mp4" else "image/jpeg"
-        return Triple(downloadUrl, fileName, mime)
+        return DownloadPlan(downloadUrl, fileName, mime, stamp)
     }
 
     private suspend fun saveToDownloadsOrPictures(
         account: GoogleAccount,
-        url: String,
-        fileName: String,
-        mime: String,
+        plan: DownloadPlan,
         isVideo: Boolean
     ) = withContext(Dispatchers.IO) {
         val ctx = getApplication<Application>()
@@ -1120,19 +1140,38 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                 MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             }
             val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.DISPLAY_NAME, plan.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, plan.mime)
                 put(
                     MediaStore.MediaColumns.RELATIVE_PATH,
                     if (isVideo) "${Environment.DIRECTORY_MOVIES}/The Cloud" else "${Environment.DIRECTORY_PICTURES}/The Cloud"
                 )
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
+                plan.timestampMs?.let { stamp ->
+                    put(MediaStore.MediaColumns.DATE_TAKEN, stamp)
+                    put(MediaStore.MediaColumns.DATE_ADDED, stamp / 1000)
+                    put(MediaStore.MediaColumns.DATE_MODIFIED, stamp / 1000)
+                }
             }
             val uri = ctx.contentResolver.insert(collection, values)
                 ?: throw IllegalStateException("MediaStore insert failed")
             try {
                 ctx.contentResolver.openOutputStream(uri)?.use { out ->
-                    webClient.openAuthenticatedStream(account, url) { input, _, _ ->
+                    webClient.openAuthenticatedDownload(account, plan.url) { input, _, _, headerName ->
+                        // The server's name is the original one; the metadata RPC may not
+                        // have it, so fix the display name once it is known.
+                        headerName?.takeIf { it.isNotBlank() }?.let { name ->
+                            if (name != plan.name) {
+                                ctx.contentResolver.update(
+                                    uri,
+                                    ContentValues().apply {
+                                        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                                    },
+                                    null,
+                                    null
+                                )
+                            }
+                        }
                         input.copyTo(out)
                     }
                 } ?: throw IllegalStateException("Cannot open MediaStore output stream")
@@ -1151,9 +1190,11 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                 ),
                 "The Cloud"
             ).apply { mkdirs() }
-            val target = File(dir, fileName)
-            webClient.openAuthenticatedStream(account, url) { input, _, _ ->
+            webClient.openAuthenticatedDownload(account, plan.url) { input, _, _, headerName ->
+                val name = FileNameUtils.sanitize(headerName?.takeIf { it.isNotBlank() } ?: plan.name)
+                val target = File(dir, FileNameUtils.uniqueName(name) { File(dir, it).exists() })
                 FileOutputStream(target).use { out -> input.copyTo(out) }
+                plan.timestampMs?.let { target.setLastModified(it) }
             }
         }
     }

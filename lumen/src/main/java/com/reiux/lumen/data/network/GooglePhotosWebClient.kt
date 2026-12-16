@@ -21,6 +21,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
+import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
@@ -1164,6 +1165,18 @@ class GooglePhotosWebClient(context: Context) {
         account: GoogleAccount,
         url: String,
         block: (InputStream, String?, Long) -> T
+    ): T = openAuthenticatedDownload(account, url) { input, mime, length, _ ->
+        block(input, mime, length)
+    }
+
+    /**
+     * Like [openAuthenticatedStream], but the block also receives the file name from the
+     * response's Content-Disposition header - the original name of the photo or video.
+     */
+    suspend fun <T> openAuthenticatedDownload(
+        account: GoogleAccount,
+        url: String,
+        block: (InputStream, String?, Long, String?) -> T
     ): T = withContext(Dispatchers.IO) {
         val client = httpClientFor(account.email)
         val req = Request.Builder()
@@ -1175,8 +1188,23 @@ class GooglePhotosWebClient(context: Context) {
             if (!resp.isSuccessful) throw IOException("Download failed: HTTP ${resp.code}")
             val body = resp.body ?: throw IOException("Empty response body")
             val mime = body.contentType()?.toString()
-            block(body.byteStream(), mime, body.contentLength())
+            val fileName = resp.header("Content-Disposition")?.let(::fileNameFromDisposition)
+            block(body.byteStream(), mime, body.contentLength(), fileName)
         }
+    }
+
+    private fun fileNameFromDisposition(disposition: String): String? {
+        // filename*=UTF-8''... is the RFC 5987 form and wins over the plain one.
+        EXTENDED_FILENAME.find(disposition)?.let { match ->
+            return runCatching {
+                URLDecoder.decode(match.groupValues[2].trim(), "UTF-8")
+            }.getOrNull()
+        }
+        return PLAIN_FILENAME.find(disposition)
+            ?.groupValues
+            ?.get(1)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
     }
 
     private class SessionExpiredException(message: String) : IOException(message)
@@ -1187,6 +1215,9 @@ class GooglePhotosWebClient(context: Context) {
         private const val PHOTOS_WEB_HOME = "https://photos.google.com/"
         private const val WEB_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+        private val EXTENDED_FILENAME = Regex("filename\\*=([^']*)''([^;]+)")
+        private val PLAIN_FILENAME = Regex("filename=\"?([^\";]+)\"?")
 
         private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
