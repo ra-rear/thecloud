@@ -418,6 +418,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val account = targetAccount ?: selectedAccount.value
         if (account == null) {
             LumenLogger.w("BackupUI", "Cannot upload selected URIs: No account selected")
+            android.widget.Toast.makeText(
+                getApplication<Application>(),
+                getApplication<Application>().getString(R.string.manual_upload_no_account_toast),
+                android.widget.Toast.LENGTH_LONG
+            ).show()
             return
         }
 
@@ -428,7 +433,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        LumenLogger.i("BackupUI", "User picked ${uris.size} URIs via System Photo Picker (albumMode=$targetAlbumMode, customName='$customAlbumName', customNickname='$customAlbumNickname')")
+        LumenLogger.i("BackupUI", "User picked ${uris.size} URIs via System Photo Picker (authorities=${uris.map { it.authority }.distinct()}, albumMode=$targetAlbumMode, customName='$customAlbumName', customNickname='$customAlbumNickname')")
 
         viewModelScope.launch {
             try {
@@ -450,6 +455,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             if (file != null) {
                                 files.add(file)
                                 originalPaths.add(realPath ?: file.absolutePath)
+                            }
+                        }
+                        if (files.isEmpty() && uris.isNotEmpty()) {
+                            LumenLogger.w("BackupUI", "Could not read any of the ${uris.size} picked URIs")
+                            withContext(Dispatchers.Main) {
+                                android.widget.Toast.makeText(
+                                    appCtx,
+                                    appCtx.getString(R.string.backup_pick_failed_toast),
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
                             }
                         }
                         if (files.isNotEmpty()) {
@@ -479,6 +494,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 throw ce
             } catch (e: Exception) {
                 LumenLogger.e("BackupUI", tr = e) { "Error staging URIs for upload: ${e.message}" }
+                android.widget.Toast.makeText(
+                    getApplication<Application>(),
+                    getApplication<Application>().getString(R.string.backup_pick_failed_toast),
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
             }
         }
     }

@@ -1446,8 +1446,9 @@ object MediaFileReader {
 
     internal fun toShortDisplayPath(folderPath: String): String {
         val clean = folderPath.replace('\\', '/').trimEnd('/')
+        val root = Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
         return clean
-            .removePrefix("/storage/emulated/0/")
+            .removePrefix("$root/")
             .removePrefix("/sdcard/")
             .ifBlank { "Internal Storage" }
     }
