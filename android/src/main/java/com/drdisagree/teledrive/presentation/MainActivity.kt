@@ -17,7 +17,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +55,7 @@ import com.drdisagree.teledrive.resources.copy_not_started_toast
 import com.drdisagree.teledrive.resources.copy_started_toast
 import com.drdisagree.teledrive.resources.copy_to_teledrive_label
 import com.drdisagree.teledrive.resources.copy_preparing
+import org.jetbrains.compose.resources.stringResource
 import com.reiux.lumen.LumenEngine
 import com.reiux.lumen.LumenWorkspaceHost
 import com.reiux.lumen.ui.screens.LocalGPhotosVideoPlayer
