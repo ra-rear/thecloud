@@ -92,7 +92,9 @@ data class LiveIslandChannel(
     val accent: Color,
     val icon: ImageVector,
     val onPauseToggle: () -> Unit,
-    val onCancel: () -> Unit
+    val onCancel: () -> Unit,
+    val taskNoun: String = "upload",
+    val taskGerund: String = "uploading"
 )
 
 @Composable
@@ -100,7 +102,7 @@ fun UnifiedLiveIsland(
     activeWorkspace: AppWorkspace,
     onSwitchWorkspace: (AppWorkspace) -> Unit,
     teledriveTransfers: List<TransferTask>,
-    teledrivePausedCount: Int,
+    teledrivePausedTransfers: List<TransferTask>,
     lumenStatus: LumenLiveStatus?,
     onPauseTeledrive: () -> Unit,
     onResumeTeledrive: () -> Unit,
@@ -112,14 +114,35 @@ fun UnifiedLiveIsland(
     val channels = buildList {
         val tdRunning = teledriveTransfers.filter { it.state == TransferState.RUNNING }
         val tdActiveCount = teledriveTransfers.size
-        if (tdActiveCount > 0 || teledrivePausedCount > 0) {
-            val allPaused = tdActiveCount == 0 && teledrivePausedCount > 0
+        val tdPausedCount = teledrivePausedTransfers.size
+        if (tdActiveCount > 0 || tdPausedCount > 0) {
+            val allPaused = tdActiveCount == 0 && tdPausedCount > 0
             val totalBytes = teledriveTransfers.sumOf { it.sizeBytes.coerceAtLeast(0L) }
             val transferredBytes = teledriveTransfers.sumOf { it.transferredBytes.coerceIn(0L, it.sizeBytes.coerceAtLeast(0L)) }
             val percent = if (totalBytes > 0L) ((transferredBytes * 100L) / totalBytes).toInt().coerceIn(0, 100) else 0
             val speedBps = tdRunning.sumOf { it.speedBytesPerSecond.coerceAtLeast(0L) }
-            val fileCount = tdActiveCount + teledrivePausedCount
-            val status = if (allPaused) "Paused" else "Uploading"
+            val fileCount = tdActiveCount + tdPausedCount
+            val taskTypes = (teledriveTransfers + tdPausedTransfers).map { it.type }
+            val allIncoming = taskTypes.isNotEmpty() && taskTypes.all { it.isIncoming }
+            val allOutgoing = taskTypes.isNotEmpty() && taskTypes.all { !it.isIncoming }
+            val taskNoun = when {
+                allIncoming -> "download"
+                allOutgoing -> "upload"
+                else -> "transfer"
+            }
+            val taskGerund = when {
+                allIncoming -> "downloading"
+                allOutgoing -> "uploading"
+                else -> "transferring"
+            }
+            val status = when {
+                allPaused && allIncoming -> "Download paused"
+                allPaused && allOutgoing -> "Upload paused"
+                allPaused -> "Transfers paused"
+                allIncoming -> "Downloading"
+                allOutgoing -> "Uploading"
+                else -> "Transferring"
+            }
             val detail = buildString {
                 append(fileLabel(fileCount))
                 if (!allPaused && speedBps > 0L) {
@@ -138,7 +161,9 @@ fun UnifiedLiveIsland(
                     accent = MaterialTheme.colorScheme.primary,
                     icon = Icons.Rounded.CloudUpload,
                     onPauseToggle = if (allPaused) onResumeTeledrive else onPauseTeledrive,
-                    onCancel = onCancelTeledrive
+                    onCancel = onCancelTeledrive,
+                    taskNoun = taskNoun,
+                    taskGerund = taskGerund
                 )
             )
         }
@@ -409,9 +434,9 @@ fun UnifiedLiveIsland(
         val cancelTarget = pendingCancel
         if (cancelTarget != null) {
             ConfirmDialog(
-                title = "Cancel upload?",
-                message = "Stop uploading ${cancelTarget.label} files?",
-                confirmLabel = "Cancel upload",
+                title = "Cancel ${cancelTarget.taskNoun}?",
+                message = "Stop ${cancelTarget.taskGerund} ${cancelTarget.label} files?",
+                confirmLabel = "Cancel ${cancelTarget.taskNoun}",
                 destructive = true,
                 onConfirm = {
                     pendingCancel = null
@@ -433,11 +458,12 @@ private fun compactStatusText(channels: List<LiveIslandChannel>): String {
             append(c.subtitle)
         }
     }
-    val names = channels.joinToString(" · ") { it.label }
+    val names = channels.map { it.label }.distinct().joinToString(" · ")
     val allPaused = channels.all { it.isPaused }
     val totalFiles = channels.sumOf { extractFileCount(it.subtitle) }
     return buildString {
-        append(if (allPaused) "Paused" else "Uploading")
+        val status = channels.map { it.statusText }.distinct().joinToString(" · ")
+        append(status)
         if (totalFiles > 0) {
             append(" • ")
             append(fileLabel(totalFiles))
@@ -553,7 +579,7 @@ private fun ExpandedChannelCard(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = null,
+                        contentDescription = "Cancel",
                         modifier = Modifier.size(18.dp),
                         tint = MaterialTheme.colorScheme.error
                     )
