@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,13 +36,14 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -71,12 +73,13 @@ import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
 import com.drdisagree.teledrive.presentation.components.glass.liquidGlass
 import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.reiux.lumen.LumenLiveStatus
+import java.util.Locale
 import kotlin.math.roundToInt
 
 data class LiveIslandChannel(
     val id: AppWorkspace,
     val label: String,
-    val fileName: String,
+    val statusText: String,
     val subtitle: String,
     val percent: Int,
     val isPaused: Boolean,
@@ -108,16 +111,22 @@ fun UnifiedLiveIsland(
             val totalBytes = teledriveTransfers.sumOf { it.sizeBytes.coerceAtLeast(0L) }
             val transferredBytes = teledriveTransfers.sumOf { it.transferredBytes.coerceIn(0L, it.sizeBytes.coerceAtLeast(0L)) }
             val percent = if (totalBytes > 0L) ((transferredBytes * 100L) / totalBytes).toInt().coerceIn(0, 100) else 0
-            val primaryName = tdRunning.firstOrNull()?.displayName
-                ?: teledriveTransfers.firstOrNull()?.displayName
-                ?: if (allPaused) "$teledrivePausedCount paused" else "Queueing…"
-            val countText = if (allPaused) "$teledrivePausedCount paused" else "$tdActiveCount active"
+            val speedBps = tdRunning.sumOf { it.speedBytesPerSecond.coerceAtLeast(0L) }
+            val fileCount = tdActiveCount + teledrivePausedCount
+            val status = if (allPaused) "Paused" else "Uploading"
+            val detail = buildString {
+                append(fileLabel(fileCount))
+                if (!allPaused && speedBps > 0L) {
+                    append(" • ")
+                    append(formatSpeed(speedBps))
+                }
+            }
             add(
                 LiveIslandChannel(
                     id = AppWorkspace.TELEDRIVE,
                     label = "TeleDrive",
-                    fileName = primaryName,
-                    subtitle = "$percent% • $countText",
+                    statusText = status,
+                    subtitle = detail,
                     percent = percent,
                     isPaused = allPaused,
                     accent = MaterialTheme.colorScheme.primary,
@@ -128,20 +137,20 @@ fun UnifiedLiveIsland(
             )
         }
         if (lumenStatus != null && (lumenStatus.isActive || lumenStatus.isPaused)) {
-            val sub = buildString {
-                append("${lumenStatus.progressPercent}%")
-                append(" • ${lumenStatus.completedCount}/${lumenStatus.totalCount}")
-                lumenStatus.uploadSpeed?.let { append(" • $it") }
-                if (lumenStatus.isPaused) append(" • Paused")
+            val fileCount = lumenStatus.totalCount.coerceAtLeast(0)
+            val detail = buildString {
+                append(fileLabel(fileCount))
+                lumenStatus.uploadSpeed?.takeIf { it.isNotBlank() }?.let {
+                    append(" • ")
+                    append(it)
+                }
             }
             add(
                 LiveIslandChannel(
                     id = AppWorkspace.LUMEN,
                     label = "G-photos",
-                    fileName = lumenStatus.currentFileName
-                        ?: lumenStatus.conditionNotice
-                        ?: if (lumenStatus.isPaused) "Backup paused" else "Backing up photos",
-                    subtitle = sub,
+                    statusText = if (lumenStatus.isPaused) "Paused" else "Uploading",
+                    subtitle = detail,
                     percent = lumenStatus.progressPercent,
                     isPaused = lumenStatus.isPaused,
                     accent = MaterialTheme.colorScheme.tertiary,
@@ -166,6 +175,7 @@ fun UnifiedLiveIsland(
         val visibleChannels = if (channels.isNotEmpty()) channels else cachedChannels
         if (visibleChannels.isEmpty()) return@AnimatedVisibility
         var expanded by remember { mutableStateOf(false) }
+        var pendingCancel by remember { mutableStateOf<LiveIslandChannel?>(null) }
         val haptic = LocalHapticFeedback.current
         // Paused channels render a static dim icon, so the breathing animation is only created
         // while something is actually running. Otherwise the island would request frames forever.
@@ -351,17 +361,188 @@ fun UnifiedLiveIsland(
                                     channel = channel,
                                     haptic = haptic,
                                     pulseAlpha = dotAlpha?.value,
-                                    transfers = emptyList(),
                                     onOpenWorkspace = {
                                         expanded = false
                                         onSwitchWorkspace(channel.id)
-                                    }
+                                    },
+                                    onCancelRequest = { pendingCancel = channel }
                                 )
                             }
                         }
                     }
                 }
             }
+        }
+
+        val cancelTarget = pendingCancel
+        if (cancelTarget != null) {
+            AlertDialog(
+                onDismissRequest = { pendingCancel = null },
+                title = { Text("Cancel upload?") },
+                text = { Text("Stop uploading ${cancelTarget.label} files?") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingCancel = null
+                            cancelTarget.onCancel()
+                        }
+                    ) {
+                        Text("Cancel upload", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingCancel = null }) {
+                        Text("Keep uploading")
+                    }
+                }
+            )
+        }
+    }
+}
+
+private fun compactStatusText(channels: List<LiveIslandChannel>): String {
+    if (channels.isEmpty()) return "Uploading"
+    if (channels.size == 1) {
+        val c = channels.first()
+        return buildString {
+            append(c.statusText)
+            append(" • ")
+            append(c.subtitle)
+        }
+    }
+    val names = channels.joinToString(" · ") { it.label }
+    val allPaused = channels.all { it.isPaused }
+    val totalFiles = channels.sumOf { extractFileCount(it.subtitle) }
+    return buildString {
+        append(if (allPaused) "Paused" else "Uploading")
+        if (totalFiles > 0) {
+            append(" • ")
+            append(fileLabel(totalFiles))
+        }
+        append(" · ")
+        append(names)
+    }
+}
+
+private fun extractFileCount(subtitle: String): Int {
+    val num = subtitle.substringBefore(" ").toIntOrNull() ?: return 0
+    return num
+}
+
+private fun fileLabel(count: Int): String {
+    val safe = count.coerceAtLeast(0)
+    return if (safe == 1) "1 file" else "$safe files"
+}
+
+private fun formatSpeed(bytesPerSecond: Long): String {
+    val bps = bytesPerSecond.coerceAtLeast(0L).toDouble()
+    val kb = 1024.0
+    val mb = kb * 1024.0
+    val gb = mb * 1024.0
+    return when {
+        bps >= gb -> String.format(Locale.US, "%.1f GB/s", bps / gb)
+        bps >= mb -> String.format(Locale.US, "%.1f MB/s", bps / mb)
+        bps >= kb -> String.format(Locale.US, "%.0f KB/s", bps / kb)
+        else -> "${bps.toLong()} B/s"
+    }
+}
+
+@Composable
+private fun ExpandedChannelCard(
+    channel: LiveIslandChannel,
+    haptic: HapticFeedback,
+    pulseAlpha: Float?,
+    onOpenWorkspace: () -> Unit,
+    onCancelRequest: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = ColorOsStyle.subtleCardColor(MaterialTheme.colorScheme.surfaceContainer),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = ColorOsStyle.glassBorder(emphasized = false)
+            ?: BorderStroke(0.6.dp, channel.accent.copy(alpha = 0.28f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(onClick = onOpenWorkspace)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(channel.accent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = channel.icon,
+                            contentDescription = null,
+                            tint = channel.accent.copy(
+                                alpha = if (channel.isPaused) 0.55f else (pulseAlpha ?: 1f)
+                            ),
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = channel.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = channel.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${channel.statusText} • ${channel.subtitle}",
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        channel.onPauseToggle()
+                    },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = if (channel.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onCancelRequest()
+                    },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+
+            LiquidGlassProgressBar(
+                progress = { (channel.percent / 100f).coerceIn(0f, 1f) },
+                color = channel.accent,
+                height = 4.dp,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
