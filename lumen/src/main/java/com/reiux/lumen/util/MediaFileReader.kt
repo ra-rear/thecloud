@@ -1414,7 +1414,10 @@ object MediaFileReader {
         } catch (t: Throwable) {
             try { uniqueStagingDir.deleteRecursively() } catch (_: Exception) {}
             if (t is CancellationException) throw t
-            Log.w(TAG, "Failed to stage URI $uri: ${t.message}")
+            Log.w(TAG, "Failed to stage URI (authority=${uri.authority})", t)
+            LumenLogger.w(TAG, tr = t) {
+                "Failed to stage URI (authority=${uri.authority}): ${t.javaClass.simpleName}: ${t.message}"
+            }
             null
         } finally {
             activeStagingDirs.remove(dirKey)

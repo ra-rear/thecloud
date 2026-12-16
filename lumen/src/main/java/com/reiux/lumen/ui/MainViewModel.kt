@@ -442,6 +442,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val originalPaths = mutableListOf<String?>()
                     val nameCounts = mutableMapOf<String, Int>()
                     val unsupported = mutableListOf<String>()
+                    val failureReasons = mutableListOf<String>()
                     var enqueued = false
                     try {
                         for (uri in uris) {
@@ -460,6 +461,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             if (file != null) {
                                 files.add(file)
                                 originalPaths.add(realPath ?: file.absolutePath)
+                            } else {
+                                failureReasons.add(readFailureReason(appCtx, uri))
                             }
                         }
                         if (files.isEmpty() && uris.isNotEmpty()) {
@@ -475,13 +478,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             withContext(Dispatchers.Main) {
                                 android.widget.Toast.makeText(
                                     appCtx,
-                                    appCtx.getString(
-                                        if (allUnsupported) {
-                                            R.string.backup_pick_unsupported_toast
-                                        } else {
-                                            R.string.backup_pick_failed_toast
-                                        }
-                                    ),
+                                    if (allUnsupported) {
+                                        appCtx.getString(R.string.backup_pick_unsupported_toast)
+                                    } else {
+                                        appCtx.getString(
+                                            R.string.backup_pick_failed_toast,
+                                            failureReasons.distinct().joinToString(", ")
+                                        )
+                                    },
                                     android.widget.Toast.LENGTH_LONG
                                 ).show()
                             }
@@ -515,11 +519,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 LumenLogger.e("BackupUI", tr = e) { "Error staging URIs for upload: ${e.message}" }
                 android.widget.Toast.makeText(
                     getApplication<Application>(),
-                    getApplication<Application>().getString(R.string.backup_pick_failed_toast),
+                    getApplication<Application>().getString(
+                        R.string.backup_pick_failed_toast,
+                        e.javaClass.simpleName
+                    ),
                     android.widget.Toast.LENGTH_LONG
                 ).show()
             }
         }
+    }
+
+    /** One short label for why the provider refused a picked URI; shown in the failure toast. */
+    private fun readFailureReason(context: Context, uri: Uri): String = try {
+        context.contentResolver.openInputStream(uri)?.use { "stream ok" } ?: "empty stream"
+    } catch (e: SecurityException) {
+        "no permission"
+    } catch (e: java.io.FileNotFoundException) {
+        "file missing"
+    } catch (e: Exception) {
+        e.javaClass.simpleName
     }
 
     fun pauseBackup() {
