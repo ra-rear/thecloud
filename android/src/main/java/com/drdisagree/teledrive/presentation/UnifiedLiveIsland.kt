@@ -349,7 +349,7 @@ fun UnifiedLiveIsland(
                                     channel = channel,
                                     haptic = haptic,
                                     pulseAlpha = dotAlpha?.value,
-                                    transfers = if (channel.id == AppWorkspace.TELEDRIVE) teledriveTransfers else emptyList(),
+                                    transfers = emptyList(),
                                     onOpenWorkspace = {
                                         expanded = false
                                         onSwitchWorkspace(channel.id)
