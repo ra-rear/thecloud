@@ -232,6 +232,8 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private var loadJob: Job? = null
+    private var loadMoreJob: Job? = null
+    private var loadGeneration = 0
     private var lastLoadedKey: String? = null
 
     init {
@@ -295,6 +297,8 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun selectExplore(section: GPhotosExploreSection) {
+        loadGeneration++
+        loadMoreJob?.cancel()
         _uiState.update {
             it.copy(
                 explore = section,
@@ -306,6 +310,10 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                 rawItems = emptyList(),
                 nextPageId = null,
                 selection = emptySet(),
+                viewerIndex = null,
+                itemDetails = null,
+                loadingDetails = false,
+                busyActionMessage = null,
                 error = null
             )
         }
@@ -422,6 +430,8 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             return
         }
         val account = selectedAccount.value ?: return
+        loadGeneration++
+        loadMoreJob?.cancel()
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.update {
@@ -436,8 +446,11 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                 fetchPage(account, state, pageId = null)
             }.onSuccess { page ->
                 _uiState.update { cur ->
+                    val items = page.items.distinctBy { it.mediaKey }
                     cur.copy(
-                        rawItems = page.items,
+                        rawItems = items,
+                        viewerIndex = cur.viewerIndex?.takeIf { it in items.indices },
+                        itemDetails = null,
                         nextPageId = page.nextPageId,
                         loading = false,
                         refreshing = false,
@@ -458,10 +471,16 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         if (state.tab == GPhotosGalleryTab.ALBUMS && state.activeAlbum == null) {
             val nextAlbumPage = state.albumsNextPageId ?: return
             if (state.loadingMore) return
-            viewModelScope.launch {
+            val generation = loadGeneration
+            loadMoreJob?.cancel()
+            loadMoreJob = viewModelScope.launch {
                 _uiState.update { it.copy(loadingMore = true) }
                 runCatching { webClient.getAlbums(account, nextAlbumPage) }
                     .onSuccess { page ->
+                        if (generation != loadGeneration) {
+                            _uiState.update { it.copy(loadingMore = false) }
+                            return@onSuccess
+                        }
                         _uiState.update {
                             val existing = it.albums.mapTo(HashSet()) { a -> a.mediaKey }
                             it.copy(
@@ -477,10 +496,16 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         }
         val next = state.nextPageId ?: return
         if (state.loading || state.loadingMore) return
-        viewModelScope.launch {
+        val generation = loadGeneration
+        loadMoreJob?.cancel()
+        loadMoreJob = viewModelScope.launch {
             _uiState.update { it.copy(loadingMore = true) }
             runCatching { fetchPage(account, state, pageId = next) }
                 .onSuccess { page ->
+                    if (generation != loadGeneration) {
+                        _uiState.update { it.copy(loadingMore = false) }
+                        return@onSuccess
+                    }
                     _uiState.update { cur ->
                         val existing = cur.rawItems.mapTo(HashSet()) { it.mediaKey }
                         cur.copy(
@@ -499,6 +524,8 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
 
     private fun loadAlbums(refresh: Boolean) {
         val account = selectedAccount.value ?: return
+        val generation = ++loadGeneration
+        loadMoreJob?.cancel()
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.update {
@@ -511,9 +538,10 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             }
             runCatching { webClient.getAlbums(account, pageId = null) }
                 .onSuccess { page ->
+                    if (generation != loadGeneration) return@onSuccess
                     _uiState.update {
                         it.copy(
-                            albums = page.albums,
+                            albums = page.albums.distinctBy { a -> a.mediaKey },
                             albumsNextPageId = page.nextPageId,
                             loading = false,
                             refreshing = false,
@@ -720,13 +748,15 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun openViewer(index: Int) {
-        _uiState.update { it.copy(viewerIndex = index, itemDetails = null) }
-        prefetchViewerVideos(index)
+        val safeIndex = index.takeIf { it in _uiState.value.visibleItems.indices } ?: return
+        _uiState.update { it.copy(viewerIndex = safeIndex, itemDetails = null) }
+        prefetchViewerVideos(safeIndex)
     }
 
     fun setViewerIndex(index: Int) {
-        _uiState.update { it.copy(viewerIndex = index, itemDetails = null) }
-        prefetchViewerVideos(index)
+        val safeIndex = index.takeIf { it in _uiState.value.visibleItems.indices } ?: return
+        _uiState.update { it.copy(viewerIndex = safeIndex, itemDetails = null) }
+        prefetchViewerVideos(safeIndex)
     }
 
     fun closeViewer() {
@@ -951,11 +981,11 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                 .onSuccess {
                     _uiState.update { state ->
                         val updatedRaw = state.rawItems.filterNot { it.mediaKey in mediaKeys }
-                        val nextViewer = computeNextViewerIndex(state.viewerIndex, updatedRaw.size)
                         state.copy(
                             rawItems = updatedRaw,
                             selection = emptySet(),
-                            viewerIndex = nextViewer
+                            viewerIndex = null,
+                            itemDetails = null
                         )
                     }
                     showToast("Restored ${items.size} item(s)")
@@ -975,11 +1005,11 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                 .onSuccess {
                     _uiState.update { state ->
                         val updatedRaw = state.rawItems.filterNot { it.mediaKey in mediaKeys }
-                        val nextViewer = computeNextViewerIndex(state.viewerIndex, updatedRaw.size)
                         state.copy(
                             rawItems = updatedRaw,
                             selection = emptySet(),
-                            viewerIndex = nextViewer,
+                            viewerIndex = null,
+                            itemDetails = null,
                             busyActionMessage = null
                         )
                     }
@@ -990,11 +1020,6 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                     showToast("Delete failed: ${err.message}")
                 }
         }
-    }
-
-    private fun computeNextViewerIndex(current: Int?, remainingCount: Int): Int? {
-        if (current == null || remainingCount <= 0) return null
-        return current.coerceIn(0, remainingCount - 1)
     }
 
     fun downloadOrShareItem(item: GooglePhotosWebItem, shareAfter: Boolean) =
