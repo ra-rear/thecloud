@@ -252,7 +252,7 @@ class GPhotosUploadEngine(
         }
 
         for ((driveFile, local) in queued) {
-            val uploaded = awaitUpload(driveFile.id, local)
+            val uploaded = awaitUpload(driveFile.id, local, account)
             if (uploaded && knownLocal[driveFile.id] == local.absolutePath) {
                 runCatching { local.delete() }
                 knownLocal.remove(driveFile.id)
@@ -284,12 +284,26 @@ class GPhotosUploadEngine(
             return existing
         }
         updateItem(driveFile.id) { it.copy(downloadStage = CopyStage.DOWNLOADING) }
-        if (transferRepository.enqueueDownload(driveFile.id) is AppResult.Failure) {
-            throw IllegalStateException("Could not queue the download of ${driveFile.name}")
+        var attempt = 0
+        while (true) {
+            if (transferRepository.enqueueDownload(driveFile.id) is AppResult.Failure) {
+                if (attempt == 0) {
+                    throw IllegalStateException("Could not queue the download of ${driveFile.name}")
+                }
+                return null
+            }
+            val local = awaitDownload(driveFile.id)
+            if (local != null) {
+                knownLocal[driveFile.id] = local.absolutePath
+                return local
+            }
+            if (cancelled || cancelledItems.contains(driveFile.id) || !retryUntilDone()) return null
+            attempt++
+            updateItem(driveFile.id) {
+                it.copy(downloadStage = CopyStage.QUEUED, error = "Retrying ($attempt)…")
+            }
+            delay(retryDelayMs(attempt))
         }
-        val local = awaitDownload(driveFile.id) ?: return null
-        knownLocal[driveFile.id] = local.absolutePath
-        return local
     }
 
     private fun markLocal(key: String, file: File) {
@@ -362,7 +376,8 @@ class GPhotosUploadEngine(
     }
 
     /** Waits for this file's entry in the G-photos upload queue to reach a terminal state. */
-    private suspend fun awaitUpload(key: String, local: File): Boolean {
+    private suspend fun awaitUpload(key: String, local: File, account: GoogleAccount): Boolean {
+        var attempt = 0
         while (true) {
             if (cancelled || cancelledItems.contains(key)) return false
             val item = uploadRepository.queue.value
@@ -384,7 +399,26 @@ class GPhotosUploadEngine(
                 }
                 when (item.status) {
                     UploadStatus.COMPLETED, UploadStatus.SKIPPED -> return true
-                    UploadStatus.FAILED, UploadStatus.STOPPED -> return false
+                    UploadStatus.FAILED, UploadStatus.STOPPED -> {
+                        val albumGone = item.error?.contains("Album not found") == true ||
+                                item.error?.contains("album no longer exists", ignoreCase = true) == true
+                        if (albumGone ||
+                            cancelled ||
+                            cancelledItems.contains(key) ||
+                            !retryUntilDone()
+                        ) {
+                            return false
+                        }
+                        attempt++
+                        uploadRepository.retryFailedItems(setOf(item.id))
+                        uploadRepository.startQueue(account, storageSaver = false, useQuota = false)
+                        updateItem(key) {
+                            it.copy(uploadStage = CopyStage.QUEUED, error = "Retrying ($attempt)…")
+                        }
+                        delay(retryDelayMs(attempt))
+                        continue
+                    }
+
                     else -> Unit
                 }
             } else if (uploadItemIds[key] != null) {
@@ -394,6 +428,12 @@ class GPhotosUploadEngine(
             delay(POLL_MS)
         }
     }
+
+    private suspend fun retryUntilDone(): Boolean =
+        settingsRepository.preferences.first().copyRetryUntilDone
+
+    private fun retryDelayMs(attempt: Int): Long =
+        (RETRY_BASE_MS shl (attempt - 1).coerceIn(0, 4)).coerceAtMost(RETRY_MAX_MS)
 
     private suspend fun finish() {
         withContext(NonCancellable) {
@@ -494,5 +534,7 @@ class GPhotosUploadEngine(
         const val DOWNLOAD_STALL_MS = 120_000L
         const val LOCAL_PATH_GRACE_MS = 10_000L
         const val MAX_HISTORY = 20
+        const val RETRY_BASE_MS = 5_000L
+        const val RETRY_MAX_MS = 60_000L
     }
 }
