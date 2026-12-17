@@ -378,6 +378,7 @@ class GPhotosUploadEngine(
     /** Waits for this file's entry in the G-photos upload queue to reach a terminal state. */
     private suspend fun awaitUpload(key: String, local: File, account: GoogleAccount): Boolean {
         var attempt = 0
+        var albumAttempts = 0
         while (true) {
             if (cancelled || cancelledItems.contains(key)) return false
             val item = uploadRepository.queue.value
@@ -401,14 +402,16 @@ class GPhotosUploadEngine(
                     UploadStatus.COMPLETED, UploadStatus.SKIPPED -> return true
                     UploadStatus.FAILED, UploadStatus.STOPPED -> {
                         val albumGone = item.error?.contains("Album not found") == true ||
-                                item.error?.contains("album no longer exists", ignoreCase = true) == true
-                        if (albumGone ||
-                            cancelled ||
+                                item.error?.contains("album no longer exists", ignoreCase = true) == true ||
+                                item.error?.contains("Failed to create album", ignoreCase = true) == true
+                        if (albumGone && albumAttempts >= MAX_ALBUM_RETRIES) return false
+                        if (cancelled ||
                             cancelledItems.contains(key) ||
                             !retryUntilDone()
                         ) {
                             return false
                         }
+                        if (albumGone) albumAttempts++
                         attempt++
                         uploadRepository.retryFailedItems(setOf(item.id))
                         uploadRepository.startQueue(account, storageSaver = false, useQuota = false)
@@ -534,6 +537,7 @@ class GPhotosUploadEngine(
         const val DOWNLOAD_STALL_MS = 120_000L
         const val LOCAL_PATH_GRACE_MS = 10_000L
         const val MAX_HISTORY = 20
+        const val MAX_ALBUM_RETRIES = 3
         const val RETRY_BASE_MS = 5_000L
         const val RETRY_MAX_MS = 60_000L
     }

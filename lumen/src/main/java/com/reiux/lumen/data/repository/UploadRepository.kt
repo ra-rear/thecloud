@@ -132,6 +132,9 @@ class UploadRepository(
     private val jobLock = Any()
     private val speedTracker = UploadSpeedTracker()
     private val albumCreationLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+
+    /** Album keys resolved during this process, even when the saved-key format check rejects them. */
+    private val resolvedAlbumKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val remoteDedupMutex = Mutex()
     private var lastRemoteDedupTime = 0L
 
@@ -1959,6 +1962,11 @@ class UploadRepository(
                 if (albumMediaKey != null && !albumMediaKey.startsWith("AF1Qip") && !keyRegex.matches(albumMediaKey)) {
                     albumMediaKey = null
                 }
+                // One resolution per title per process: even when the saved key is rejected
+                // by the format check, the next item must not create the album again.
+                if (albumMediaKey.isNullOrEmpty()) {
+                    albumMediaKey = resolvedAlbumKeys[lockKey]
+                }
 
                 if (albumMediaKey.isNullOrEmpty()) {
                     val existingAlbums = try {
@@ -1984,6 +1992,7 @@ class UploadRepository(
                         LumenLogger.i("UploadEngine", opId = opId) { "Found existing Google Photos album '${matchedAlbum.title}' albumMediaKey=${matchedAlbum.mediaKey} for account $accountEmail" }
                         val mKey = matchedAlbum.mediaKey
                         albumMediaKey = mKey
+                        resolvedAlbumKeys[lockKey] = mKey
                         settingsRepository.saveAlbumMediaKey(accountEmail, albumTitleOrKey, mKey)
                         if (!customNickname.isNullOrBlank()) {
                             settingsRepository.saveAlbumMediaKey(accountEmail, customNickname, mKey)
@@ -1992,6 +2001,7 @@ class UploadRepository(
                         LumenLogger.i("UploadEngine", opId = opId) { "Creating new Google Photos album '$albumTitleOrKey' with initial mediaKey=$mediaKey for account $accountEmail..." }
                         try {
                             val createdKey = photosClient.createAlbum(token, albumTitleOrKey, initialMediaKey = mediaKey, opId = opId)
+                            resolvedAlbumKeys[lockKey] = createdKey
                             settingsRepository.saveAlbumMediaKey(accountEmail, albumTitleOrKey, createdKey)
                             if (!customNickname.isNullOrBlank()) {
                                 settingsRepository.saveAlbumMediaKey(accountEmail, customNickname, createdKey)
@@ -2012,7 +2022,7 @@ class UploadRepository(
                             ) {
                                 "Failed to create new album '$albumTitleOrKey': ${createErr.message}"
                             }
-                            throw IOException("Failed to create new album in Google Photos", createErr)
+                            throw IOException("Failed to create album '$albumTitleOrKey': ${createErr.message}", createErr)
                         }
                     }
                 }
