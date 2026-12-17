@@ -408,18 +408,22 @@ class GPhotosUploadEngine(
                 if (item.bytesUploaded > lastBytes) {
                     lastBytes = item.bytesUploaded
                     lastProgressAt = now
-                } else if (!uploadRepository.isUploading.value &&
-                    now - lastProgressAt > UPLOAD_HEAL_AFTER_MS &&
+                } else if (now - lastProgressAt > UPLOAD_HEAL_AFTER_MS &&
                     now - lastHealAt > UPLOAD_HEAL_AFTER_MS
                 ) {
-                    // Claimed by a worker that is gone: the queue reports idle while the
-                    // item stays UPLOADING forever. Put it back and start the queue again.
-                    lastHealAt = now
-                    LumenLogger.w(TAG) {
-                        "Upload queue is idle with claimed item ${item.id}, restarting it"
+                    // Either the queue reports idle while the item stays claimed (its worker
+                    // is gone), or a worker is hung on the item for far too long. Put the
+                    // item back and make sure the queue runs.
+                    val queueIdle = !uploadRepository.isUploading.value
+                    val hungTooLong = now - lastProgressAt > UPLOAD_HARD_HEAL_AFTER_MS
+                    if (queueIdle || hungTooLong) {
+                        lastHealAt = now
+                        LumenLogger.w(TAG) {
+                            "Upload ${item.id} not moving (queueIdle=$queueIdle), restarting it"
+                        }
+                        uploadRepository.requeueItems(setOf(item.id))
+                        uploadRepository.startQueue(account, storageSaver = false, useQuota = false)
                     }
-                    uploadRepository.requeueItems(setOf(item.id))
-                    uploadRepository.startQueue(account, storageSaver = false, useQuota = false)
                 }
                 when (item.status) {
                     UploadStatus.COMPLETED, UploadStatus.SKIPPED -> return true
@@ -569,6 +573,7 @@ class GPhotosUploadEngine(
         const val MAX_HISTORY = 20
         const val MAX_ALBUM_RETRIES = 3
         const val UPLOAD_HEAL_AFTER_MS = 15_000L
+        const val UPLOAD_HARD_HEAL_AFTER_MS = 90_000L
         const val RETRY_BASE_MS = 5_000L
         const val RETRY_MAX_MS = 60_000L
     }
