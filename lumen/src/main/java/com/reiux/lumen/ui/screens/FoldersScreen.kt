@@ -855,6 +855,30 @@ private fun AlbumSyncStatusCard(
     onCancel: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var confirmCancelSync by remember { mutableStateOf(false) }
+
+    if (confirmCancelSync) {
+        ExpressiveAlertDialog(
+            onDismissRequest = { confirmCancelSync = false },
+            icon = Icons.Rounded.Close,
+            title = stringResource(R.string.dialog_cancel_album_sync_title),
+            tone = com.reiux.lumen.ui.components.ExpressiveDialogTone.ERROR,
+            confirmText = stringResource(R.string.btn_cancel),
+            onConfirm = {
+                confirmCancelSync = false
+                onCancel()
+            },
+            dismissText = stringResource(R.string.btn_keep_going),
+            onDismissAction = { confirmCancelSync = false }
+        ) {
+            Text(
+                text = stringResource(R.string.dialog_cancel_album_sync_message),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
     AnimatedVisibility(
         visible = albumSyncState !is AlbumSyncState.Idle,
         enter = fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
@@ -912,7 +936,7 @@ private fun AlbumSyncStatusCard(
                                     )
                                 }
                             }
-                            ExpressiveTextButton(onClick = onCancel) {
+                            ExpressiveTextButton(onClick = { confirmCancelSync = true }) {
                                 Text(stringResource(R.string.btn_cancel))
                             }
                         }

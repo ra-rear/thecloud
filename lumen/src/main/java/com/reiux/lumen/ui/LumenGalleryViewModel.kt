@@ -14,6 +14,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil3.ImageLoader
+import com.reiux.lumen.LumenDownloadTracker
 import com.reiux.lumen.LumenEngine
 import com.reiux.lumen.data.model.GoogleAccount
 import com.reiux.lumen.data.network.GPhotosVideoQuality
@@ -26,6 +27,7 @@ import com.reiux.lumen.data.network.WebLibrarySource
 import com.reiux.lumen.data.network.WebSessionAuthRequiredException
 import com.reiux.lumen.util.AuthFailureException
 import com.reiux.lumen.util.LumenLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +44,8 @@ import okhttp3.Request
 import okio.Buffer
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -232,6 +236,8 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private var loadJob: Job? = null
+    private var loadMoreJob: Job? = null
+    private var loadGeneration = 0
     private var lastLoadedKey: String? = null
 
     init {
@@ -295,6 +301,8 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun selectExplore(section: GPhotosExploreSection) {
+        loadGeneration++
+        loadMoreJob?.cancel()
         _uiState.update {
             it.copy(
                 explore = section,
@@ -306,6 +314,10 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                 rawItems = emptyList(),
                 nextPageId = null,
                 selection = emptySet(),
+                viewerIndex = null,
+                itemDetails = null,
+                loadingDetails = false,
+                busyActionMessage = null,
                 error = null
             )
         }
@@ -422,6 +434,8 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             return
         }
         val account = selectedAccount.value ?: return
+        loadGeneration++
+        loadMoreJob?.cancel()
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.update {
@@ -436,8 +450,11 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                 fetchPage(account, state, pageId = null)
             }.onSuccess { page ->
                 _uiState.update { cur ->
+                    val items = page.items.distinctBy { it.mediaKey }
                     cur.copy(
-                        rawItems = page.items,
+                        rawItems = items,
+                        viewerIndex = cur.viewerIndex?.takeIf { it in items.indices },
+                        itemDetails = null,
                         nextPageId = page.nextPageId,
                         loading = false,
                         refreshing = false,
@@ -458,10 +475,16 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         if (state.tab == GPhotosGalleryTab.ALBUMS && state.activeAlbum == null) {
             val nextAlbumPage = state.albumsNextPageId ?: return
             if (state.loadingMore) return
-            viewModelScope.launch {
+            val generation = loadGeneration
+            loadMoreJob?.cancel()
+            loadMoreJob = viewModelScope.launch {
                 _uiState.update { it.copy(loadingMore = true) }
                 runCatching { webClient.getAlbums(account, nextAlbumPage) }
                     .onSuccess { page ->
+                        if (generation != loadGeneration) {
+                            _uiState.update { it.copy(loadingMore = false) }
+                            return@onSuccess
+                        }
                         _uiState.update {
                             val existing = it.albums.mapTo(HashSet()) { a -> a.mediaKey }
                             it.copy(
@@ -477,10 +500,16 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         }
         val next = state.nextPageId ?: return
         if (state.loading || state.loadingMore) return
-        viewModelScope.launch {
+        val generation = loadGeneration
+        loadMoreJob?.cancel()
+        loadMoreJob = viewModelScope.launch {
             _uiState.update { it.copy(loadingMore = true) }
             runCatching { fetchPage(account, state, pageId = next) }
                 .onSuccess { page ->
+                    if (generation != loadGeneration) {
+                        _uiState.update { it.copy(loadingMore = false) }
+                        return@onSuccess
+                    }
                     _uiState.update { cur ->
                         val existing = cur.rawItems.mapTo(HashSet()) { it.mediaKey }
                         cur.copy(
@@ -499,6 +528,8 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
 
     private fun loadAlbums(refresh: Boolean) {
         val account = selectedAccount.value ?: return
+        val generation = ++loadGeneration
+        loadMoreJob?.cancel()
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.update {
@@ -511,9 +542,10 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             }
             runCatching { webClient.getAlbums(account, pageId = null) }
                 .onSuccess { page ->
+                    if (generation != loadGeneration) return@onSuccess
                     _uiState.update {
                         it.copy(
-                            albums = page.albums,
+                            albums = page.albums.distinctBy { a -> a.mediaKey },
                             albumsNextPageId = page.nextPageId,
                             loading = false,
                             refreshing = false,
@@ -720,13 +752,15 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun openViewer(index: Int) {
-        _uiState.update { it.copy(viewerIndex = index, itemDetails = null) }
-        prefetchViewerVideos(index)
+        val safeIndex = index.takeIf { it in _uiState.value.visibleItems.indices } ?: return
+        _uiState.update { it.copy(viewerIndex = safeIndex, itemDetails = null) }
+        prefetchViewerVideos(safeIndex)
     }
 
     fun setViewerIndex(index: Int) {
-        _uiState.update { it.copy(viewerIndex = index, itemDetails = null) }
-        prefetchViewerVideos(index)
+        val safeIndex = index.takeIf { it in _uiState.value.visibleItems.indices } ?: return
+        _uiState.update { it.copy(viewerIndex = safeIndex, itemDetails = null) }
+        prefetchViewerVideos(safeIndex)
     }
 
     fun closeViewer() {
@@ -738,9 +772,15 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         val album = _uiState.value.activeAlbum
         viewModelScope.launch {
             _uiState.update { it.copy(loadingDetails = true) }
-            val details = runCatching {
+            var details = runCatching {
                 webClient.getItemDetails(account, item.mediaKey, album?.mediaKey, album?.authKey)
             }.getOrNull()
+            // The metadata RPC often has no file name; the download response does.
+            if (details != null && details.fileName.isNullOrBlank()) {
+                val url = details.downloadUrl ?: details.downloadOriginalUrl
+                val fetched = url?.let { webClient.fetchOriginalFileName(account, it) }
+                if (!fetched.isNullOrBlank()) details = details.copy(fileName = fetched)
+            }
             _uiState.update { it.copy(itemDetails = details, loadingDetails = false) }
         }
     }
@@ -945,11 +985,11 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                 .onSuccess {
                     _uiState.update { state ->
                         val updatedRaw = state.rawItems.filterNot { it.mediaKey in mediaKeys }
-                        val nextViewer = computeNextViewerIndex(state.viewerIndex, updatedRaw.size)
                         state.copy(
                             rawItems = updatedRaw,
                             selection = emptySet(),
-                            viewerIndex = nextViewer
+                            viewerIndex = null,
+                            itemDetails = null
                         )
                     }
                     showToast("Restored ${items.size} item(s)")
@@ -969,11 +1009,11 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                 .onSuccess {
                     _uiState.update { state ->
                         val updatedRaw = state.rawItems.filterNot { it.mediaKey in mediaKeys }
-                        val nextViewer = computeNextViewerIndex(state.viewerIndex, updatedRaw.size)
                         state.copy(
                             rawItems = updatedRaw,
                             selection = emptySet(),
-                            viewerIndex = nextViewer,
+                            viewerIndex = null,
+                            itemDetails = null,
                             busyActionMessage = null
                         )
                     }
@@ -984,11 +1024,6 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                     showToast("Delete failed: ${err.message}")
                 }
         }
-    }
-
-    private fun computeNextViewerIndex(current: Int?, remainingCount: Int): Int? {
-        if (current == null || remainingCount <= 0) return null
-        return current.coerceIn(0, remainingCount - 1)
     }
 
     fun downloadOrShareItem(item: GooglePhotosWebItem, shareAfter: Boolean) =
@@ -1010,15 +1045,20 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                     busyActionMessage = when {
                         shareAfter && count == 1 -> "Preparing copy to share..."
                         shareAfter -> "Preparing $count items to share..."
-                        count == 1 -> "Saving to device..."
-                        else -> "Saving $count items to device..."
+                        count == 1 -> "Downloading..."
+                        else -> "Downloading $count items..."
                     }
                 )
             }
             if (shareAfter) {
                 shareItems(account, items)
             } else {
-                saveItemsToDevice(account, items)
+                LumenDownloadTracker.start(count)
+                try {
+                    saveItemsToDevice(account, items)
+                } finally {
+                    LumenDownloadTracker.finish()
+                }
             }
             _uiState.update { it.copy(busyActionMessage = null) }
         }
@@ -1063,17 +1103,88 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         var saved = 0
         var lastError: String? = null
         for (item in items) {
+            if (LumenDownloadTracker.isCancelRequested()) break
             runCatching { saveItemToDevice(account, item) }
-                .onSuccess { saved++ }
+                .onSuccess {
+                    saved++
+                    LumenDownloadTracker.itemFinished()
+                }
                 .onFailure { lastError = it.message ?: it.javaClass.simpleName }
         }
         when {
+            saved == 0 && LumenDownloadTracker.isCancelRequested() -> showToast("Download cancelled")
             saved == 0 -> showToast("Action failed: ${lastError ?: "unknown error"}")
-            saved < items.size -> showToast("Saved $saved of ${items.size} items")
-            items.size == 1 -> showToast("Saved to device gallery")
-            else -> showToast("Saved ${items.size} items to device gallery")
+            saved < items.size -> showToast("Downloaded $saved of ${items.size} items")
+            items.size == 1 -> showToast("Downloaded to device gallery")
+            else -> showToast("Downloaded ${items.size} items to device gallery")
         }
     }
+
+    /**
+     * Downloads every item of [album] into a device folder named after the album
+     * (`DCIM/The Cloud/<album title>`), keeping photos and videos together.
+     */
+    fun saveAlbumToDevice(album: GooglePhotosWebAlbum) {
+        val account = selectedAccount.value ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(busyActionMessage = "Loading album \"${album.title}\"...") }
+            LumenDownloadTracker.start(0)
+            var total = 0
+            var saved = 0
+            var lastError: String? = null
+            try {
+                val items = mutableListOf<GooglePhotosWebItem>()
+                var pageId: String? = null
+                val seenPages = mutableSetOf<String>()
+                do {
+                    val page = webClient.getAlbumItems(account, album.mediaKey, pageId, album.authKey)
+                    items += page.items
+                    pageId = page.nextPageId?.takeIf { seenPages.add(it) }
+                    _uiState.update {
+                        it.copy(busyActionMessage = "Loading album \"${album.title}\" (${items.size} items)...")
+                    }
+                } while (pageId != null)
+
+                total = items.size
+                LumenDownloadTracker.start(total)
+                val folder = sanitizeFolderName(album.title)
+                for ((index, item) in items.withIndex()) {
+                    if (LumenDownloadTracker.isCancelRequested()) break
+                    _uiState.update {
+                        it.copy(
+                            busyActionMessage =
+                                "Downloading album \"${album.title}\" (${index + 1}/$total)..."
+                        )
+                    }
+                    runCatching { saveItemToDevice(account, item, folder) }
+                        .onSuccess {
+                            saved++
+                            LumenDownloadTracker.itemFinished()
+                        }
+                        .onFailure { lastError = it.message ?: it.javaClass.simpleName }
+                }
+            } catch (err: Throwable) {
+                lastError = err.message ?: err.javaClass.simpleName
+            } finally {
+                LumenDownloadTracker.finish()
+                _uiState.update { it.copy(busyActionMessage = null) }
+            }
+            when {
+                LumenDownloadTracker.isCancelRequested() -> showToast("Download cancelled")
+                total == 0 -> showToast("\"${album.title}\" has no items to download")
+                saved == 0 -> showToast("Action failed: ${lastError ?: "unknown error"}")
+                saved < total -> showToast("Downloaded $saved of $total album items")
+                else -> showToast("Downloaded \"${album.title}\" ($saved items)")
+            }
+        }
+    }
+
+    private fun sanitizeFolderName(title: String): String =
+        title.trim()
+            .replace(Regex("""[\\/:*?"<>|]"""), "_")
+            .trim('.', ' ')
+            .ifBlank { "Album" }
+            .take(64)
 
     private suspend fun prepareShareCopy(
         account: GoogleAccount,
@@ -1093,9 +1204,10 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         return target to plan.mime
     }
 
-    private suspend fun saveItemToDevice(account: GoogleAccount, item: GooglePhotosWebItem) {
+    private suspend fun saveItemToDevice(account: GoogleAccount, item: GooglePhotosWebItem, folder: String? = null) {
         val plan = resolveDownload(account, item)
-        saveToDownloadsOrPictures(account, plan, item.isVideo)
+        LumenDownloadTracker.setCurrent(plan.name)
+        saveToDownloadsOrPictures(account, plan, item.isVideo, folder)
     }
 
     private data class DownloadPlan(
@@ -1130,9 +1242,15 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     private suspend fun saveToDownloadsOrPictures(
         account: GoogleAccount,
         plan: DownloadPlan,
-        isVideo: Boolean
+        isVideo: Boolean,
+        folder: String? = null
     ) = withContext(Dispatchers.IO) {
         val ctx = getApplication<Application>()
+        val relativeDir = when {
+            folder != null -> "${Environment.DIRECTORY_DCIM}/The Cloud/$folder"
+            isVideo -> "${Environment.DIRECTORY_MOVIES}/The Cloud"
+            else -> "${Environment.DIRECTORY_PICTURES}/The Cloud"
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val collection = if (isVideo) {
                 MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -1142,10 +1260,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, plan.name)
                 put(MediaStore.MediaColumns.MIME_TYPE, plan.mime)
-                put(
-                    MediaStore.MediaColumns.RELATIVE_PATH,
-                    if (isVideo) "${Environment.DIRECTORY_MOVIES}/The Cloud" else "${Environment.DIRECTORY_PICTURES}/The Cloud"
-                )
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDir)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
                 plan.timestampMs?.let { stamp ->
                     put(MediaStore.MediaColumns.DATE_TAKEN, stamp)
@@ -1172,7 +1287,10 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                                 )
                             }
                         }
-                        input.copyTo(out)
+                        copyWithProgress(input, out)
+                    }
+                    if (LumenDownloadTracker.isCancelRequested()) {
+                        throw CancellationException("Download cancelled")
                     }
                 } ?: throw IllegalStateException("Cannot open MediaStore output stream")
                 values.clear()
@@ -1186,16 +1304,39 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             @Suppress("DEPRECATION")
             val dir = File(
                 Environment.getExternalStoragePublicDirectory(
-                    if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
+                    if (folder != null) {
+                        Environment.DIRECTORY_DCIM
+                    } else if (isVideo) {
+                        Environment.DIRECTORY_MOVIES
+                    } else {
+                        Environment.DIRECTORY_PICTURES
+                    }
                 ),
-                "The Cloud"
+                if (folder != null) "The Cloud/$folder" else "The Cloud"
             ).apply { mkdirs() }
+            var target: File? = null
             webClient.openAuthenticatedDownload(account, plan.url) { input, _, _, headerName ->
                 val name = FileNameUtils.sanitize(headerName?.takeIf { it.isNotBlank() } ?: plan.name)
-                val target = File(dir, FileNameUtils.uniqueName(name) { File(dir, it).exists() })
-                FileOutputStream(target).use { out -> input.copyTo(out) }
-                plan.timestampMs?.let { target.setLastModified(it) }
+                val file = File(dir, FileNameUtils.uniqueName(name) { File(dir, it).exists() })
+                target = file
+                FileOutputStream(file).use { out -> copyWithProgress(input, out) }
+                plan.timestampMs?.let { file.setLastModified(it) }
             }
+            if (LumenDownloadTracker.isCancelRequested()) {
+                target?.delete()
+                throw CancellationException("Download cancelled")
+            }
+        }
+    }
+
+    /** Streams the download while feeding byte counts into the live download tracker. */
+    private fun copyWithProgress(input: InputStream, out: OutputStream) {
+        val buffer = ByteArray(64 * 1024)
+        while (!LumenDownloadTracker.isCancelRequested()) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            out.write(buffer, 0, read)
+            LumenDownloadTracker.addBytes(read.toLong())
         }
     }
 

@@ -83,6 +83,8 @@ import com.drdisagree.teledrive.resources.common_dismiss
 import com.drdisagree.teledrive.resources.common_pause
 import com.drdisagree.teledrive.resources.common_resume
 import com.drdisagree.teledrive.resources.common_retry
+import com.drdisagree.teledrive.resources.confirm_cancel_transfer_message
+import com.drdisagree.teledrive.resources.confirm_cancel_transfer_title
 import com.drdisagree.teledrive.resources.transfer_stage_joining
 import com.drdisagree.teledrive.resources.transfer_stage_sealing
 import com.drdisagree.teledrive.resources.transfer_stage_verifying
@@ -122,7 +124,7 @@ fun TransfersScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var confirmClearFinished by remember { mutableStateOf(false) }
     var confirmCancelAll by remember { mutableStateOf(false) }
-    var pendingCancel by remember { mutableStateOf<TransferTask?>(null) }
+    var pendingCancelTransferId by remember { mutableStateOf<String?>(null) }
     var showMenu by remember { mutableStateOf(false) }
 
     if (confirmClearFinished) {
@@ -152,17 +154,18 @@ fun TransfersScreen(
         )
     }
 
-    pendingCancel?.let { transfer ->
+    val cancelTransferId = pendingCancelTransferId
+    if (cancelTransferId != null) {
         ConfirmDialog(
-            title = stringResource(Res.string.transfers_cancel_transfers),
-            message = transfer.displayName,
-            confirmLabel = stringResource(Res.string.transfers_cancel),
+            title = stringResource(Res.string.confirm_cancel_transfer_title),
+            message = stringResource(Res.string.confirm_cancel_transfer_message),
+            confirmLabel = stringResource(Res.string.common_cancel),
             destructive = true,
             onConfirm = {
-                pendingCancel = null
-                viewModel.cancel(transfer.id)
+                pendingCancelTransferId = null
+                viewModel.cancel(cancelTransferId)
             },
-            onDismiss = { pendingCancel = null }
+            onDismiss = { pendingCancelTransferId = null }
         )
     }
 
@@ -274,7 +277,7 @@ fun TransfersScreen(
             onDelete = { index ->
                 rows.getOrNull(index)
                     ?.takeIf { it !in state.completed }
-                    ?.let { pendingCancel = it }
+                    ?.let { pendingCancelTransferId = it.id }
             },
             onBack = onBack
         )
@@ -299,7 +302,7 @@ fun TransfersScreen(
                         primaryIcon = Icons.Filled.Pause,
                         primaryLabel = stringResource(Res.string.common_pause),
                         onPrimary = { viewModel.pause(transfer.id) },
-                        onCancel = { pendingCancel = transfer },
+                        onCancel = { pendingCancelTransferId = transfer.id },
                         actionsFocusable = actionsFocusable(transfer),
                         modifier = itemModifier(transfer)
                     )
@@ -310,7 +313,7 @@ fun TransfersScreen(
                         primaryIcon = Icons.Filled.PlayArrow,
                         primaryLabel = stringResource(Res.string.common_resume),
                         onPrimary = { viewModel.resume(transfer.id) },
-                        onCancel = { pendingCancel = transfer },
+                        onCancel = { pendingCancelTransferId = transfer.id },
                         actionsFocusable = actionsFocusable(transfer),
                         modifier = itemModifier(transfer)
                     )
@@ -321,7 +324,7 @@ fun TransfersScreen(
                         primaryIcon = Icons.Filled.Refresh,
                         primaryLabel = stringResource(Res.string.common_retry),
                         onPrimary = { viewModel.retry(transfer.id) },
-                        onCancel = { pendingCancel = transfer },
+                        onCancel = { pendingCancelTransferId = transfer.id },
                         actionsFocusable = actionsFocusable(transfer),
                         modifier = itemModifier(transfer)
                     )
@@ -515,4 +518,3 @@ private fun TransferRow(
         }
     }
 }
-

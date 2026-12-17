@@ -3,10 +3,10 @@ package com.drdisagree.teledrive.presentation.collection
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.OfflinePin
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.collection_offline_downloading
 import com.drdisagree.teledrive.resources.collection_offline_not_downloaded
@@ -47,17 +48,17 @@ fun OfflineFileStatus(
 
                 OfflineFileState.DOWNLOADING -> {
                     val label = stringResource(Res.string.collection_offline_downloading)
-                    val ringModifier = Modifier
-                        .size(16.dp)
+                    val barModifier = Modifier
+                        .width(18.dp)
                         .semantics { contentDescription = label }
                     if (progress != null) {
-                        CircularProgressIndicator(
+                        LiquidGlassProgressBar(
                             progress = { progress },
-                            modifier = ringModifier,
-                            strokeWidth = 2.dp
+                            modifier = barModifier,
+                            height = 3.dp
                         )
                     } else {
-                        CircularProgressIndicator(modifier = ringModifier, strokeWidth = 2.dp)
+                        LiquidGlassProgressBar(modifier = barModifier, height = 3.dp)
                     }
                 }
 

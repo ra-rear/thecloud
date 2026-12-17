@@ -39,6 +39,13 @@
     <string name="btn_start_backup">Start Backup</string>
     <string name="btn_cancel_backup">Cancel Backup</string>
     <string name="btn_cancel_scan">Cancel Indexing</string>
+    <string name="btn_keep_going">Keep going</string>
+    <string name="dialog_cancel_backup_title">Cancel backup?</string>
+    <string name="dialog_cancel_backup_message">Uploads in progress will stop. Already completed uploads are kept.</string>
+    <string name="dialog_cancel_scan_title">Cancel indexing?</string>
+    <string name="dialog_cancel_scan_message">The current media scan will stop.</string>
+    <string name="dialog_cancel_album_sync_title">Cancel album sync?</string>
+    <string name="dialog_cancel_album_sync_message">The current album sync will stop.</string>
     <string name="btn_pause_backup">Pause</string>
     <string name="btn_resume_backup">Resume</string>
     <string name="title_indexing_folders">Indexing Media Folders…</string>

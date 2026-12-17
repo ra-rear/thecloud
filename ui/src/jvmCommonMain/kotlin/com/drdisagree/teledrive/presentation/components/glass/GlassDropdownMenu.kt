@@ -55,7 +55,7 @@ fun GlassDropdownMenu(
     }
 
     // Android 10-11 (API 26-30) or screens/dialogs without an in-window GlassBackdrop:
-    // Use MeeTube SheetGlass (PixelCopy + RenderEffect/box blur + 4% grain + sheen + 1dp hairline rim).
+    // Use SheetGlass (PixelCopy + RenderEffect/box blur + 4% grain + sheen + 1dp hairline rim).
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,

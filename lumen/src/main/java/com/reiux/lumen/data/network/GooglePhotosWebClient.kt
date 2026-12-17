@@ -44,9 +44,12 @@ enum class GPhotosVideoQuality(
     val formatSuffix: String
 ) {
     AUTO("Auto", "Balanced speed & clarity (recommended)", "=m22"),
-    HD_1080("1080p", "Full HD", "=m37"),
-    HD_720("720p", "HD · fast start", "=m22"),
+    P144("144p", "Lowest resolution · most data saved", "=m17"),
+    P240("240p", "Very low resolution", "=m36"),
     SD_360("360p", "Data saver", "=m18"),
+    SD_480("480p", "SD", "=m59"),
+    HD_720("720p", "HD · fast start", "=m22"),
+    HD_1080("1080p", "Full HD", "=m37"),
     ORIGINAL("Original", "Original quality upload", "=dv");
 
     companion object {
@@ -1193,18 +1196,44 @@ class GooglePhotosWebClient(context: Context) {
         }
     }
 
-    private fun fileNameFromDisposition(disposition: String): String? {
-        // filename*=UTF-8''... is the RFC 5987 form and wins over the plain one.
-        EXTENDED_FILENAME.find(disposition)?.let { match ->
-            return runCatching {
-                URLDecoder.decode(match.groupValues[2].trim(), "UTF-8")
+    private fun fileNameFromDisposition(disposition: String): String? =
+        parseContentDispositionFileName(disposition)
+
+    /**
+     * The metadata RPC often omits the file name, but the download response carries it in
+     * Content-Disposition. Requests a single byte so the original name can be shown and reused.
+     */
+    suspend fun fetchOriginalFileName(account: GoogleAccount, url: String): String? =
+        withContext(Dispatchers.IO) {
+            if (url.isBlank()) return@withContext null
+            runCatching {
+                val req = Request.Builder()
+                    .url(url)
+                    .get()
+                    .header("User-Agent", WEB_USER_AGENT)
+                    .header("Range", "bytes=0-0")
+                    .build()
+                httpClientFor(account.email).newCall(req).execute().use { resp ->
+                    parseContentDispositionFileName(resp.header("Content-Disposition"))
+                }
             }.getOrNull()
         }
-        return PLAIN_FILENAME.find(disposition)
-            ?.groupValues
-            ?.get(1)
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
+
+    private fun parseContentDispositionFileName(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        // RFC 5987 form: filename*=UTF-8''name.ext (may be percent-encoded).
+        val extended = Regex("""filename\*\s*=\s*([^;]+)""", RegexOption.IGNORE_CASE)
+            .find(value)?.groupValues?.getOrNull(1)?.trim()
+        if (!extended.isNullOrBlank()) {
+            val encoded = extended.substringAfter("''", extended)
+            runCatching { URLDecoder.decode(encoded, "UTF-8") }
+                .getOrNull()?.takeIf { it.isNotBlank() }
+                ?.let { return it }
+        }
+        // Plain form: filename="name.ext"
+        val plain = Regex("""filename\s*=\s*"?([^";]+)"?""", RegexOption.IGNORE_CASE)
+            .find(value)?.groupValues?.getOrNull(1)?.trim()?.trim('"')
+        return plain?.takeIf { it.isNotBlank() }
     }
 
     private class SessionExpiredException(message: String) : IOException(message)
@@ -1216,9 +1245,6 @@ class GooglePhotosWebClient(context: Context) {
         private const val WEB_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
-        private val EXTENDED_FILENAME = Regex("filename\\*=([^']*)''([^;]+)")
-        private val PLAIN_FILENAME = Regex("filename=\"?([^\";]+)\"?")
-
         private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
         internal fun buildFastStreamUrls(
@@ -1228,9 +1254,12 @@ class GooglePhotosWebClient(context: Context) {
             if (item.thumbUrl.isBlank()) return emptyList()
             val orderedSuffixes = when (quality) {
                 GPhotosVideoQuality.AUTO -> listOf("=m22", "=m18", "=m37", "=dv")
-                GPhotosVideoQuality.HD_1080 -> listOf("=m37", "=m22", "=m18", "=dv")
+                GPhotosVideoQuality.P144 -> listOf("=m17", "=m18", "=m36", "=m22", "=dv")
+                GPhotosVideoQuality.P240 -> listOf("=m36", "=m18", "=m17", "=m22", "=dv")
+                GPhotosVideoQuality.SD_360 -> listOf("=m18", "=m36", "=m22", "=m17", "=dv")
+                GPhotosVideoQuality.SD_480 -> listOf("=m59", "=m22", "=m18", "=m36", "=dv")
                 GPhotosVideoQuality.HD_720 -> listOf("=m22", "=m18", "=m37", "=dv")
-                GPhotosVideoQuality.SD_360 -> listOf("=m18", "=m22", "=m37", "=dv")
+                GPhotosVideoQuality.HD_1080 -> listOf("=m37", "=m22", "=m18", "=dv")
                 GPhotosVideoQuality.ORIGINAL -> listOf("=dv", "=m37", "=m22", "=m18")
             }
             return orderedSuffixes.map { suffix -> "${item.thumbUrl}$suffix" }
@@ -1250,9 +1279,14 @@ class GooglePhotosWebClient(context: Context) {
     private fun parseItemList(arr: JSONArray?): List<GooglePhotosWebItem> {
         if (arr == null) return emptyList()
         val result = ArrayList<GooglePhotosWebItem>(arr.length())
+        val seen = HashSet<String>()
         for (i in 0 until arr.length()) {
             val item = arr.optJSONArray(i) ?: continue
-            parseSingleItem(item)?.let(result::add)
+            parseSingleItem(item)?.let { parsed ->
+                // Trash pages can contain stale duplicate entries; duplicate mediaKeys
+                // produce duplicate Compose keys and crash the gallery grid.
+                if (seen.add(parsed.mediaKey)) result.add(parsed)
+            }
         }
         return result
     }
