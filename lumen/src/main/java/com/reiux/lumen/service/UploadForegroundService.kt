@@ -275,6 +275,9 @@ class UploadForegroundService : Service() {
         const val ACTION_PAUSE_BACKUP = "com.reiux.lumen.action.PAUSE_BACKUP"
         const val ACTION_RESUME_BACKUP = "com.reiux.lumen.action.RESUME_BACKUP"
         const val ACTION_CANCEL_BACKUP = "com.reiux.lumen.action.CANCEL_BACKUP"
+
+        /** The notification cancel action opens the app so the cancel is confirmed first. */
+        const val ACTION_CONFIRM_CANCEL_UPLOADS = "com.reiux.lumen.action.CONFIRM_CANCEL_UPLOADS"
         private const val REQUEST_CODE_OPEN = 0
         private const val REQUEST_CODE_PAUSE = 101
         private const val REQUEST_CODE_CANCEL = 102
@@ -313,6 +316,19 @@ class UploadForegroundService : Service() {
                 this.action = action
             }
             return PendingIntent.getService(
+                context,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        }
+
+        private fun createConfirmCancelPendingIntent(context: Context, requestCode: Int): PendingIntent {
+            val intent = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent()).apply {
+                action = ACTION_CONFIRM_CANCEL_UPLOADS
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            return PendingIntent.getActivity(
                 context,
                 requestCode,
                 intent,
@@ -462,7 +478,7 @@ class UploadForegroundService : Service() {
                 createServiceActionPendingIntent(context, ACTION_PAUSE_BACKUP, REQUEST_CODE_PAUSE)
             } else null
             val cancelPendingIntent = if (isPaused || isUploading || conditionNotice != null) {
-                createServiceActionPendingIntent(context, ACTION_CANCEL_BACKUP, REQUEST_CODE_CANCEL)
+                createConfirmCancelPendingIntent(context, REQUEST_CODE_CANCEL)
             } else null
 
             if (Build.VERSION.SDK_INT >= 36) {
