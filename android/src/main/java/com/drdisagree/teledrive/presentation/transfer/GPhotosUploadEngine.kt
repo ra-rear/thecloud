@@ -96,6 +96,7 @@ class GPhotosUploadEngine(
 
     @Volatile private var paused = false
     @Volatile private var cancelled = false
+    @Volatile private var pausedUploadQueue = false
     private val cancelledItems = ConcurrentHashMap.newKeySet<String>()
     private val uploadItemIds = ConcurrentHashMap<String, String>()
     /** Local copies by drive file id, kept across runs so a retry does not re-download. */
@@ -136,10 +137,12 @@ class GPhotosUploadEngine(
         _state.update { it.copy(run = it.run?.copy(paused = paused)) }
         if (paused) {
             uploadRepository.pauseQueue()
+            pausedUploadQueue = true
         } else {
             accountRepository.selectedAccount.value?.let {
                 uploadRepository.resumeQueue(it, storageSaver = false)
             }
+            pausedUploadQueue = false
         }
     }
 
@@ -379,6 +382,9 @@ class GPhotosUploadEngine(
     private suspend fun awaitUpload(key: String, local: File, account: GoogleAccount): Boolean {
         var attempt = 0
         var albumAttempts = 0
+        var lastBytes = -1L
+        var lastProgressAt = System.currentTimeMillis()
+        var lastHealAt = 0L
         while (true) {
             if (cancelled || cancelledItems.contains(key)) return false
             val item = uploadRepository.queue.value
@@ -397,6 +403,23 @@ class GPhotosUploadEngine(
                         uploadState = item.status.name,
                         error = item.error
                     )
+                }
+                val now = System.currentTimeMillis()
+                if (item.bytesUploaded > lastBytes) {
+                    lastBytes = item.bytesUploaded
+                    lastProgressAt = now
+                } else if (!uploadRepository.isUploading.value &&
+                    now - lastProgressAt > UPLOAD_HEAL_AFTER_MS &&
+                    now - lastHealAt > UPLOAD_HEAL_AFTER_MS
+                ) {
+                    // Claimed by a worker that is gone: the queue reports idle while the
+                    // item stays UPLOADING forever. Put it back and start the queue again.
+                    lastHealAt = now
+                    LumenLogger.w(TAG) {
+                        "Upload queue is idle with claimed item ${item.id}, restarting it"
+                    }
+                    uploadRepository.requeueItems(setOf(item.id))
+                    uploadRepository.startQueue(account, storageSaver = false, useQuota = false)
                 }
                 when (item.status) {
                     UploadStatus.COMPLETED, UploadStatus.SKIPPED -> return true
@@ -440,6 +463,13 @@ class GPhotosUploadEngine(
 
     private suspend fun finish() {
         withContext(NonCancellable) {
+            // Never leave the shared upload queue paused because of this copy.
+            if (pausedUploadQueue) {
+                pausedUploadQueue = false
+                accountRepository.selectedAccount.value?.let {
+                    runCatching { uploadRepository.resumeQueue(it, storageSaver = false) }
+                }
+            }
             val finishedAt = System.currentTimeMillis()
             _state.update { state ->
                 val run = state.run ?: return@update state
@@ -538,6 +568,7 @@ class GPhotosUploadEngine(
         const val LOCAL_PATH_GRACE_MS = 10_000L
         const val MAX_HISTORY = 20
         const val MAX_ALBUM_RETRIES = 3
+        const val UPLOAD_HEAL_AFTER_MS = 15_000L
         const val RETRY_BASE_MS = 5_000L
         const val RETRY_MAX_MS = 60_000L
     }
