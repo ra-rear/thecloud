@@ -61,6 +61,7 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Restore
@@ -1158,6 +1159,17 @@ private fun AdvancedSection(
                 range = 0..10,
                 onChange = { value ->
                     viewModel.update { it.copy(transferRetryCount = value) }
+                }
+            )
+        }
+        add {
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Autorenew,
+                title = "Keep copying until it finishes",
+                subtitle = "Retries failed downloads and uploads automatically instead of giving up.",
+                checked = prefs.copyRetryUntilDone,
+                onChange = { value ->
+                    viewModel.update { it.copy(copyRetryUntilDone = value) }
                 }
             )
         }

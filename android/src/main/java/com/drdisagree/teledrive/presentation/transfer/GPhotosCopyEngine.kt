@@ -364,7 +364,7 @@ class GPhotosCopyEngine(
                         if (cancelled) break
                         try {
                             awaitAllowed(item.mediaKey)
-                            val file = download(account, item, album, dir, destinationId)
+                            val file = downloadWithRetry(account, item, album, dir, destinationId)
                             if (file != null) {
                                 channel.send(item to file)
                             } else {
@@ -400,7 +400,7 @@ class GPhotosCopyEngine(
             for ((item, file) in channel) {
                 try {
                     awaitAllowed(item.mediaKey)
-                    upload(item, file, destinationId)
+                    uploadWithRetry(item, file, destinationId)
                 } catch (_: CopyItemCancelled) {
                     file.delete()
                     updateItem(item.mediaKey) {
@@ -419,6 +419,93 @@ class GPhotosCopyEngine(
             downloader.join()
         }
     }
+
+    /**
+     * Downloads with the 'keep copying until it finishes' setting: a failed item is queued
+     * again with a growing delay until it succeeds, the user cancels it, or the setting is
+     * turned off.
+     */
+    private suspend fun downloadWithRetry(
+        account: GoogleAccount,
+        item: GooglePhotosWebItem,
+        album: GooglePhotosWebAlbum?,
+        dir: File,
+        destinationId: String?
+    ): File? {
+        var attempt = 0
+        while (true) {
+            if (cancelled || cancelledItems.contains(item.mediaKey)) return null
+            val file = download(account, item, album, dir, destinationId)
+            if (file != null) return file
+            val row = _state.value.run?.items?.firstOrNull { it.key == item.mediaKey }
+            if (row?.downloadStage != CopyStage.FAILED ||
+                cancelled ||
+                cancelledItems.contains(item.mediaKey) ||
+                !retryUntilDone()
+            ) {
+                return null
+            }
+            attempt++
+            updateItem(item.mediaKey) {
+                it.copy(downloadStage = CopyStage.QUEUED, error = "Retrying ($attempt)…")
+            }
+            persist()
+            delay(retryDelayMs(attempt))
+        }
+    }
+
+    /** The upload half of [downloadWithRetry]. */
+    private suspend fun uploadWithRetry(
+        item: GooglePhotosWebItem,
+        file: File,
+        destinationId: String?
+    ) {
+        var attempt = 0
+        while (true) {
+            if (cancelled || cancelledItems.contains(item.mediaKey)) return
+            upload(item, file, destinationId)
+            val row = _state.value.run?.items?.firstOrNull { it.key == item.mediaKey }
+            if (row?.uploadStage != CopyStage.FAILED ||
+                cancelled ||
+                cancelledItems.contains(item.mediaKey) ||
+                !retryUntilDone() ||
+                !file.exists()
+            ) {
+                return
+            }
+            attempt++
+            updateItem(item.mediaKey) {
+                it.copy(uploadStage = CopyStage.QUEUED, error = "Retrying ($attempt)…")
+            }
+            persist()
+            delay(retryDelayMs(attempt))
+        }
+    }
+
+    private suspend fun retryUntilDone(): Boolean =
+        settingsRepository.preferences.first().copyRetryUntilDone
+
+    /** Re-queues a restored upload that failed, while the retry setting is on. */
+    private suspend fun awaitQueuedUploadWithRetry(
+        item: GooglePhotosWebItem,
+        fileId: String
+    ): UploadOutcome {
+        var attempt = 0
+        while (true) {
+            val outcome = awaitTransfer(item, fileId)
+            if (outcome !is UploadOutcome.Failed || cancelled || !retryUntilDone()) return outcome
+            attempt++
+            if (transferRepository.enqueueUpload(fileId) is AppResult.Failure) return outcome
+            updateItem(item.mediaKey) {
+                it.copy(uploadStage = CopyStage.QUEUED, error = "Retrying ($attempt)…")
+            }
+            persist()
+            delay(retryDelayMs(attempt))
+        }
+    }
+
+    private fun retryDelayMs(attempt: Int): Long =
+        (RETRY_BASE_MS shl (attempt - 1).coerceIn(0, 4)).coerceAtMost(RETRY_MAX_MS)
 
     // ---------------------------------------------------------------------------------------
     // Resume
@@ -445,7 +532,7 @@ class GPhotosCopyEngine(
                 // The upload may have continued in WorkManager while the app was dead.
                 val fileId = c.fileIds[key]
                 if (fileId != null) {
-                    when (val outcome = awaitTransfer(item, fileId)) {
+                    when (val outcome = awaitQueuedUploadWithRetry(item, fileId)) {
                         UploadOutcome.Completed -> {
                             c.localPaths.remove(key)?.let { runCatching { File(it).delete() } }
                             updateItem(key) {
@@ -471,14 +558,14 @@ class GPhotosCopyEngine(
 
                 var local = c.localPaths[key]?.let(::File)?.takeIf { it.isFile }
                 if (local == null) {
-                    local = download(account, item, c.album, c.runDir, c.destinationId)
+                    local = downloadWithRetry(account, item, c.album, c.runDir, c.destinationId)
                     if (local == null) {
                         persist()
                         continue
                     }
                 }
                 awaitAllowed(key)
-                upload(item, local, c.destinationId)
+                uploadWithRetry(item, local, c.destinationId)
                 persist()
             } catch (_: CopyItemCancelled) {
                 updateItem(key) {
@@ -1289,5 +1376,7 @@ class GPhotosCopyEngine(
         const val STALL_RUNNING_TIMEOUT_MS = 300_000L
         const val STALL_QUEUED_TIMEOUT_MS = 180_000L
         const val STALE_RUN_MS = 24 * 60 * 60 * 1000L
+        const val RETRY_BASE_MS = 5_000L
+        const val RETRY_MAX_MS = 60_000L
     }
 }
