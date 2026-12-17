@@ -11,9 +11,23 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,13 +61,13 @@ import com.drdisagree.teledrive.presentation.copy.LocalGPhotosCopy
 import com.drdisagree.teledrive.presentation.copy.LocalGPhotosUpload
 import com.drdisagree.teledrive.presentation.copy.UploadToGPhotosRequest
 import com.drdisagree.teledrive.presentation.components.ConfirmDialog
+import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
 import com.drdisagree.teledrive.presentation.files.FolderPickerHost
 import com.drdisagree.teledrive.presentation.transfer.GPhotosCopyHolder
 import com.drdisagree.teledrive.presentation.transfer.GPhotosCopyRequest
 import com.drdisagree.teledrive.presentation.transfer.GPhotosCopyService
 import com.drdisagree.teledrive.presentation.transfer.GPhotosUploadHolder
-import com.reiux.lumen.ui.components.AlbumChoice
-import com.reiux.lumen.ui.components.AlbumDestinationBottomSheet
+import com.reiux.lumen.ui.components.AccountAvatar
 import com.drdisagree.teledrive.presentation.platform.ProvidePlatformActions
 import com.drdisagree.teledrive.presentation.platform.ProvideTvFocus
 import com.reiux.lumen.LumenDownloadTracker
@@ -521,51 +535,77 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             uploadRequest?.let { request ->
                                 val accounts = lumenEngine.accountRepository.accounts
                                     .collectAsStateWithLifecycle().value
-                                AlbumDestinationBottomSheet(
-                                    choice = AlbumChoice.None,
-                                    onChoiceSelected = { choice ->
-                                        // An existing album is addressed by its mediaKey: the
-                                        // upload path then adds to it directly instead of
-                                        // looking it up by title (and creating it on a miss).
-                                        // A brand-new album has no key yet, so its title goes
-                                        // through the resolve-or-create path.
-                                        val albumKey = when (choice) {
-                                            is AlbumChoice.CustomAlbum ->
-                                                choice.album.mediaKey.takeIf { it.isNotBlank() }
-                                                    ?: choice.album.title.takeIf { it.isNotBlank() }
-
-                                            AlbumChoice.AutoFolderName -> request.folderName
-                                            else -> null
+                                GlassAlertDialog(
+                                    onDismissRequest = { uploadRequest = null },
+                                    title = { Text("Copy to G-photos") },
+                                    text = {
+                                        Column {
+                                            Text(
+                                                text = "Choose the Google account to upload to. Files go to the main G-photos library.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(bottom = 8.dp)
+                                            )
+                                            if (accounts.isEmpty()) {
+                                                Text(
+                                                    text = "No Google account is signed in. Add one in the G-photos workspace first.",
+                                                    style = MaterialTheme.typography.bodyMedium
+                                                )
+                                            }
+                                            accounts.forEach { acc ->
+                                                val display = acc.displayName
+                                                    ?.takeIf { it.isNotBlank() && it != "null" }
+                                                    ?: acc.email.substringBefore("@")
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .clickable {
+                                                            uploadRequest = null
+                                                            lumenEngine.accountRepository.selectAccount(acc.email)
+                                                            val started = gphotosUpload.start(request, null, null)
+                                                            Toast.makeText(
+                                                                this@MainActivity,
+                                                                if (started) {
+                                                                    "Uploading to ${acc.email}"
+                                                                } else {
+                                                                    "Could not start sending to G-photos"
+                                                                },
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }
+                                                        .padding(horizontal = 8.dp, vertical = 10.dp)
+                                                ) {
+                                                    AccountAvatar(account = acc, size = 34.dp)
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .padding(start = 12.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = display,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = acc.email,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
-                                        val albumTitle = when (choice) {
-                                            is AlbumChoice.CustomAlbum -> choice.album.title
-                                            AlbumChoice.AutoFolderName -> request.folderName
-                                            else -> null
+                                    },
+                                    confirmButton = {
+                                        TextButton(onClick = { uploadRequest = null }) {
+                                            Text("Close")
                                         }
-                                        uploadRequest = null
-                                        val started = gphotosUpload.start(request, albumKey, albumTitle)
-                                        Toast.makeText(
-                                            this@MainActivity,
-                                            if (started) {
-                                                "Sending to G-photos"
-                                            } else {
-                                                "Could not start sending to G-photos"
-                                            },
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    },
-                                    savedAlbums = remember(accounts) {
-                                        lumenEngine.settingsRepository.getAllRecentAlbums(
-                                            accounts.map { it.email }.toSet()
-                                        ).filterNot { it.isMissing }
-                                            .distinctBy { it.mediaKey }
-                                            .filter { it.mediaKey.isNotBlank() }
-                                    },
-                                    accounts = accounts,
-                                    activeAccount = lumenEngine.accountRepository.selectedAccount.value,
-                                    isManualUploadDialog = true,
-                                    folderDisplayName = request.folderName,
-                                    onDismiss = { uploadRequest = null }
+                                    }
                                 )
                             }
                             if (confirmCancelTransfers) {
