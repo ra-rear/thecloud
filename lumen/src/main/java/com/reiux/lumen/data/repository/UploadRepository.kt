@@ -740,6 +740,26 @@ class UploadRepository(
         }
     }
 
+    /** Cancels only the given queue items; the rest of the queue keeps running. */
+    fun cancelItems(itemIds: Set<String>) {
+        if (itemIds.isEmpty()) return
+        val removedPaths = mutableListOf<String>()
+        synchronized(_queue) {
+            val (kept, removed) = _queue.value.partition { item ->
+                item.id !in itemIds ||
+                        item.status == UploadStatus.COMPLETED ||
+                        item.status == UploadStatus.SKIPPED
+            }
+            _queue.value = kept
+            removed.filter { it.id in itemIds }.forEach { removedPaths.add(it.filePath) }
+            _currentUploadingItem.value = getActiveUploadingItem()
+        }
+        removedPaths.forEach { path ->
+            MediaFileReader.cleanupStagedFile(context, File(path))
+        }
+        LumenLogger.i("UploadEngine") { "Cancelled ${removedPaths.size} queue items" }
+    }
+
     fun retryFailedItems(itemIds: Set<String>) {
         if (itemIds.isEmpty()) return
         var retriedCount = 0

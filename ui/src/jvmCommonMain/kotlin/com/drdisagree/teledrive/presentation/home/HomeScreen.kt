@@ -123,6 +123,7 @@ import com.drdisagree.teledrive.presentation.components.label
 import com.drdisagree.teledrive.presentation.components.rememberKeyboardCollection
 import com.drdisagree.teledrive.presentation.home.components.TransfersCard
 import com.drdisagree.teledrive.presentation.copy.GPhotosCopyHomeCard
+import com.drdisagree.teledrive.presentation.copy.LocalGPhotosUpload
 import com.drdisagree.teledrive.presentation.navigation.LocalBottomBarInset
 import com.drdisagree.teledrive.presentation.platform.LocalPermissionRequester
 import com.drdisagree.teledrive.presentation.platform.LocalPlatformCapabilities
@@ -337,6 +338,11 @@ fun HomeScreen(
                 item(key = "copy-status") {
                     Column(Modifier.animateItem()) {
                         GPhotosCopyHomeCard()
+                    }
+                }
+                item(key = "upload-status") {
+                    Column(Modifier.animateItem()) {
+                        GPhotosCopyHomeCard(controller = LocalGPhotosUpload.current?.status)
                     }
                 }
                 // Live progress already shows in the top island; the card stays only for

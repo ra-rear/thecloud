@@ -54,8 +54,11 @@ import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
  * Renders nothing until a copy run exists.
  */
 @Composable
-fun GPhotosCopyHomeCard(modifier: Modifier = Modifier) {
-    val controller = LocalGPhotosCopy.current ?: return
+fun GPhotosCopyHomeCard(
+    modifier: Modifier = Modifier,
+    controller: GPhotosCopyController? = LocalGPhotosCopy.current
+) {
+    controller ?: return
     val state by controller.state.collectAsStateWithLifecycle()
     val run = state.run ?: return
     var detailsOpen by rememberSaveable { mutableStateOf(false) }
@@ -63,9 +66,13 @@ fun GPhotosCopyHomeCard(modifier: Modifier = Modifier) {
 
     if (confirmCancel) {
         ConfirmDialog(
-            title = "Cancel copy?",
-            message = "Downloading, uploading and queued files of this copy will be cancelled. Files already copied stay in TeleDrive.",
-            confirmLabel = "Cancel copy",
+            title = if (run.direction == CopyDirection.TO_GPHOTOS) "Cancel sending?" else "Cancel copy?",
+            message = if (run.direction == CopyDirection.TO_GPHOTOS) {
+                "Downloading, uploading and queued files of this send will be cancelled. Files already in G-photos stay there."
+            } else {
+                "Downloading, uploading and queued files of this copy will be cancelled. Files already copied stay in TeleDrive."
+            },
+            confirmLabel = "Cancel",
             destructive = true,
             onConfirm = {
                 confirmCancel = false
@@ -214,22 +221,43 @@ fun GPhotosCopyHomeCard(modifier: Modifier = Modifier) {
     }
 }
 
-private fun cardTitle(run: CopyRunUi): String = when {
-    run.active && run.paused -> "Copy paused"
-    run.active -> "Copying from G-photos"
-    run.resumable -> "Copy paused"
-    run.failed > 0 -> "Copy finished with errors"
-    else -> "Copy finished"
+private fun cardTitle(run: CopyRunUi): String = if (run.direction == CopyDirection.TO_GPHOTOS) {
+    when {
+        run.active && run.paused -> "Sending paused"
+        run.active -> "Sending to G-photos"
+        run.failed > 0 -> "Send finished with errors"
+        else -> "Send finished"
+    }
+} else {
+    when {
+        run.active && run.paused -> "Copy paused"
+        run.active -> "Copying from G-photos"
+        run.resumable -> "Copy paused"
+        run.failed > 0 -> "Copy finished with errors"
+        else -> "Copy finished"
+    }
 }
 
-private fun cardSubtitle(run: CopyRunUi): String = when {
-    run.active && run.paused -> run.destination ?: "TeleDrive"
-    run.active -> run.currentName ?: run.destination ?: "TeleDrive"
-    run.resumable -> "The app was closed - tap Resume to continue"
-    else -> buildString {
-        append(run.destination ?: "TeleDrive")
-        append(" · ")
-        append(Formatters.bytes(run.totalBytes))
+private fun cardSubtitle(run: CopyRunUi): String = if (run.direction == CopyDirection.TO_GPHOTOS) {
+    when {
+        run.active && run.paused -> run.destination ?: "G-photos"
+        run.active -> run.currentName ?: run.destination ?: "G-photos"
+        else -> buildString {
+            append(run.destination ?: "G-photos")
+            append(" · ")
+            append(Formatters.bytes(run.totalBytes))
+        }
+    }
+} else {
+    when {
+        run.active && run.paused -> run.destination ?: "TeleDrive"
+        run.active -> run.currentName ?: run.destination ?: "TeleDrive"
+        run.resumable -> "The app was closed - tap Resume to continue"
+        else -> buildString {
+            append(run.destination ?: "TeleDrive")
+            append(" · ")
+            append(Formatters.bytes(run.totalBytes))
+        }
     }
 }
 
@@ -270,9 +298,13 @@ private fun CopyDetailsDialog(
     }
     if (confirmCancelAll) {
         ConfirmDialog(
-            title = "Cancel copy?",
-            message = "Downloading, uploading and queued files of this copy will be cancelled. Files already copied stay in TeleDrive.",
-            confirmLabel = "Cancel copy",
+            title = if (run.direction == CopyDirection.TO_GPHOTOS) "Cancel sending?" else "Cancel copy?",
+            message = if (run.direction == CopyDirection.TO_GPHOTOS) {
+                "Downloading, uploading and queued files of this send will be cancelled. Files already in G-photos stay there."
+            } else {
+                "Downloading, uploading and queued files of this copy will be cancelled. Files already copied stay in TeleDrive."
+            },
+            confirmLabel = "Cancel",
             destructive = true,
             onConfirm = {
                 confirmCancelAll = false
@@ -284,7 +316,9 @@ private fun CopyDetailsDialog(
 
     GlassAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Copy to TeleDrive") },
+        title = {
+            Text(if (run.direction == CopyDirection.TO_GPHOTOS) "Send to G-photos" else "Copy to TeleDrive")
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
