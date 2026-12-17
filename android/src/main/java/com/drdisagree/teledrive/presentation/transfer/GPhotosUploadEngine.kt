@@ -100,11 +100,12 @@ class GPhotosUploadEngine(
     private val uploadItemIds = ConcurrentHashMap<String, String>()
     /** Local copies by drive file id, kept across runs so a retry does not re-download. */
     private val knownLocal = ConcurrentHashMap<String, String>()
+    private var lastAlbumKey: String? = null
     private var lastAlbumTitle: String? = null
 
     val isRunning: Boolean get() = job?.isActive == true
 
-    fun start(request: UploadToGPhotosRequest, albumTitle: String?): Boolean {
+    fun start(request: UploadToGPhotosRequest, albumKey: String?, albumNickname: String?): Boolean {
         if (isRunning) return false
         if (request.fileIds.isEmpty() && request.folderId == null) return false
         val account = accountRepository.selectedAccount.value ?: return false
@@ -112,10 +113,11 @@ class GPhotosUploadEngine(
         cancelled = false
         cancelledItems.clear()
         uploadItemIds.clear()
-        lastAlbumTitle = albumTitle
+        lastAlbumKey = albumKey
+        lastAlbumTitle = albumNickname
         job = scope.launch {
             try {
-                run(request, albumTitle, account)
+                run(request, albumKey, albumNickname, account)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -170,7 +172,7 @@ class GPhotosUploadEngine(
         val failedIds = run.items.filter { it.isFailed }.map { it.key }
         if (failedIds.isEmpty()) return false
         _state.update { it.copy(run = null) }
-        return start(UploadToGPhotosRequest(fileIds = failedIds), lastAlbumTitle)
+        return start(UploadToGPhotosRequest(fileIds = failedIds), lastAlbumKey, lastAlbumTitle)
     }
 
     fun dismissRun() {
@@ -182,7 +184,8 @@ class GPhotosUploadEngine(
 
     private suspend fun run(
         request: UploadToGPhotosRequest,
-        albumTitle: String?,
+        albumKey: String?,
+        albumNickname: String?,
         account: GoogleAccount
     ) {
         val files = resolveFiles(request)
@@ -194,7 +197,7 @@ class GPhotosUploadEngine(
                     id = startedAt,
                     active = true,
                     direction = CopyDirection.TO_GPHOTOS,
-                    destination = albumTitle ?: "G-photos",
+                    destination = albumNickname ?: albumKey ?: "G-photos",
                     startedAt = startedAt,
                     items = files.map { file ->
                         CopyItemUi(
@@ -229,12 +232,13 @@ class GPhotosUploadEngine(
                 files = listOf(local),
                 account = account,
                 storageSaver = false,
-                targetAlbumMode = if (albumTitle != null) {
+                targetAlbumMode = if (albumKey != null) {
                     AlbumTargetMode.CUSTOM_NAME
                 } else {
                     AlbumTargetMode.NONE
                 },
-                customAlbumName = albumTitle
+                customAlbumName = albumKey,
+                customAlbumNickname = albumNickname
             )
             uploadRepository.queue.value
                 .firstOrNull { it.filePath == local.absolutePath }
