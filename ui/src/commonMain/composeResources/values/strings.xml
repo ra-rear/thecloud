@@ -1086,5 +1086,19 @@
         <item>Rainbow</item>
         <item>Fruit salad</item>
     </string-array>
+
+    <!-- Cancel confirmations reused across TeleDrive and G-photos -->
+    <string name="confirm_cancel_transfer_title">Cancel transfer?</string>
+    <string name="confirm_cancel_transfer_message">This transfer will be stopped and removed from the queue.</string>
+    <string name="confirm_cancel_qr_title">Cancel QR login?</string>
+    <string name="confirm_cancel_qr_message">Device pairing will be stopped and phone login will be shown.</string>
+    <string name="confirm_cancel_update_title">Cancel update download?</string>
+    <string name="confirm_cancel_update_message">The downloaded update will be discarded.</string>
+    <string name="confirm_cancel_lumen_backup_title">Cancel backup?</string>
+    <string name="confirm_cancel_lumen_backup_message">Uploads in progress will stop. Already completed uploads are kept.</string>
+    <string name="confirm_cancel_lumen_scan_title">Cancel indexing?</string>
+    <string name="confirm_cancel_lumen_scan_message">The current media scan will stop.</string>
+    <string name="confirm_cancel_album_sync_title">Cancel album sync?</string>
+    <string name="confirm_cancel_album_sync_message">The current album sync will stop.</string>
 </resources>
 

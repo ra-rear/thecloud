@@ -111,6 +111,7 @@ import com.drdisagree.teledrive.domain.model.DriveChannel
 import com.drdisagree.teledrive.presentation.common.UiText
 import com.drdisagree.teledrive.presentation.common.resolve
 import com.drdisagree.teledrive.presentation.components.ChannelAvatar
+import com.drdisagree.teledrive.presentation.components.ConfirmDialog
 import com.drdisagree.teledrive.presentation.components.FocusRingHost
 import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.drdisagree.teledrive.presentation.components.QrCode
@@ -123,7 +124,10 @@ import com.drdisagree.teledrive.presentation.platform.LocalTelegramLinkOpener
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.app_name
 import com.drdisagree.teledrive.resources.backup
+import com.drdisagree.teledrive.resources.common_cancel
 import com.drdisagree.teledrive.resources.common_try_again
+import com.drdisagree.teledrive.resources.confirm_cancel_qr_message
+import com.drdisagree.teledrive.resources.confirm_cancel_qr_title
 import com.drdisagree.teledrive.resources.ic_launcher_monochrome
 import com.drdisagree.teledrive.resources.onboarding_action_continue
 import com.drdisagree.teledrive.resources.onboarding_allow_all_files
@@ -227,6 +231,7 @@ fun OnboardingScreen(
     viewModel: OnboardingViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var confirmCancelQr by remember { mutableStateOf(false) }
 
     if (state.step == OnboardingStep.DONE) {
         onFinished()
@@ -305,7 +310,7 @@ fun OnboardingScreen(
                                         working = state.working,
                                         error = state.error,
                                         link = state.qrLink,
-                                        onCancel = viewModel::cancelQrLogin
+                                        onCancel = { confirmCancelQr = true }
                                     )
                                 } else PhoneStep(
                                     countries = state.countries,
@@ -374,6 +379,20 @@ fun OnboardingScreen(
                 }
             }
         }
+    }
+
+    if (confirmCancelQr) {
+        ConfirmDialog(
+            title = stringResource(Res.string.confirm_cancel_qr_title),
+            message = stringResource(Res.string.confirm_cancel_qr_message),
+            confirmLabel = stringResource(Res.string.common_cancel),
+            destructive = true,
+            onConfirm = {
+                confirmCancelQr = false
+                viewModel.cancelQrLogin()
+            },
+            onDismiss = { confirmCancelQr = false }
+        )
     }
 }
 

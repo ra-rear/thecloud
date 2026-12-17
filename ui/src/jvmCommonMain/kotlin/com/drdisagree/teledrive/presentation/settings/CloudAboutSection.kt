@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.drdisagree.teledrive.presentation.components.ConfirmDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -954,6 +955,21 @@ fun CloudUpdateBottomSheet(
 ) {
     if (!state.sheetVisible) return
 
+    var confirmCancelDownload by remember { mutableStateOf(false) }
+    if (confirmCancelDownload) {
+        ConfirmDialog(
+            title = "Cancel update download?",
+            message = "The downloaded update will be discarded.",
+            confirmLabel = "Cancel download",
+            destructive = true,
+            onConfirm = {
+                confirmCancelDownload = false
+                controller.cancelDownload()
+            },
+            onDismiss = { confirmCancelDownload = false }
+        )
+    }
+
     val latestTag = state.latestTag.orEmpty()
     val appName = LocalFlowCustomization.current.resolvedAppName("The Cloud")
     val scrollState = rememberScrollState()
@@ -1039,7 +1055,7 @@ fun CloudUpdateBottomSheet(
                 showNotes = true
                 secondaryText = "Cancel"
                 primaryEnabled = !state.cancelling
-                onSecondary = { controller.cancelDownload() }
+                onSecondary = { confirmCancelDownload = true }
             }
             CloudUpdatePhase.DOWNLOAD_FAILED -> {
                 headerTitle = "Download failed"

@@ -409,7 +409,7 @@ fun LumenGalleryScreen(
                                             if (selectedItems.isNotEmpty()) {
                                                 DropdownMenuItem(
                                                     leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-                                                    text = { Text("Save to device") },
+                                                    text = { Text("Download") },
                                                     onClick = {
                                                         showOverflowMenu = false
                                                         galleryViewModel.downloadOrShareItems(selectedItems, shareAfter = false)
@@ -577,7 +577,7 @@ fun LumenGalleryScreen(
                                                 state.activeAlbum?.let { album ->
                                                     DropdownMenuItem(
                                                         leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-                                                        text = { Text("Save album to device") },
+                                                        text = { Text("Download album") },
                                                         onClick = {
                                                             showOverflowMenu = false
                                                             galleryViewModel.saveAlbumToDevice(album)
@@ -1078,7 +1078,11 @@ fun LumenGalleryScreen(
     }
 
     state.busyActionMessage?.let { msg ->
-        BlockingProgressDialog(message = msg)
+        // Downloads run as a background task shown in the live island, so they must not
+        // block the UI with the generic progress dialog.
+        if (!msg.startsWith("Downloading")) {
+            BlockingProgressDialog(message = msg)
+        }
     }
 
     val viewerIdx = state.viewerIndex
@@ -1597,7 +1601,7 @@ private fun GPhotosFullscreenViewer(
                             ) {
                                 DropdownMenuItem(
                                     leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-                                    text = { Text("Save to device") },
+                                    text = { Text("Download") },
                                     onClick = {
                                         showOverflow = false
                                         onSave(currentItem)
