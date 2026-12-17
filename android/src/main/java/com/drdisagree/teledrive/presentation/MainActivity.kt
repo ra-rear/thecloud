@@ -41,12 +41,18 @@ import com.drdisagree.teledrive.domain.repository.FileRepository
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.presentation.copy.GPhotosCopyController
+import com.drdisagree.teledrive.presentation.copy.GPhotosUploadController
 import com.drdisagree.teledrive.presentation.copy.LocalGPhotosCopy
+import com.drdisagree.teledrive.presentation.copy.LocalGPhotosUpload
+import com.drdisagree.teledrive.presentation.copy.UploadToGPhotosRequest
 import com.drdisagree.teledrive.presentation.components.ConfirmDialog
 import com.drdisagree.teledrive.presentation.files.FolderPickerHost
 import com.drdisagree.teledrive.presentation.transfer.GPhotosCopyHolder
 import com.drdisagree.teledrive.presentation.transfer.GPhotosCopyRequest
 import com.drdisagree.teledrive.presentation.transfer.GPhotosCopyService
+import com.drdisagree.teledrive.presentation.transfer.GPhotosUploadHolder
+import com.reiux.lumen.ui.components.AlbumChoice
+import com.reiux.lumen.ui.components.AlbumDestinationBottomSheet
 import com.drdisagree.teledrive.presentation.platform.ProvidePlatformActions
 import com.drdisagree.teledrive.presentation.platform.ProvideTvFocus
 import com.reiux.lumen.LumenDownloadTracker
@@ -288,13 +294,31 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 )
             }
             var copyRequest by remember { mutableStateOf<GPhotosCopyRequest?>(null) }
+            var uploadRequest by remember { mutableStateOf<UploadToGPhotosRequest?>(null) }
             var confirmCancelTransfers by remember { mutableStateOf(false) }
             var confirmCancelLumen by remember { mutableStateOf(false) }
             val folderNames = remember { mutableStateMapOf<String, String>() }
+            val gphotosUpload = remember {
+                GPhotosUploadHolder.get(
+                    context = applicationContext,
+                    accountRepository = lumenEngine.accountRepository,
+                    uploadRepository = lumenEngine.uploadRepository,
+                    transferRepository = transferRepository,
+                    fileRepository = fileRepository,
+                    transferScheduler = transferScheduler,
+                    settingsRepository = settingsRepository
+                )
+            }
+            val uploadController = remember(gphotosUpload) {
+                GPhotosUploadController { request -> uploadRequest = request }
+            }
 
             ProvideTvFocus {
                 ProvidePlatformActions {
-                    CompositionLocalProvider(LocalGPhotosCopy provides copyController) {
+                    CompositionLocalProvider(
+                        LocalGPhotosCopy provides copyController,
+                        LocalGPhotosUpload provides uploadController
+                    ) {
                     TeleDriveApp(
                         pendingShare = pendingShare,
                         notificationDestination = destination.collectAsStateWithLifecycle().value,
@@ -454,6 +478,41 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                         ).show()
                                     },
                                     onDismiss = { copyRequest = null }
+                                )
+                            }
+                            uploadRequest?.let { request ->
+                                val accounts = lumenEngine.accountRepository.accounts
+                                    .collectAsStateWithLifecycle().value
+                                AlbumDestinationBottomSheet(
+                                    choice = AlbumChoice.None,
+                                    onChoiceSelected = { choice ->
+                                        val albumTitle = when (choice) {
+                                            is AlbumChoice.CustomAlbum -> choice.album.title
+                                            AlbumChoice.AutoFolderName -> request.folderName
+                                            else -> null
+                                        }
+                                        uploadRequest = null
+                                        val started = gphotosUpload.start(request, albumTitle)
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            if (started) {
+                                                "Sending to G-photos"
+                                            } else {
+                                                "Could not start sending to G-photos"
+                                            },
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    savedAlbums = remember(accounts) {
+                                        lumenEngine.settingsRepository.getAllRecentAlbums(
+                                            accounts.map { it.email }.toSet()
+                                        )
+                                    },
+                                    accounts = accounts,
+                                    activeAccount = lumenEngine.accountRepository.selectedAccount.value,
+                                    isManualUploadDialog = true,
+                                    folderDisplayName = request.folderName,
+                                    onDismiss = { uploadRequest = null }
                                 )
                             }
                             if (confirmCancelTransfers) {
