@@ -743,6 +743,30 @@ class UploadRepository(
         }
     }
 
+    /**
+     * Puts claimed items back in the queue. A worker that died (process reclaim, cancelled
+     * job) can leave items in HASHING/CHECKING/UPLOADING/COMMITTING with no job running, and
+     * nothing else ever picks them up.
+     */
+    fun requeueItems(itemIds: Set<String>) {
+        if (itemIds.isEmpty()) return
+        synchronized(_queue) {
+            _queue.value = _queue.value.map { item ->
+                val claimed = item.status == UploadStatus.HASHING ||
+                        item.status == UploadStatus.CHECKING ||
+                        item.status == UploadStatus.UPLOADING ||
+                        item.status == UploadStatus.COMMITTING
+                if (item.id in itemIds && claimed) {
+                    item.copy(status = UploadStatus.QUEUED, bytesUploaded = 0L)
+                } else {
+                    item
+                }
+            }
+            _currentUploadingItem.value = getActiveUploadingItem()
+        }
+        LumenLogger.i("UploadEngine") { "Re-queued ${itemIds.size} claimed items" }
+    }
+
     /** Cancels only the given queue items; the rest of the queue keeps running. */
     fun cancelItems(itemIds: Set<String>) {
         if (itemIds.isEmpty()) return
