@@ -524,13 +524,26 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 AlbumDestinationBottomSheet(
                                     choice = AlbumChoice.None,
                                     onChoiceSelected = { choice ->
+                                        // An existing album is addressed by its mediaKey: the
+                                        // upload path then adds to it directly instead of
+                                        // looking it up by title (and creating it on a miss).
+                                        // A brand-new album has no key yet, so its title goes
+                                        // through the resolve-or-create path.
+                                        val albumKey = when (choice) {
+                                            is AlbumChoice.CustomAlbum ->
+                                                choice.album.mediaKey.takeIf { it.isNotBlank() }
+                                                    ?: choice.album.title.takeIf { it.isNotBlank() }
+
+                                            AlbumChoice.AutoFolderName -> request.folderName
+                                            else -> null
+                                        }
                                         val albumTitle = when (choice) {
                                             is AlbumChoice.CustomAlbum -> choice.album.title
                                             AlbumChoice.AutoFolderName -> request.folderName
                                             else -> null
                                         }
                                         uploadRequest = null
-                                        val started = gphotosUpload.start(request, albumTitle)
+                                        val started = gphotosUpload.start(request, albumKey, albumTitle)
                                         Toast.makeText(
                                             this@MainActivity,
                                             if (started) {
@@ -544,7 +557,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                     savedAlbums = remember(accounts) {
                                         lumenEngine.settingsRepository.getAllRecentAlbums(
                                             accounts.map { it.email }.toSet()
-                                        )
+                                        ).filterNot { it.isMissing }
+                                            .distinctBy { it.mediaKey }
+                                            .filter { it.mediaKey.isNotBlank() }
                                     },
                                     accounts = accounts,
                                     activeAccount = lumenEngine.accountRepository.selectedAccount.value,
