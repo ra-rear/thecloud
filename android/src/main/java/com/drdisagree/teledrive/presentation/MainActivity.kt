@@ -327,6 +327,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 )
             }
 
+            val copyUi by gphotosCopy.state.collectAsStateWithLifecycle()
+
             ProvideTvFocus {
                 ProvidePlatformActions {
                     CompositionLocalProvider(
@@ -394,11 +396,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 teledrivePausedTransfers = tdPausedTransfers,
                                 lumenStatus = lumenLiveStatus,
                                 lumenDownloadStatus = lumenDownloadStatus,
+                                gphotosCopyRun = copyUi.run,
                                 onCancelLumenDownload = { LumenDownloadTracker.requestCancel() },
                                 onPauseTeledrive = {
+                                    GPhotosCopyHolder.current()?.setPaused(true)
                                     scope.launch(Dispatchers.IO) { transferRepository.pauseAll() }
                                 },
                                 onResumeTeledrive = {
+                                    GPhotosCopyHolder.current()?.setPaused(false)
                                     scope.launch(Dispatchers.IO) {
                                         transferRepository.resumeAll()
                                         val allowMetered = settingsRepository.preferences.first().allowMeteredTransfers
@@ -537,6 +542,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                     destructive = true,
                                     onConfirm = {
                                         confirmCancelTransfers = false
+                                        GPhotosCopyHolder.current()
+                                            ?.takeIf { it.isRunning }
+                                            ?.cancel()
                                         scope.launch(Dispatchers.IO) { transferRepository.cancelAll() }
                                     },
                                     onDismiss = { confirmCancelTransfers = false }

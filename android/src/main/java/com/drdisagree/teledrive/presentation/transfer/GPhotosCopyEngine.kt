@@ -245,6 +245,12 @@ class GPhotosCopyEngine(
         scope.launch { persist() }
     }
 
+    /** Sets the pause state instead of flipping it, for callers that share the control. */
+    fun setPaused(value: Boolean) {
+        if (!isRunning || paused == value) return
+        togglePause()
+    }
+
     fun cancel() {
         if (!isRunning) return
         cancelled = true
