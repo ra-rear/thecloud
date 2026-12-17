@@ -15,6 +15,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,7 @@ import com.drdisagree.teledrive.presentation.platform.ProvideTvFocus
 import com.reiux.lumen.LumenDownloadTracker
 import com.reiux.lumen.LumenEngine
 import com.reiux.lumen.LumenWorkspaceHost
+import com.reiux.lumen.service.UploadForegroundService
 import com.reiux.lumen.ui.screens.LocalGPhotosVideoPlayer
 import com.reiux.lumen.ui.screens.LocalGPhotosZoomableImage
 import com.drdisagree.teledrive.presentation.preview.GPhotosExoVideoPlayer
@@ -168,6 +170,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val requestedWorkspace = MutableStateFlow<AppWorkspace?>(null)
     private val gphotosShareUris = MutableStateFlow<List<Uri>>(emptyList())
     private val lumenShortcutAction = MutableStateFlow<String?>(null)
+    private val pendingCancelConfirm = MutableStateFlow<String?>(null)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -176,6 +179,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        when (intent?.action) {
+            AppNotifications.ACTION_CONFIRM_CANCEL -> pendingCancelConfirm.value =
+                intent.getStringExtra(AppNotifications.EXTRA_CANCEL_TARGET)
+                    ?: AppNotifications.CANCEL_TARGET_TRANSFERS
+
+            UploadForegroundService.ACTION_CONFIRM_CANCEL_UPLOADS ->
+                pendingCancelConfirm.value = AppNotifications.CANCEL_TARGET_LUMEN
+        }
         val targetComponent = intent?.component?.className.orEmpty()
         if (intent?.getStringExtra(LumenEngine.EXTRA_WORKSPACE) == LumenEngine.WORKSPACE_LUMEN) {
             requestedWorkspace.value = AppWorkspace.LUMEN
@@ -297,6 +308,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             var uploadRequest by remember { mutableStateOf<UploadToGPhotosRequest?>(null) }
             var confirmCancelTransfers by remember { mutableStateOf(false) }
             var confirmCancelLumen by remember { mutableStateOf(false) }
+            val pendingCancel by pendingCancelConfirm.collectAsStateWithLifecycle()
+            LaunchedEffect(pendingCancel) {
+                when (pendingCancel) {
+                    AppNotifications.CANCEL_TARGET_TRANSFERS -> confirmCancelTransfers = true
+                    AppNotifications.CANCEL_TARGET_LUMEN -> confirmCancelLumen = true
+                }
+                if (pendingCancel != null) pendingCancelConfirm.value = null
+            }
             val folderNames = remember { mutableStateMapOf<String, String>() }
             val gphotosUpload = remember {
                 GPhotosUploadHolder.get(
