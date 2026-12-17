@@ -241,7 +241,7 @@ private sealed interface WebGalleryRow {
     }
 
     data class Media(val item: GooglePhotosWebItem, val mediaIndex: Int) : WebGalleryRow {
-        override val key: String = "item_${item.mediaKey}"
+        override val key: String = "item_${item.mediaKey}_$mediaIndex"
     }
 }
 
@@ -1178,13 +1178,13 @@ fun LumenGalleryScreen(
 private fun groupItemsByDay(items: List<GooglePhotosWebItem>): List<WebGalleryRow> {
     if (items.isEmpty()) return emptyList()
     val rows = ArrayList<WebGalleryRow>(items.size + 16)
-    var lastDay = Long.MIN_VALUE
+    val seenDays = HashSet<Long>()
     items.forEachIndexed { index, item ->
         val day = Formatters.dayStart(item.timestampMs.takeIf { it > 0L } ?: item.creationTimestampMs)
-        if (day != lastDay) {
-            lastDay = day
-            rows.add(WebGalleryRow.DayHeader(day))
-        }
+        // Trash and paged lists are not guaranteed to be chronological, so a day can
+        // reappear later in the list. Emit its header only once: a repeated header
+        // would reuse the lazy-list key and crash the gallery.
+        if (seenDays.add(day)) rows.add(WebGalleryRow.DayHeader(day))
         rows.add(WebGalleryRow.Media(item, index))
     }
     return rows
