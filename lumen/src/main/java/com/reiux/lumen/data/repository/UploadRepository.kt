@@ -1876,7 +1876,7 @@ class UploadRepository(
 
         if (albumMode == com.reiux.lumen.data.model.AlbumTargetMode.NONE) return
 
-        val rawTitle = when (albumMode) {
+        var rawTitle = when (albumMode) {
             com.reiux.lumen.data.model.AlbumTargetMode.AUTO_FOLDER_NAME -> {
                 if (item.targetAlbumMode != com.reiux.lumen.data.model.AlbumTargetMode.NONE) {
                     val currentMonth = java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.US).format(java.util.Date())
@@ -1894,7 +1894,7 @@ class UploadRepository(
             else -> return
         }
 
-        val albumTitleOrKey = photosClient.resolveAlbumInput(rawTitle)
+        var albumTitleOrKey = photosClient.resolveAlbumInput(rawTitle)
         if (albumTitleOrKey.isBlank()) return
 
         val keyRegex = Regex("AF1Qip[A-Za-z0-9_-]+")
@@ -1939,13 +1939,30 @@ class UploadRepository(
                 if (customNickname != null) {
                     settingsRepository.saveAlbumMediaKey(accountEmail, customNickname, albumTitleOrKey)
                 }
+                return
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                handle404(e)
-                throw e
+                // A stale key must not fail every retry forever: fall back to the title,
+                // which re-resolves the album (or recreates it once) below.
+                val title = customNickname?.takeIf { it.isNotBlank() }
+                val is404 = e.message?.let { msg ->
+                    msg.contains("404") ||
+                            msg.contains("Requested entity was not found") ||
+                            msg.contains("NOT_FOUND")
+                } == true
+                if (!is404 || title == null) {
+                    handle404(e)
+                    throw e
+                }
+                LumenLogger.w("UploadEngine", opId = opId) {
+                    "Album key is gone, falling back to the album title '$title'"
+                }
+                settingsRepository.markAlbumMissing(accountEmail, albumTitleOrKey)
+                rewriteQueuedAlbumKey(accountEmail, albumTitleOrKey, title)
+                albumTitleOrKey = title
+                rawTitle = title
             }
-            return
         }
 
         var albumMediaKey = settingsRepository.getAlbumMediaKey(accountEmail, albumTitleOrKey)
@@ -2038,6 +2055,21 @@ class UploadRepository(
             } catch (e: Exception) {
                 handle404(e)
                 throw e
+            }
+        }
+    }
+
+    /** Points queued items that hold a dead album key at the album title instead. */
+    private fun rewriteQueuedAlbumKey(accountEmail: String, staleKey: String, title: String) {
+        synchronized(_queue) {
+            _queue.value = _queue.value.map { qItem ->
+                val sameAccount = (qItem.accountEmail ?: accountEmail)
+                    .equals(accountEmail, ignoreCase = true)
+                if (sameAccount && qItem.customAlbumName == staleKey) {
+                    qItem.copy(customAlbumName = title)
+                } else {
+                    qItem
+                }
             }
         }
     }
