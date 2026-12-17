@@ -149,6 +149,39 @@ class UploadRepository(
                     }
                 }
         }
+
+        // Watchdog: a worker that dies can leave items claimed with no job running, and
+        // nothing would ever pick them up again. Put them back and restart the queue.
+        scope.launch {
+            while (true) {
+                delay(UPLOAD_WATCHDOG_INTERVAL_MS)
+                val stuck = synchronized(_queue) {
+                    _queue.value
+                        .filter {
+                            it.status == UploadStatus.HASHING ||
+                                    it.status == UploadStatus.CHECKING ||
+                                    it.status == UploadStatus.UPLOADING ||
+                                    it.status == UploadStatus.COMMITTING
+                        }
+                        .map { it.id }
+                        .toSet()
+                }
+                if (stuck.isEmpty()) continue
+                val jobActive = synchronized(jobLock) { uploadJob?.isActive == true }
+                if (jobActive) continue
+                val account = accountRepository?.selectedAccount?.value ?: continue
+                LumenLogger.w("UploadEngine") {
+                    "Upload watchdog: ${stuck.size} claimed items with no running job, restarting"
+                }
+                requeueItems(stuck)
+                startQueue(
+                    account,
+                    settingsRepository.settings.value.storageSaverQuality,
+                    settingsRepository.settings.value.useQuota
+                )
+                delay(UPLOAD_WATCHDOG_INTERVAL_MS)
+            }
+        }
     }
 
     fun pruneQueuedItemsForDisabledFolders(disabledFolders: List<com.reiux.lumen.data.model.BackupFolder>) {
@@ -2287,6 +2320,7 @@ class UploadRepository(
 
     companion object {
         const val ALBUM_SYNC_BATCH_SIZE = 50
+        private const val UPLOAD_WATCHDOG_INTERVAL_MS = 10_000L
 
         internal fun isEligibleForPostBackupDeletion(
             item: UploadItem,
