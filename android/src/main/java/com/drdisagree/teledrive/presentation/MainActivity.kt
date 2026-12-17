@@ -309,8 +309,22 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     settingsRepository = settingsRepository
                 )
             }
-            val uploadController = remember(gphotosUpload) {
-                GPhotosUploadController { request -> uploadRequest = request }
+            val uploadStatusController = remember(gphotosUpload) {
+                GPhotosCopyController(
+                    state = gphotosUpload.state,
+                    onPauseResume = gphotosUpload::togglePause,
+                    onResume = {},
+                    onCancel = gphotosUpload::cancel,
+                    onCancelItem = gphotosUpload::cancelItem,
+                    onRetryFailed = { gphotosUpload.retryFailed() },
+                    onDismissRun = gphotosUpload::dismissRun
+                )
+            }
+            val uploadController = remember(gphotosUpload, uploadStatusController) {
+                GPhotosUploadController(
+                    onRequestUpload = { request -> uploadRequest = request },
+                    status = uploadStatusController
+                )
             }
 
             ProvideTvFocus {

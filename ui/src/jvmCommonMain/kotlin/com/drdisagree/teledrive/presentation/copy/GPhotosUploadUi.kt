@@ -10,20 +10,12 @@ data class UploadToGPhotosRequest(
 )
 
 /**
- * Progress of the TeleDrive -> G-photos bridge. The uploads themselves are shown by the
- * G-photos upload queue, so this only tracks the orchestration.
+ * The TeleDrive -> G-photos bridge. [status] is the very same controller type as the other copy
+ * direction, so both runs share one status card and details window.
  */
-data class UploadRunUi(
-    val active: Boolean = false,
-    val total: Int = 0,
-    val finished: Int = 0,
-    val failed: Int = 0,
-    val currentName: String? = null,
-    val albumTitle: String? = null
-)
-
 class GPhotosUploadController(
-    val onRequestUpload: (UploadToGPhotosRequest) -> Unit
+    val onRequestUpload: (UploadToGPhotosRequest) -> Unit,
+    val status: GPhotosCopyController
 )
 
 val LocalGPhotosUpload = staticCompositionLocalOf<GPhotosUploadController?> { null }

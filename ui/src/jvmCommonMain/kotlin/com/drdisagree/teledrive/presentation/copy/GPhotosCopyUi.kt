@@ -81,6 +81,9 @@ data class CopyItemUi(
     }
 }
 
+/** Which way a copy run moves media. */
+enum class CopyDirection { TO_TELEDRIVE, TO_GPHOTOS }
+
 /** One copy run: a selection or an album heading into one TeleDrive folder. */
 data class CopyRunUi(
     val id: Long = 0L,
@@ -88,6 +91,7 @@ data class CopyRunUi(
     val paused: Boolean = false,
     /** A run restored after the app died: paused until the user resumes it. */
     val resumable: Boolean = false,
+    val direction: CopyDirection = CopyDirection.TO_TELEDRIVE,
     val destination: String? = null,
     /** Folders created by the run itself (the album's subfolder). */
     val folderCount: Int = 0,
