@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -29,6 +30,9 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +46,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -97,7 +102,6 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -150,6 +154,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -208,6 +213,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.tanh
 
 data class GPhotosVideoPlayerRequest(
@@ -236,7 +242,7 @@ private sealed interface WebGalleryRow {
     }
 
     data class Media(val item: GooglePhotosWebItem, val mediaIndex: Int) : WebGalleryRow {
-        override val key: String = "item_${item.mediaKey}"
+        override val key: String = "item_${item.mediaKey}_$mediaIndex"
     }
 }
 
@@ -405,7 +411,7 @@ fun LumenGalleryScreen(
                                             if (selectedItems.isNotEmpty()) {
                                                 DropdownMenuItem(
                                                     leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-                                                    text = { Text("Save to device") },
+                                                    text = { Text("Download") },
                                                     onClick = {
                                                         showOverflowMenu = false
                                                         galleryViewModel.downloadOrShareItems(selectedItems, shareAfter = false)
@@ -579,6 +585,18 @@ fun LumenGalleryScreen(
                                             expanded = showOverflowMenu,
                                             onDismissRequest = { showOverflowMenu = false }
                                         ) {
+                                            if (state.isAlbumDrilldown) {
+                                                state.activeAlbum?.let { album ->
+                                                    DropdownMenuItem(
+                                                        leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                                                        text = { Text("Download album") },
+                                                        onClick = {
+                                                            showOverflowMenu = false
+                                                            galleryViewModel.saveAlbumToDevice(album)
+                                                        }
+                                                    )
+                                                }
+                                            }
                                             val albumToCopy = state.activeAlbum
                                             if (albumToCopy != null && onCopyToTeleDrive != null) {
                                                 DropdownMenuItem(
@@ -1083,7 +1101,11 @@ fun LumenGalleryScreen(
     }
 
     state.busyActionMessage?.let { msg ->
-        BlockingProgressDialog(message = msg)
+        // Downloads run as a background task shown in the live island, so they must not
+        // block the UI with the generic progress dialog.
+        if (!msg.startsWith("Downloading")) {
+            BlockingProgressDialog(message = msg)
+        }
     }
 
     val viewerIdx = state.viewerIndex
@@ -1186,13 +1208,13 @@ fun LumenGalleryScreen(
 private fun groupItemsByDay(items: List<GooglePhotosWebItem>): List<WebGalleryRow> {
     if (items.isEmpty()) return emptyList()
     val rows = ArrayList<WebGalleryRow>(items.size + 16)
-    var lastDay = Long.MIN_VALUE
+    val seenDays = HashSet<Long>()
     items.forEachIndexed { index, item ->
         val day = Formatters.dayStart(item.timestampMs.takeIf { it > 0L } ?: item.creationTimestampMs)
-        if (day != lastDay) {
-            lastDay = day
-            rows.add(WebGalleryRow.DayHeader(day))
-        }
+        // Trash and paged lists are not guaranteed to be chronological, so a day can
+        // reappear later in the list. Emit its header only once: a repeated header
+        // would reuse the lazy-list key and crash the gallery.
+        if (seenDays.add(day)) rows.add(WebGalleryRow.DayHeader(day))
         rows.add(WebGalleryRow.Media(item, index))
     }
     return rows
@@ -1411,6 +1433,7 @@ private fun GPhotosFullscreenViewer(
         var chromeVisible by remember { mutableStateOf(true) }
         var showOverflow by remember { mutableStateOf(false) }
         var showInfoSheet by remember { mutableStateOf(false) }
+        var infoDragY by remember { mutableStateOf(0f) }
         var isCurrentPageZoomed by remember { mutableStateOf(false) }
         var captionTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
         var dateTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
@@ -1427,7 +1450,8 @@ private fun GPhotosFullscreenViewer(
             onPageChanged(pagerState.currentPage)
         }
 
-        val currentItem = items.getOrNull(pagerState.currentPage) ?: items.first()
+        val safePage = pagerState.currentPage.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+        val currentItem = items.getOrNull(safePage) ?: return@Dialog
         val backdrop: GlassBackdrop? = if (LocalLiquidGlass.current) rememberGlassBackdrop() else null
         val liquidGlass = LocalLiquidGlass.current
 
@@ -1449,9 +1473,9 @@ private fun GPhotosFullscreenViewer(
                     modifier = Modifier
                         .fillMaxSize()
                         .glassSource(backdrop),
-                    key = { idx -> items[idx].mediaKey }
+                    key = { idx -> items.getOrNull(idx)?.mediaKey ?: "placeholder_$idx" }
                 ) { page ->
-                    val item = items[page]
+                    val item = items.getOrNull(page) ?: return@HorizontalPager
                     if (item.isVideo) {
                         var retryNonce by remember(item.mediaKey) { mutableIntStateOf(0) }
                         val streamUrls = remember(item.mediaKey, selectedVideoQuality, retryNonce) {
@@ -1605,7 +1629,7 @@ private fun GPhotosFullscreenViewer(
                             ) {
                                 DropdownMenuItem(
                                     leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-                                    text = { Text("Save to device") },
+                                    text = { Text("Download") },
                                     onClick = {
                                         showOverflow = false
                                         onSave(currentItem)
@@ -1731,8 +1755,11 @@ private fun GPhotosFullscreenViewer(
                         .padding(bottom = 14.dp)
                 ) {
                     val stripState = rememberLazyListState()
-                    LaunchedEffect(pagerState.currentPage) {
-                        stripState.animateScrollToItem(pagerState.currentPage, scrollOffset = -260)
+                    LaunchedEffect(pagerState.currentPage, items.size) {
+                        val target = pagerState.currentPage
+                        if (target in items.indices) {
+                            stripState.animateScrollToItem(target, scrollOffset = -260)
+                        }
                     }
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -1905,6 +1932,28 @@ private fun GPhotosFullscreenViewer(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
+                        .offset { IntOffset(0, infoDragY.roundToInt()) }
+                        .draggable(
+                            orientation = Orientation.Vertical,
+                            state = rememberDraggableState { delta ->
+                                infoDragY = (infoDragY + delta).coerceAtLeast(0f)
+                            },
+                            onDragStopped = { velocity ->
+                                if (infoDragY > 160f || velocity > 900f) {
+                                    infoDragY = 0f
+                                    showInfoSheet = false
+                                    onDismissDetails()
+                                } else {
+                                    scope.launch {
+                                        animate(
+                                            initialValue = infoDragY,
+                                            targetValue = 0f,
+                                            animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f)
+                                        ) { value, _ -> infoDragY = value }
+                                    }
+                                }
+                            }
+                        )
                         .let { m ->
                             if (backdrop != null && liquidGlass) {
                                 m.liquidGlass(backdrop, GlassStyles.menu(28.dp))
@@ -2091,7 +2140,10 @@ private fun GPhotosFullscreenViewer(
                             singleLine = true
                         )
                         if (searching) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            LiquidGlassProgressBar(
+                                modifier = Modifier.fillMaxWidth(),
+                                height = 3.dp
+                            )
                         }
                         found?.let { (latitude, longitude) ->
                             Text(

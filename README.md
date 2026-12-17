@@ -7,7 +7,7 @@
 Explore your full Google Photos & Teledrive library and back up privately in one fast, Liquid Glass Android app.
 
 [![Android](https://img.shields.io/badge/Android-10%20to%2017-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#about)
-[![Version](https://img.shields.io/badge/Release-thecloud%20v3.1.1-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
+[![Version](https://img.shields.io/badge/Release-thecloud%20v3.1.2-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![License](https://img.shields.io/badge/license-Apache%202.0-6750A4?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
 
@@ -129,7 +129,6 @@ Explore your full Google Photos & Teledrive library and back up privately in one
 
 - **[TeleDrive](https://github.com/Mahmud0808/TeleDrive)** by **Mahmud0808** — Core Telegram private-channel storage architecture (`Apache License 2.0`).
 - **[Lumen (`lumen-android`)](https://github.com/Reiux/lumen-android)** by **Reiux** — Integrated into the **G-photos** workspace for Google Photos backup and Live Alert upload progress support.
-- **[MeeTube](https://github.com/yashoncode/meetube)** by **yashoncode** — Liquid Glass UI design and in-app update sheet flow inspiration.
 - **[TDLib](https://github.com/tdlib/td)** / **[tdlibx/td](https://github.com/tdlibx/td)** (`BSL-1.0` / `Apache-2.0`) and **[tdlight-java](https://github.com/tdlight-team/tdlight-java)** — Underlying Telegram MTProto libraries.
 
 ### License

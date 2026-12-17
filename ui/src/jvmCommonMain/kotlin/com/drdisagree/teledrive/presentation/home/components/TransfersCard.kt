@@ -23,9 +23,9 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -90,9 +90,10 @@ internal fun TransfersCard(
                     )
                 }
                 Spacer(Modifier.height(14.dp))
-                LinearWavyProgressIndicator(
+                LiquidGlassProgressBar(
                     progress = { fraction },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 5.dp
                 )
             }
         }

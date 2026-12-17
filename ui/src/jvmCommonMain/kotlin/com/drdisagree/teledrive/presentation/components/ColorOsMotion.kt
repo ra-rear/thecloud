@@ -50,7 +50,7 @@ object ColorOsMotion {
 }
 
 /**
- * Interactive rubber-band element physics inspired by Fluid Motion & MeeTube Stretch:
+ * Interactive rubber-band element physics inspired by Fluid Motion & Stretch:
  * - Soft press squish on finger down
  * - Finger-following micro-pull & directional stretch as you nudge the element
  * - Bouncy 120Hz spring wobble rebound on release

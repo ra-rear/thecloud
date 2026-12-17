@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -99,6 +100,7 @@ import android.content.Context
 import android.view.LayoutInflater
 import androidx.compose.runtime.key
 import com.drdisagree.teledrive.R
+import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
 import java.io.BufferedInputStream
@@ -1121,7 +1123,11 @@ fun GPhotosExoVideoPlayer(
         }
 
         if (isBuffering && errorMessage == null && !chromeVisible) {
-            androidx.compose.material3.CircularProgressIndicator(color = ComposeColor.White)
+            LiquidGlassProgressBar(
+                modifier = Modifier.width(140.dp),
+                color = ComposeColor.White,
+                height = 4.dp
+            )
         }
 
         errorMessage?.let { msg ->

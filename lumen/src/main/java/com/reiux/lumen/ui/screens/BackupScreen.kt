@@ -1533,6 +1533,53 @@ private fun HeroBackupCard(
     onPickFiles: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    var confirmCancelBackup by remember { mutableStateOf(false) }
+    var confirmCancelScan by remember { mutableStateOf(false) }
+
+    if (confirmCancelScan) {
+        com.reiux.lumen.ui.components.ExpressiveAlertDialog(
+            onDismissRequest = { confirmCancelScan = false },
+            icon = Icons.Rounded.Close,
+            title = stringResource(R.string.dialog_cancel_scan_title),
+            tone = com.reiux.lumen.ui.components.ExpressiveDialogTone.ERROR,
+            confirmText = stringResource(R.string.btn_cancel_scan),
+            onConfirm = {
+                confirmCancelScan = false
+                onCancelScan()
+            },
+            dismissText = stringResource(R.string.btn_keep_going),
+            onDismissAction = { confirmCancelScan = false }
+        ) {
+            Text(
+                text = stringResource(R.string.dialog_cancel_scan_message),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
+    if (confirmCancelBackup) {
+        com.reiux.lumen.ui.components.ExpressiveAlertDialog(
+            onDismissRequest = { confirmCancelBackup = false },
+            icon = Icons.Rounded.Close,
+            title = stringResource(R.string.dialog_cancel_backup_title),
+            tone = com.reiux.lumen.ui.components.ExpressiveDialogTone.ERROR,
+            confirmText = stringResource(R.string.btn_cancel_backup),
+            onConfirm = {
+                confirmCancelBackup = false
+                onCancelBackup()
+            },
+            dismissText = stringResource(R.string.btn_keep_going),
+            onDismissAction = { confirmCancelBackup = false }
+        ) {
+            Text(
+                text = stringResource(R.string.dialog_cancel_backup_message),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
     if (accountBlock != null) {
         com.reiux.lumen.ui.components.AccountBlockCard(
             block = accountBlock,
@@ -1583,7 +1630,7 @@ private fun HeroBackupCard(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 ExpressiveTonalButton(
-                    onClick = onCancelScan,
+                    onClick = { confirmCancelScan = true },
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
                 ) {
                     Text(stringResource(R.string.btn_cancel_scan), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
@@ -1845,7 +1892,7 @@ private fun HeroBackupCard(
                         }
 
                         ExpressiveTonalButton(
-                            onClick = onCancelBackup,
+                            onClick = { confirmCancelBackup = true },
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f),
                                 contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -1929,7 +1976,7 @@ private fun HeroBackupCard(
                         }
 
                         ExpressiveTonalButton(
-                            onClick = onCancelBackup,
+                            onClick = { confirmCancelBackup = true },
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f),
                                 contentColor = MaterialTheme.colorScheme.onErrorContainer
