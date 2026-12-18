@@ -88,6 +88,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -250,6 +251,7 @@ private sealed interface WebGalleryRow {
 fun LumenGalleryScreen(
     onOpenAccounts: () -> Unit,
     modifier: Modifier = Modifier,
+    onCopyToTeleDrive: ((List<GooglePhotosWebItem>, GooglePhotosWebAlbum?) -> Unit)? = null,
     galleryViewModel: LumenGalleryViewModel = viewModel()
 ) {
     val state by galleryViewModel.uiState.collectAsStateWithLifecycle()
@@ -423,6 +425,16 @@ fun LumenGalleryScreen(
                                                         galleryViewModel.downloadOrShareItems(selectedItems, shareAfter = true)
                                                     }
                                                 )
+                                                if (onCopyToTeleDrive != null) {
+                                                    DropdownMenuItem(
+                                                        leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null) },
+                                                        text = { Text("Copy to TeleDrive") },
+                                                        onClick = {
+                                                            showOverflowMenu = false
+                                                            onCopyToTeleDrive(selectedItems, state.activeAlbum)
+                                                        }
+                                                    )
+                                                }
                                             }
                                             if (state.inTrash) {
                                                 DropdownMenuItem(
@@ -584,6 +596,17 @@ fun LumenGalleryScreen(
                                                         }
                                                     )
                                                 }
+                                            }
+                                            val albumToCopy = state.activeAlbum
+                                            if (albumToCopy != null && onCopyToTeleDrive != null) {
+                                                DropdownMenuItem(
+                                                    leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null) },
+                                                    text = { Text("Copy album to TeleDrive") },
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        onCopyToTeleDrive(emptyList(), albumToCopy)
+                                                    }
+                                                )
                                             }
                                             DropdownMenuItem(
                                                 leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
@@ -1111,6 +1134,9 @@ fun LumenGalleryScreen(
             onRemoveLocation = galleryViewModel::removeItemLocation,
             onSave = { item -> galleryViewModel.downloadOrShareItem(item, shareAfter = false) },
             onShare = { item -> galleryViewModel.downloadOrShareItem(item, shareAfter = true) },
+            onCopyToTeleDrive = onCopyToTeleDrive?.let { copy ->
+                { item -> copy(listOf(item), state.activeAlbum) }
+            },
             onTrashOrRestore = { item ->
                 if (state.inTrash) galleryViewModel.restoreFromTrash(listOf(item))
                 else galleryViewModel.moveToTrash(listOf(item))
@@ -1387,6 +1413,7 @@ private fun GPhotosFullscreenViewer(
     onRemoveLocation: (GooglePhotosWebItem) -> Unit,
     onSave: (GooglePhotosWebItem) -> Unit,
     onShare: (GooglePhotosWebItem) -> Unit,
+    onCopyToTeleDrive: ((GooglePhotosWebItem) -> Unit)? = null,
     onTrashOrRestore: (GooglePhotosWebItem) -> Unit,
     onPermanentlyDelete: (GooglePhotosWebItem) -> Unit,
     onDismiss: () -> Unit
@@ -1608,6 +1635,16 @@ private fun GPhotosFullscreenViewer(
                                         onSave(currentItem)
                                     }
                                 )
+                                if (onCopyToTeleDrive != null) {
+                                    DropdownMenuItem(
+                                        leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null) },
+                                        text = { Text("Copy to TeleDrive") },
+                                        onClick = {
+                                            showOverflow = false
+                                            onCopyToTeleDrive(currentItem)
+                                        }
+                                    )
+                                }
                                 if (currentItem.isVideo) {
                                     DropdownMenuItem(
                                         leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },

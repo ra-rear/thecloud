@@ -73,6 +73,8 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.drdisagree.teledrive.domain.model.TransferState
 import com.drdisagree.teledrive.domain.model.TransferTask
+import com.drdisagree.teledrive.presentation.copy.CopyRunUi
+import com.drdisagree.teledrive.presentation.copy.CopyStage
 import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import com.drdisagree.teledrive.presentation.components.glass.GlassStyles
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassBackdrop
@@ -108,6 +110,7 @@ fun UnifiedLiveIsland(
     teledrivePausedTransfers: List<TransferTask>,
     lumenStatus: LumenLiveStatus?,
     lumenDownloadStatus: LumenDownloadStatus? = null,
+    gphotosCopyRun: CopyRunUi? = null,
     onCancelLumenDownload: () -> Unit = {},
     onPauseTeledrive: () -> Unit,
     onResumeTeledrive: () -> Unit,
@@ -120,36 +123,65 @@ fun UnifiedLiveIsland(
         val tdRunning = teledriveTransfers.filter { it.state == TransferState.RUNNING }
         val tdActiveCount = teledriveTransfers.size
         val tdPausedCount = teledrivePausedTransfers.size
-        if (tdActiveCount > 0 || tdPausedCount > 0) {
-            val allPaused = tdActiveCount == 0 && tdPausedCount > 0
+        val copyRun = gphotosCopyRun?.takeIf { it.active || it.paused }
+        val copyDownloading = copyRun?.items?.count {
+            it.downloadStage == CopyStage.DOWNLOADING || it.downloadStage == CopyStage.PAUSED
+        } ?: 0
+        val copyUploading = copyRun?.items?.count {
+            it.uploadStage == CopyStage.UPLOADING || it.uploadStage == CopyStage.PAUSED
+        } ?: 0
+        val copyDownloadSpeed = copyRun?.items?.sumOf { it.downloadSpeed } ?: 0L
+        if (tdActiveCount > 0 || tdPausedCount > 0 || copyRun != null) {
+            val transferPaused = tdActiveCount == 0 && tdPausedCount > 0
+            val allPaused = if (copyRun != null) {
+                copyRun.paused && tdActiveCount == 0
+            } else {
+                transferPaused
+            }
             val totalBytes = teledriveTransfers.sumOf { it.sizeBytes.coerceAtLeast(0L) }
-            val transferredBytes = teledriveTransfers.sumOf { it.transferredBytes.coerceIn(0L, it.sizeBytes.coerceAtLeast(0L)) }
-            val percent = if (totalBytes > 0L) ((transferredBytes * 100L) / totalBytes).toInt().coerceIn(0, 100) else 0
-            val speedBps = tdRunning.sumOf { it.speedBytesPerSecond.coerceAtLeast(0L) }
-            val fileCount = tdActiveCount + tdPausedCount
-            val taskTypes = (teledriveTransfers + teledrivePausedTransfers).map { it.type }
-            val allIncoming = taskTypes.isNotEmpty() && taskTypes.all { it.isIncoming }
-            val allOutgoing = taskTypes.isNotEmpty() && taskTypes.all { !it.isIncoming }
-            val taskNoun = when {
-                allIncoming -> "download"
-                allOutgoing -> "upload"
-                else -> "transfer"
+            val transferredBytes = teledriveTransfers.sumOf {
+                it.transferredBytes.coerceIn(0L, it.sizeBytes.coerceAtLeast(0L))
             }
-            val taskGerund = when {
-                allIncoming -> "downloading"
-                allOutgoing -> "uploading"
-                else -> "transferring"
+            val transferPercent = if (totalBytes > 0L) {
+                ((transferredBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
+            } else {
+                0
             }
+            val percent = copyRun?.percent ?: transferPercent
+            val speedBps = tdRunning.sumOf { it.speedBytesPerSecond.coerceAtLeast(0L) } +
+                    copyDownloadSpeed
+            val incomingCount = (teledriveTransfers + teledrivePausedTransfers)
+                .count { it.type.isIncoming }
+            val outgoingCount = tdActiveCount + tdPausedCount - incomingCount
+            val downloadingCount = incomingCount + copyDownloading
+            val uploadingCount = outgoingCount + copyUploading
+            val fileCount = maxOf(tdActiveCount + tdPausedCount, copyRun?.total ?: 0)
+            val downloadLeg = downloadingCount > 0
+            val uploadLeg = uploadingCount > 0
             val status = when {
-                allPaused && allIncoming -> "Download paused"
-                allPaused && allOutgoing -> "Upload paused"
-                allPaused -> "Transfers paused"
-                allIncoming -> "Downloading"
-                allOutgoing -> "Uploading"
+                allPaused && downloadLeg && !uploadLeg -> "Download paused"
+                allPaused && uploadLeg && !downloadLeg -> "Upload paused"
+                allPaused -> "Paused"
+                downloadLeg && uploadLeg -> "Downloading + uploading"
+                downloadLeg -> "Downloading"
+                uploadLeg -> "Uploading"
                 else -> "Transferring"
             }
+            val taskNoun = if (copyRun != null) {
+                "copy"
+            } else if (incomingCount > 0 && outgoingCount == 0) {
+                "download"
+            } else if (outgoingCount > 0 && incomingCount == 0) {
+                "upload"
+            } else {
+                "transfer"
+            }
             val detail = buildString {
-                append(fileLabel(fileCount))
+                val legs = buildList {
+                    if (downloadingCount > 0) add("$downloadingCount downloading")
+                    if (uploadingCount > 0) add("$uploadingCount uploading")
+                }
+                if (legs.isEmpty()) append(fileLabel(fileCount)) else append(legs.joinToString(" • "))
                 if (!allPaused && speedBps > 0L) {
                     append(" • ")
                     append(formatSpeed(speedBps))
@@ -164,11 +196,16 @@ fun UnifiedLiveIsland(
                     percent = percent,
                     isPaused = allPaused,
                     accent = MaterialTheme.colorScheme.primary,
-                    icon = Icons.Rounded.CloudUpload,
+                    icon = if (downloadLeg && !uploadLeg) Icons.Rounded.Download else Icons.Rounded.CloudUpload,
                     onPauseToggle = if (allPaused) onResumeTeledrive else onPauseTeledrive,
                     onCancel = onCancelTeledrive,
                     taskNoun = taskNoun,
-                    taskGerund = taskGerund
+                    taskGerund = when {
+                        copyRun != null -> "copying"
+                        taskNoun == "download" -> "downloading"
+                        taskNoun == "upload" -> "uploading"
+                        else -> "transferring"
+                    }
                 )
             )
         }
@@ -428,7 +465,7 @@ fun UnifiedLiveIsland(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Upload details",
+                                    text = "Transfer details",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f)

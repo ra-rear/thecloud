@@ -195,6 +195,7 @@ fun TeleDriveApp(
     onSyncLumen: () -> Unit = {},
     liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit) -> Unit)? = null,
     lumenContent: (@Composable () -> Unit)? = null,
+    overlayContent: (@Composable () -> Unit)? = null,
     viewModel: AppViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -432,6 +433,7 @@ fun TeleDriveApp(
                         controller = appUpdater
                     )
                 }
+                overlayContent?.invoke()
             }
         }
     }

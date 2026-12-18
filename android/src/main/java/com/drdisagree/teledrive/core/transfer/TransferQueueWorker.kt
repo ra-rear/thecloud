@@ -22,6 +22,7 @@ import com.drdisagree.teledrive.domain.model.TransferState
 import com.drdisagree.teledrive.domain.model.TransferType
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.presentation.common.Formatters
+import com.drdisagree.teledrive.presentation.MainActivity
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -69,7 +70,12 @@ class TransferQueueWorker(
             ).also { progress.cancel() }
         }
         return when (result) {
-            TransferDrainResult.COMPLETED -> Result.success()
+            TransferDrainResult.COMPLETED ->
+                // A transfer queued while the drain was finishing would otherwise sit
+                // QUEUED until the next kick, which may never come (the unique-work chain
+                // can be cancelled as a whole when the system stops this worker).
+                if (drainer.hasRunnableWork()) Result.retry() else Result.success()
+
             TransferDrainResult.INTERRUPTED -> Result.retry()
         }
     }
@@ -83,7 +89,7 @@ class TransferQueueWorker(
                 percent = 0,
                 indeterminate = true,
                 pauseIntent = actionIntent(TransferActionReceiver.ACTION_PAUSE_TRANSFERS, REQ_PAUSE),
-                cancelIntent = actionIntent(TransferActionReceiver.ACTION_CANCEL_TRANSFERS, REQ_CANCEL)
+                cancelIntent = confirmCancelIntent(REQ_CANCEL)
             )
         } else {
             baseNotification()
@@ -97,7 +103,7 @@ class TransferQueueWorker(
                 .addAction(
                     android.R.drawable.ic_menu_close_clear_cancel,
                     applicationContext.getString(R.string.notification_action_cancel),
-                    actionIntent(TransferActionReceiver.ACTION_CANCEL_TRANSFERS, REQ_CANCEL)
+                    confirmCancelIntent(REQ_CANCEL)
                 )
                 .build()
         }
@@ -125,8 +131,10 @@ class TransferQueueWorker(
         val finished = seen.filter { it.id !in activeIds }
         val total = seen.size
         val position = (finished.size + 1).coerceAtMost(total)
-        val uploading = active.any { it.type.isUpload }
-        val downloading = active.any { !it.type.isUpload }
+        // Only what is actually running decides the wording; a queued upload must not make a
+        // running download look like an upload.
+        val uploading = running.any { it.type.isUpload }
+        val downloading = running.any { !it.type.isUpload }
 
         val title = when {
             uploading && downloading -> applicationContext.getString(
@@ -162,7 +170,7 @@ class TransferQueueWorker(
         val subText = if (speed > 0) "$percent% · ${Formatters.speed(speed)}" else "$percent%"
 
         val pauseIntent = actionIntent(TransferActionReceiver.ACTION_PAUSE_TRANSFERS, REQ_PAUSE)
-        val cancelIntent = actionIntent(TransferActionReceiver.ACTION_CANCEL_TRANSFERS, REQ_CANCEL)
+        val cancelIntent = confirmCancelIntent(REQ_CANCEL)
 
         if (Build.VERSION.SDK_INT >= 36) {
             return buildApi36Notification(
@@ -268,6 +276,24 @@ class TransferQueueWorker(
         )
     }
 
+    /** Cancel opens the app so the existing confirmation dialog decides, instead of acting at once. */
+    private fun confirmCancelIntent(requestCode: Int): PendingIntent {
+        val intent = Intent(applicationContext, MainActivity::class.java).apply {
+            action = AppNotifications.ACTION_CONFIRM_CANCEL
+            putExtra(
+                AppNotifications.EXTRA_CANCEL_TARGET,
+                AppNotifications.CANCEL_TARGET_TRANSFERS
+            )
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        return PendingIntent.getActivity(
+            applicationContext,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     private fun baseNotification(): NotificationCompat.Builder =
         NotificationCompat.Builder(applicationContext, AppNotifications.CHANNEL_TRANSFERS)
             .setSmallIcon(R.drawable.ic_notification)
@@ -302,3 +328,4 @@ class TransferQueueWorker(
         private const val PROGRESS_INTERVAL_MS = 900L
     }
 }
+

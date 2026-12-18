@@ -1168,6 +1168,18 @@ class GooglePhotosWebClient(context: Context) {
         account: GoogleAccount,
         url: String,
         block: (InputStream, String?, Long) -> T
+    ): T = openAuthenticatedDownload(account, url) { input, mime, length, _ ->
+        block(input, mime, length)
+    }
+
+    /**
+     * Like [openAuthenticatedStream], but the block also receives the file name from the
+     * response's Content-Disposition header - the original name of the photo or video.
+     */
+    suspend fun <T> openAuthenticatedDownload(
+        account: GoogleAccount,
+        url: String,
+        block: (InputStream, String?, Long, String?) -> T
     ): T = withContext(Dispatchers.IO) {
         val client = httpClientFor(account.email)
         val req = Request.Builder()
@@ -1179,9 +1191,13 @@ class GooglePhotosWebClient(context: Context) {
             if (!resp.isSuccessful) throw IOException("Download failed: HTTP ${resp.code}")
             val body = resp.body ?: throw IOException("Empty response body")
             val mime = body.contentType()?.toString()
-            block(body.byteStream(), mime, body.contentLength())
+            val fileName = resp.header("Content-Disposition")?.let(::fileNameFromDisposition)
+            block(body.byteStream(), mime, body.contentLength(), fileName)
         }
     }
+
+    private fun fileNameFromDisposition(disposition: String): String? =
+        parseContentDispositionFileName(disposition)
 
     /**
      * The metadata RPC often omits the file name, but the download response carries it in

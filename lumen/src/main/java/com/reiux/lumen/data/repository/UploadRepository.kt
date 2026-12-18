@@ -132,6 +132,9 @@ class UploadRepository(
     private val jobLock = Any()
     private val speedTracker = UploadSpeedTracker()
     private val albumCreationLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+
+    /** Album keys resolved during this process, even when the saved-key format check rejects them. */
+    private val resolvedAlbumKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val remoteDedupMutex = Mutex()
     private var lastRemoteDedupTime = 0L
 
@@ -145,6 +148,39 @@ class UploadRepository(
                         pruneQueuedItemsForDisabledFolders(disabledFolders)
                     }
                 }
+        }
+
+        // Watchdog: a worker that dies can leave items claimed with no job running, and
+        // nothing would ever pick them up again. Put them back and restart the queue.
+        scope.launch {
+            while (true) {
+                delay(UPLOAD_WATCHDOG_INTERVAL_MS)
+                val stuck = synchronized(_queue) {
+                    _queue.value
+                        .filter {
+                            it.status == UploadStatus.HASHING ||
+                                    it.status == UploadStatus.CHECKING ||
+                                    it.status == UploadStatus.UPLOADING ||
+                                    it.status == UploadStatus.COMMITTING
+                        }
+                        .map { it.id }
+                        .toSet()
+                }
+                if (stuck.isEmpty()) continue
+                val jobActive = synchronized(jobLock) { uploadJob?.isActive == true }
+                if (jobActive) continue
+                val account = accountRepository?.selectedAccount?.value ?: continue
+                LumenLogger.w("UploadEngine") {
+                    "Upload watchdog: ${stuck.size} claimed items with no running job, restarting"
+                }
+                requeueItems(stuck)
+                startQueue(
+                    account,
+                    settingsRepository.settings.value.storageSaverQuality,
+                    settingsRepository.settings.value.useQuota
+                )
+                delay(UPLOAD_WATCHDOG_INTERVAL_MS)
+            }
         }
     }
 
@@ -738,6 +774,50 @@ class UploadRepository(
         removedPaths.forEach { path ->
             MediaFileReader.cleanupStagedFile(context, File(path))
         }
+    }
+
+    /**
+     * Puts claimed items back in the queue. A worker that died (process reclaim, cancelled
+     * job) can leave items in HASHING/CHECKING/UPLOADING/COMMITTING with no job running, and
+     * nothing else ever picks them up.
+     */
+    fun requeueItems(itemIds: Set<String>) {
+        if (itemIds.isEmpty()) return
+        synchronized(_queue) {
+            _queue.value = _queue.value.map { item ->
+                val claimed = item.status == UploadStatus.HASHING ||
+                        item.status == UploadStatus.CHECKING ||
+                        item.status == UploadStatus.UPLOADING ||
+                        item.status == UploadStatus.COMMITTING
+                if (item.id in itemIds && claimed) {
+                    item.copy(status = UploadStatus.QUEUED, bytesUploaded = 0L)
+                } else {
+                    item
+                }
+            }
+            _currentUploadingItem.value = getActiveUploadingItem()
+        }
+        LumenLogger.i("UploadEngine") { "Re-queued ${itemIds.size} claimed items" }
+    }
+
+    /** Cancels only the given queue items; the rest of the queue keeps running. */
+    fun cancelItems(itemIds: Set<String>) {
+        if (itemIds.isEmpty()) return
+        val removedPaths = mutableListOf<String>()
+        synchronized(_queue) {
+            val (kept, removed) = _queue.value.partition { item ->
+                item.id !in itemIds ||
+                        item.status == UploadStatus.COMPLETED ||
+                        item.status == UploadStatus.SKIPPED
+            }
+            _queue.value = kept
+            removed.filter { it.id in itemIds }.forEach { removedPaths.add(it.filePath) }
+            _currentUploadingItem.value = getActiveUploadingItem()
+        }
+        removedPaths.forEach { path ->
+            MediaFileReader.cleanupStagedFile(context, File(path))
+        }
+        LumenLogger.i("UploadEngine") { "Cancelled ${removedPaths.size} queue items" }
     }
 
     fun retryFailedItems(itemIds: Set<String>) {
@@ -1853,7 +1933,7 @@ class UploadRepository(
 
         if (albumMode == com.reiux.lumen.data.model.AlbumTargetMode.NONE) return
 
-        val rawTitle = when (albumMode) {
+        var rawTitle = when (albumMode) {
             com.reiux.lumen.data.model.AlbumTargetMode.AUTO_FOLDER_NAME -> {
                 if (item.targetAlbumMode != com.reiux.lumen.data.model.AlbumTargetMode.NONE) {
                     val currentMonth = java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.US).format(java.util.Date())
@@ -1871,7 +1951,7 @@ class UploadRepository(
             else -> return
         }
 
-        val albumTitleOrKey = photosClient.resolveAlbumInput(rawTitle)
+        var albumTitleOrKey = photosClient.resolveAlbumInput(rawTitle)
         if (albumTitleOrKey.isBlank()) return
 
         val keyRegex = Regex("AF1Qip[A-Za-z0-9_-]+")
@@ -1916,13 +1996,30 @@ class UploadRepository(
                 if (customNickname != null) {
                     settingsRepository.saveAlbumMediaKey(accountEmail, customNickname, albumTitleOrKey)
                 }
+                return
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                handle404(e)
-                throw e
+                // A stale key must not fail every retry forever: fall back to the title,
+                // which re-resolves the album (or recreates it once) below.
+                val title = customNickname?.takeIf { it.isNotBlank() }
+                val is404 = e.message?.let { msg ->
+                    msg.contains("404") ||
+                            msg.contains("Requested entity was not found") ||
+                            msg.contains("NOT_FOUND")
+                } == true
+                if (!is404 || title == null) {
+                    handle404(e)
+                    throw e
+                }
+                LumenLogger.w("UploadEngine", opId = opId) {
+                    "Album key is gone, falling back to the album title '$title'"
+                }
+                settingsRepository.markAlbumMissing(accountEmail, albumTitleOrKey)
+                rewriteQueuedAlbumKey(accountEmail, albumTitleOrKey, title)
+                albumTitleOrKey = title
+                rawTitle = title
             }
-            return
         }
 
         var albumMediaKey = settingsRepository.getAlbumMediaKey(accountEmail, albumTitleOrKey)
@@ -1938,6 +2035,11 @@ class UploadRepository(
                 albumMediaKey = settingsRepository.getAlbumMediaKey(accountEmail, albumTitleOrKey)
                 if (albumMediaKey != null && !albumMediaKey.startsWith("AF1Qip") && !keyRegex.matches(albumMediaKey)) {
                     albumMediaKey = null
+                }
+                // One resolution per title per process: even when the saved key is rejected
+                // by the format check, the next item must not create the album again.
+                if (albumMediaKey.isNullOrEmpty()) {
+                    albumMediaKey = resolvedAlbumKeys[lockKey]
                 }
 
                 if (albumMediaKey.isNullOrEmpty()) {
@@ -1964,6 +2066,7 @@ class UploadRepository(
                         LumenLogger.i("UploadEngine", opId = opId) { "Found existing Google Photos album '${matchedAlbum.title}' albumMediaKey=${matchedAlbum.mediaKey} for account $accountEmail" }
                         val mKey = matchedAlbum.mediaKey
                         albumMediaKey = mKey
+                        resolvedAlbumKeys[lockKey] = mKey
                         settingsRepository.saveAlbumMediaKey(accountEmail, albumTitleOrKey, mKey)
                         if (!customNickname.isNullOrBlank()) {
                             settingsRepository.saveAlbumMediaKey(accountEmail, customNickname, mKey)
@@ -1972,6 +2075,7 @@ class UploadRepository(
                         LumenLogger.i("UploadEngine", opId = opId) { "Creating new Google Photos album '$albumTitleOrKey' with initial mediaKey=$mediaKey for account $accountEmail..." }
                         try {
                             val createdKey = photosClient.createAlbum(token, albumTitleOrKey, initialMediaKey = mediaKey, opId = opId)
+                            resolvedAlbumKeys[lockKey] = createdKey
                             settingsRepository.saveAlbumMediaKey(accountEmail, albumTitleOrKey, createdKey)
                             if (!customNickname.isNullOrBlank()) {
                                 settingsRepository.saveAlbumMediaKey(accountEmail, customNickname, createdKey)
@@ -1992,7 +2096,7 @@ class UploadRepository(
                             ) {
                                 "Failed to create new album '$albumTitleOrKey': ${createErr.message}"
                             }
-                            throw IOException("Failed to create new album in Google Photos", createErr)
+                            throw IOException("Failed to create album '$albumTitleOrKey': ${createErr.message}", createErr)
                         }
                     }
                 }
@@ -2008,6 +2112,21 @@ class UploadRepository(
             } catch (e: Exception) {
                 handle404(e)
                 throw e
+            }
+        }
+    }
+
+    /** Points queued items that hold a dead album key at the album title instead. */
+    private fun rewriteQueuedAlbumKey(accountEmail: String, staleKey: String, title: String) {
+        synchronized(_queue) {
+            _queue.value = _queue.value.map { qItem ->
+                val sameAccount = (qItem.accountEmail ?: accountEmail)
+                    .equals(accountEmail, ignoreCase = true)
+                if (sameAccount && qItem.customAlbumName == staleKey) {
+                    qItem.copy(customAlbumName = title)
+                } else {
+                    qItem
+                }
             }
         }
     }
@@ -2201,6 +2320,7 @@ class UploadRepository(
 
     companion object {
         const val ALBUM_SYNC_BATCH_SIZE = 50
+        private const val UPLOAD_WATCHDOG_INTERVAL_MS = 10_000L
 
         internal fun isEligibleForPostBackupDeletion(
             item: UploadItem,

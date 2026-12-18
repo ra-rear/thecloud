@@ -118,6 +118,12 @@ class AppNotifications(
         const val ACTION_OPEN_DESTINATION = "${BuildConfig.APPLICATION_ID}.OPEN"
         const val EXTRA_DESTINATION = "destination"
         const val EXTRA_VERSION = "version"
+
+        /** Notification cancel actions open the app so the cancel can be confirmed first. */
+        const val ACTION_CONFIRM_CANCEL = "${BuildConfig.APPLICATION_ID}.CONFIRM_CANCEL"
+        const val EXTRA_CANCEL_TARGET = "cancel_target"
+        const val CANCEL_TARGET_TRANSFERS = "transfers"
+        const val CANCEL_TARGET_LUMEN = "lumen"
         const val DESTINATION_TRANSFERS = NotificationDestinations.TRANSFERS
         const val DESTINATION_FILES = NotificationDestinations.FILES
         const val DESTINATION_NOTE = NotificationDestinations.NOTE
