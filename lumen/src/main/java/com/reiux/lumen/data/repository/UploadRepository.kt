@@ -184,10 +184,11 @@ class UploadRepository(
             }
         }
 
-        restoreQueue()
-
-        // Keep the on-disk snapshot fresh so a killed process can resume the queue.
+        // Restore the persisted queue once construction is complete (the fields it
+        // touches are declared later in the class), then keep the snapshot fresh so a
+        // killed process can resume the queue.
         scope.launch {
+            restoreQueue()
             var lastWritten = ""
             while (true) {
                 delay(QUEUE_SNAPSHOT_INTERVAL_MS)
