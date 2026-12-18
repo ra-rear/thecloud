@@ -75,6 +75,9 @@ class TransferRepositoryImpl(
     override fun observeActiveDownloads(): Flow<List<TransferTask>> =
         transferDao.observeActiveDownloads().map { list -> list.map { it.toDomain() } }
 
+    override suspend fun latestForFile(fileId: String): TransferTask? =
+        transferDao.latestForFile(fileId)?.toDomain()
+
     override suspend fun enqueueUpload(fileId: String, priority: Int): AppResult<String> =
         enqueue(fileId, TransferType.UPLOAD, priority)
 

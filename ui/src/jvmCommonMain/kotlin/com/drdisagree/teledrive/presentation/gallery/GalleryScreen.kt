@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.Download
@@ -111,6 +112,8 @@ import com.drdisagree.teledrive.presentation.common.Formatters
 import com.drdisagree.teledrive.presentation.common.add
 import com.drdisagree.teledrive.presentation.common.isInitialLoad
 import com.drdisagree.teledrive.presentation.common.rememberPosition
+import com.drdisagree.teledrive.presentation.copy.LocalGPhotosUpload
+import com.drdisagree.teledrive.presentation.copy.UploadToGPhotosRequest
 import com.drdisagree.teledrive.presentation.components.ActionMenu
 import com.drdisagree.teledrive.presentation.components.BottomBarSnackbarHost
 import com.drdisagree.teledrive.presentation.components.CollectionShortcuts
@@ -430,6 +433,7 @@ fun GalleryScreen(
         mediaGridState.rememberPosition(viewModel.listPosition, media.itemCount)
     }
     val lifted by rememberToolbarLift(scrolled)
+    val gphotosUpload = LocalGPhotosUpload.current
     val selectionActions = if (state.selectionMode) {
         val storage = buildList {
             if (state.capabilities.canDownload) {
@@ -438,6 +442,18 @@ fun GalleryScreen(
                         label = stringResource(Res.string.common_download),
                         icon = Icons.Filled.Download
                     ) { viewModel.downloadSelected() }
+                )
+            }
+            if (gphotosUpload != null) {
+                add(
+                    MenuAction(
+                        label = "Copy to G-photos",
+                        icon = Icons.Filled.CloudUpload
+                    ) {
+                        gphotosUpload.onRequestUpload(
+                            UploadToGPhotosRequest(fileIds = state.selection.toList())
+                        )
+                    }
                 )
             }
             if (state.capabilities.canUpload) {
@@ -578,11 +594,21 @@ fun GalleryScreen(
     val albumRename by viewModel.albumRename.collectAsStateWithLifecycle()
     val albumInfo by viewModel.albumInfo.collectAsStateWithLifecycle()
     val albumActions = albumFolder?.let { folder ->
-        val storage = listOf(
+        val storage = listOfNotNull(
             MenuAction(
                 label = stringResource(Res.string.common_download),
                 icon = Icons.Filled.Download
-            ) { viewModel.downloadAlbum(folder.id) }
+            ) { viewModel.downloadAlbum(folder.id) },
+            gphotosUpload?.let { uploader ->
+                MenuAction(
+                    label = "Copy album to G-photos",
+                    icon = Icons.Filled.CloudUpload
+                ) {
+                    uploader.onRequestUpload(
+                        UploadToGPhotosRequest(folderId = folder.id, folderName = folder.name)
+                    )
+                }
+            }
         )
         val organize = listOf(
             MenuAction(

@@ -121,6 +121,16 @@ interface FileRepository {
         displayName: String? = null
     ): AppResult<DriveFile>
 
+    /**
+     * Files that may already hold the same content: same name and size, or the same content
+     * hash. Only rows with a remote copy, so a server-side copy is always possible.
+     */
+    suspend fun findTransferMatches(
+        name: String,
+        sizeBytes: Long,
+        contentHash: String?
+    ): List<DriveFile>
+
     fun observeFilesByIds(ids: List<String>): Flow<List<DriveFile>>
 
     suspend fun filesByIds(ids: List<String>): List<DriveFile>

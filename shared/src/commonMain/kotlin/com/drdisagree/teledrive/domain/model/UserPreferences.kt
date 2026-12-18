@@ -89,6 +89,9 @@ data class UserPreferences(
 
     val transferConcurrency: Int = 2,
     val transferRetryCount: Int = 3,
+
+    /** Keeps a copy retrying failed files until they are done instead of giving up. */
+    val copyRetryUntilDone: Boolean = true,
     val allowMeteredTransfers: Boolean = true,
     val debugLogging: Boolean = false,
 

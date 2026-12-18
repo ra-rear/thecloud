@@ -789,48 +789,63 @@ class GooglePhotosClient(
 
     suspend fun listAlbums(bearerToken: String, opId: String? = null): List<GoogleAlbum> = withContext(Dispatchers.IO) {
         try {
-            val request = Request.Builder()
-                .url("https://photoslibrary.googleapis.com/v1/albums?pageSize=50")
-                .get()
-                .header("Authorization", "Bearer $bearerToken")
-                .header("User-Agent", PHOTOS_USER_AGENT)
-                .build()
-
-            val start = System.currentTimeMillis()
-            val respBytes = httpClient.newCall(request).execute().use { response ->
-                val bytes = readBoundedResponseBytes(response)
-                val duration = System.currentTimeMillis() - start
-
-                logNetwork(
-                    method = "GET",
-                    url = "https://photoslibrary.googleapis.com/v1/albums",
-                    reqSize = 0L,
-                    code = response.code,
-                    respSize = bytes.size.toLong(),
-                    durationMs = duration,
-                    opId = opId,
-                    errBody = if (!response.isSuccessful) bytes.decodeToString() else null
-                )
-
-                if (!response.isSuccessful) {
-                    handleResponseError(response, bytes, "ListAlbums")
-                }
-                bytes
-            }
-
-            val jsonStr = respBytes.decodeToString()
-            val jsonObj = org.json.JSONObject(jsonStr)
-            val albumsArr = jsonObj.optJSONArray("albums") ?: return@withContext emptyList()
-
             val result = mutableListOf<GoogleAlbum>()
-            for (i in 0 until albumsArr.length()) {
-                val a = albumsArr.getJSONObject(i)
-                val id = a.optString("id")
-                val title = a.optString("title")
-                if (id.isNotEmpty() && title.isNotEmpty()) {
-                    result.add(GoogleAlbum(id, title))
+            var pageToken: String? = null
+            var pages = 0
+            // Every page: a title lookup that misses an album further down the list would
+            // otherwise create a duplicate album instead of adding to the existing one.
+            do {
+                val url = buildString {
+                    append("https://photoslibrary.googleapis.com/v1/albums?pageSize=50")
+                    pageToken?.let {
+                        append("&pageToken=")
+                        append(java.net.URLEncoder.encode(it, "UTF-8"))
+                    }
                 }
-            }
+                val request = Request.Builder()
+                    .url(url)
+                    .get()
+                    .header("Authorization", "Bearer $bearerToken")
+                    .header("User-Agent", PHOTOS_USER_AGENT)
+                    .build()
+
+                val start = System.currentTimeMillis()
+                val respBytes = httpClient.newCall(request).execute().use { response ->
+                    val bytes = readBoundedResponseBytes(response)
+                    val duration = System.currentTimeMillis() - start
+
+                    logNetwork(
+                        method = "GET",
+                        url = "https://photoslibrary.googleapis.com/v1/albums",
+                        reqSize = 0L,
+                        code = response.code,
+                        respSize = bytes.size.toLong(),
+                        durationMs = duration,
+                        opId = opId,
+                        errBody = if (!response.isSuccessful) bytes.decodeToString() else null
+                    )
+
+                    if (!response.isSuccessful) {
+                        handleResponseError(response, bytes, "ListAlbums")
+                    }
+                    bytes
+                }
+
+                val jsonObj = org.json.JSONObject(respBytes.decodeToString())
+                val albumsArr = jsonObj.optJSONArray("albums")
+                if (albumsArr != null) {
+                    for (i in 0 until albumsArr.length()) {
+                        val a = albumsArr.getJSONObject(i)
+                        val id = a.optString("id")
+                        val title = a.optString("title")
+                        if (id.isNotEmpty() && title.isNotEmpty()) {
+                            result.add(GoogleAlbum(id, title))
+                        }
+                    }
+                }
+                pageToken = jsonObj.optString("nextPageToken")
+                    .takeIf { it.isNotBlank() && it != "null" }
+            } while (pageToken != null && ++pages < MAX_ALBUM_LIST_PAGES)
             result
         } catch (e: CancellationException) {
             throw e
@@ -847,6 +862,7 @@ class GooglePhotosClient(
     companion object {
         private const val TAG = "GooglePhotosClient"
         private const val MAX_DECOMPRESSED_BYTES = 16 * 1024 * 1024 // 16 MB limit against zip bombs / oversized payloads
+        private const val MAX_ALBUM_LIST_PAGES = 40
         const val PHOTOS_USER_AGENT = "com.google.android.apps.photos/49029607 (Linux; U; Android 9; Pixel XL; en_US; Build/PQ2A.190205.001; Cronet/127.0.6510.5) (gzip)"
         const val INTERACTIVE_UPLOAD_ENDPOINT = "https://photos.googleapis.com/data/upload/uploadmedia/interactive"
         const val REMOTE_HASH_CHECK_ENDPOINT = "https://photosdata-pa.googleapis.com/6439526531001121323/5084965799730810217"

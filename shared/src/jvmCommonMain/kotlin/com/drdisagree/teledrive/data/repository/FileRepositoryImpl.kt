@@ -595,8 +595,7 @@ class FileRepositoryImpl(
         localPath: String,
         folderId: String?,
         displayName: String?
-    ): AppResult<DriveFile> {
-        val source = File(localPath)
+    ): AppResult<DriveFile> {        val source = File(localPath)
         if (!source.exists() || !source.isFile) return AppResult.Failure(AppError.NotFound)
         fileDao.byLocalPath(localPath, activeChannel.id())?.takeIf { it.trashedAt == null }?.let {
             if (it.messageId == null || holdsSameContent(it, source)) {
@@ -631,6 +630,14 @@ class FileRepositoryImpl(
         fileDao.upsert(entity)
         return AppResult.Success(entity.toDomain())
     }
+
+    override suspend fun findTransferMatches(
+        name: String,
+        sizeBytes: Long,
+        contentHash: String?
+    ): List<DriveFile> =
+        fileDao.transferMatches(name, sizeBytes, contentHash, activeChannel.id())
+            .map { it.toDomain() }
 
     override fun observeFilesByIds(ids: List<String>): Flow<List<DriveFile>> {
         if (ids.isEmpty()) return flowOf(emptyList())

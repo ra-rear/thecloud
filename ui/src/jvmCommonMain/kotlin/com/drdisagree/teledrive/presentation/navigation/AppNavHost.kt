@@ -15,6 +15,8 @@ import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.album_not_in_folder
 import com.drdisagree.teledrive.presentation.channels.ChannelsScreen
 import com.drdisagree.teledrive.presentation.collection.CollectionScreen
+import com.drdisagree.teledrive.presentation.copy.CopyDirection
+import com.drdisagree.teledrive.presentation.copy.CopyStatusScreen
 import com.drdisagree.teledrive.presentation.files.FilesScreen
 import com.drdisagree.teledrive.presentation.gallery.GalleryScreen
 import com.drdisagree.teledrive.presentation.gallery.ARCHIVED_ALBUM_ID
@@ -122,6 +124,9 @@ fun AppNavHost(
                         navController.navigateOnce(
                             Route.SettingsSection(SettingsSectionType.BACKUP.name)
                         )
+                    },
+                    onOpenCopyStatus = { direction ->
+                        navController.navigateOnce(Route.CopyStatus(direction.name))
                     }
                 )
             }
@@ -230,6 +235,14 @@ fun AppNavHost(
         }
         composable<Route.Transfers> {
             TransfersScreen(onBack = { navController.popBackStackOnce() })
+        }
+        composable<Route.CopyStatus> { entry ->
+            val route = entry.toRoute<Route.CopyStatus>()
+            CopyStatusScreen(
+                direction = runCatching { CopyDirection.valueOf(route.direction) }
+                    .getOrDefault(CopyDirection.TO_TELEDRIVE),
+                onBack = { navController.popBackStackOnce() }
+            )
         }
         composable<Route.Search> {
             SearchScreen(
