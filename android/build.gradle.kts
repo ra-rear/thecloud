@@ -51,6 +51,10 @@ android {
 
     val ciKeystore = System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
     val localKeystore = file("teledrive-flow-release.jks")
+    // F-Droid (and other distro) builds have no upstream keystore: they sign the
+    // APK themselves. Only wire the release signing config when a key is present,
+    // otherwise assembleRelease must still produce an (unsigned) APK.
+    val hasReleaseKeystore = ciKeystore != null || localKeystore.exists()
     signingConfigs {
         create("release") {
             if (ciKeystore != null) {
@@ -79,7 +83,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release")
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         create("review") {
             initWith(getByName("release"))
