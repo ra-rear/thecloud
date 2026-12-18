@@ -135,6 +135,9 @@ class UploadRepository(
 
     /** Album keys resolved during this process, even when the saved-key format check rejects them. */
     private val resolvedAlbumKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Albums that just rejected an add/create (e.g. a broken system album), with an expiry. */
+    private val albumFailureUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val remoteDedupMutex = Mutex()
     private var lastRemoteDedupTime = 0L
     private val queueStore = File(context.filesDir, "upload_queue.json")
@@ -1987,37 +1990,27 @@ class UploadRepository(
 
         val keyRegex = Regex("AF1Qip[A-Za-z0-9_-]+")
         
-        fun handle404(e: Exception) {
+        fun handle404(e: Exception): Boolean {
             val msg = e.message ?: ""
-            if (msg.contains("404") || msg.contains("Requested entity was not found") || msg.contains("NOT_FOUND")) {
-                LumenLogger.e("UploadEngine", opId = opId) { "Target album no longer exists in Google Photos!" }
-                if (rawTitle.isNotBlank()) {
-                    settingsRepository.markAlbumMissing(accountEmail, rawTitle)
-                }
-                synchronized(_queue) {
-                    val folders = settingsRepository.getFoldersForAccount(accountEmail)
-                    _queue.value = _queue.value.map { qItem ->
-                        val sameAccount = (qItem.accountEmail ?: accountEmail).equals(accountEmail, ignoreCase = true)
-                        val isPending = qItem.status == UploadStatus.QUEUED
-                        val matchesDirect = qItem.customAlbumName == rawTitle || qItem.customAlbumNickname == rawTitle
-                        val qCheckPath = qItem.originalFilePath ?: qItem.filePath
-                        val matchesFolder = qItem.targetAlbumMode == com.reiux.lumen.data.model.AlbumTargetMode.NONE &&
-                            folders.any { f ->
-                                f.enabled && (f.customAlbumName == rawTitle || f.customAlbumNickname == rawTitle) &&
-                                    com.reiux.lumen.util.FolderWatcherManager.isPathMatchingFolder(qCheckPath, f)
-                            }
-                        if (sameAccount && isPending && (matchesDirect || matchesFolder)) {
-                            qItem.copy(
-                                status = UploadStatus.STOPPED,
-                                error = "Album not found in Google Photos"
-                            )
-                        } else {
-                            qItem
-                        }
-                    }
-                }
-                throw IOException("Target album no longer exists in Google Photos")
+            val is404 = msg.contains("404") ||
+                    msg.contains("Requested entity was not found") ||
+                    msg.contains("NOT_FOUND")
+            if (!is404) return false
+            LumenLogger.e("UploadEngine", opId = opId) { "Target album no longer exists in Google Photos!" }
+            if (rawTitle.isNotBlank()) {
+                settingsRepository.markAlbumMissing(accountEmail, rawTitle)
             }
+            // Remember it so the next files don't hammer Google, and let the media
+            // upload finish: it is already in the timeline, only the album is broken.
+            rememberAlbumFailure(accountEmail, rawTitle, albumTitleOrKey)
+            return true
+        }
+
+        if (albumRecentlyFailed(accountEmail, albumTitleOrKey, rawTitle) != null) {
+            LumenLogger.w("UploadEngine", opId = opId) {
+                "Album '$albumTitleOrKey' recently rejected by Google, saving to the timeline only"
+            }
+            return
         }
 
         if (albumTitleOrKey.startsWith("AF1Qip") || keyRegex.matches(albumTitleOrKey)) {
@@ -2040,7 +2033,7 @@ class UploadRepository(
                             msg.contains("NOT_FOUND")
                 } == true
                 if (!is404 || title == null) {
-                    handle404(e)
+                    if (handle404(e)) return
                     throw e
                 }
                 LumenLogger.w("UploadEngine", opId = opId) {
@@ -2048,8 +2041,9 @@ class UploadRepository(
                 }
                 settingsRepository.markAlbumMissing(accountEmail, albumTitleOrKey)
                 rewriteQueuedAlbumKey(accountEmail, albumTitleOrKey, title)
-                albumTitleOrKey = title
-                rawTitle = title
+                rememberAlbumFailure(accountEmail, albumTitleOrKey, title)
+                // One attempt per file: the next ones skip the broken album quickly.
+                return
             }
         }
 
@@ -2159,10 +2153,9 @@ class UploadRepository(
                                 ) {
                                     "Failed to create new album '$albumTitleOrKey': ${createErr.message}"
                                 }
-                                throw IOException(
-                                    "Failed to create album '$albumTitleOrKey': ${createErr.message}",
-                                    createErr
-                                )
+                                rememberAlbumFailure(accountEmail, albumTitleOrKey, rawTitle)
+                                // The media is in the timeline already; don't fail it over the album.
+                                return
                             }
                         }
                     }
@@ -2177,7 +2170,7 @@ class UploadRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                handle404(e)
+                if (handle404(e)) return
                 throw e
             }
         }
@@ -2271,6 +2264,28 @@ class UploadRepository(
 
     private fun org.json.JSONObject.optStringOrNull(key: String): String? =
         if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+
+    private fun albumMemoKey(accountEmail: String, albumRef: String): String =
+        "${accountEmail.lowercase()}:${albumRef.lowercase().trim()}"
+
+    private fun albumRecentlyFailed(accountEmail: String, vararg refs: String): String? {
+        val now = System.currentTimeMillis()
+        for (ref in refs) {
+            if (ref.isBlank()) continue
+            val key = albumMemoKey(accountEmail, ref)
+            val until = albumFailureUntil[key] ?: continue
+            if (until > now) return ref
+            albumFailureUntil.remove(key)
+        }
+        return null
+    }
+
+    private fun rememberAlbumFailure(accountEmail: String, vararg refs: String) {
+        val until = System.currentTimeMillis() + ALBUM_FAILURE_MEMO_MS
+        refs.filter { it.isNotBlank() }.forEach {
+            albumFailureUntil[albumMemoKey(accountEmail, it)] = until
+        }
+    }
 
     /** Points queued items that hold a dead album key at the album title instead. */
     private fun rewriteQueuedAlbumKey(accountEmail: String, staleKey: String, title: String) {
@@ -2478,6 +2493,7 @@ class UploadRepository(
         const val ALBUM_SYNC_BATCH_SIZE = 50
         private const val UPLOAD_WATCHDOG_INTERVAL_MS = 10_000L
         private const val QUEUE_SNAPSHOT_INTERVAL_MS = 2_000L
+        private const val ALBUM_FAILURE_MEMO_MS = 10 * 60_000L
 
         internal fun isEligibleForPostBackupDeletion(
             item: UploadItem,
