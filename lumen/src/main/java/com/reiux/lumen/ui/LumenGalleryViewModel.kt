@@ -1039,7 +1039,16 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         if (items.isEmpty()) return
         val account = selectedAccount.value ?: return
         val count = items.size
-        viewModelScope.launch {
+        val app = getApplication<Application>()
+        // A download must survive leaving the app: it runs in the process scope and a
+        // foreground service keeps the process alive until the tracker reports it done.
+        // Sharing stays tied to the screen since it hands the result to the system chooser.
+        val scope = if (shareAfter) viewModelScope else LumenEngine.get(app).backgroundScope
+        if (!shareAfter) {
+            LumenDownloadTracker.start(count)
+            startDownloadService(app)
+        }
+        scope.launch {
             _uiState.update {
                 it.copy(
                     busyActionMessage = when {
@@ -1050,17 +1059,25 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                     }
                 )
             }
-            if (shareAfter) {
-                shareItems(account, items)
-            } else {
-                LumenDownloadTracker.start(count)
-                try {
+            try {
+                if (shareAfter) {
+                    shareItems(account, items)
+                } else {
                     saveItemsToDevice(account, items)
-                } finally {
-                    LumenDownloadTracker.finish()
                 }
+            } finally {
+                if (!shareAfter) LumenDownloadTracker.finish()
+                _uiState.update { it.copy(busyActionMessage = null) }
             }
-            _uiState.update { it.copy(busyActionMessage = null) }
+        }
+    }
+
+    private fun startDownloadService(app: Application) {
+        runCatching {
+            androidx.core.content.ContextCompat.startForegroundService(
+                app,
+                Intent(app, com.reiux.lumen.service.GPhotosDownloadService::class.java)
+            )
         }
     }
 

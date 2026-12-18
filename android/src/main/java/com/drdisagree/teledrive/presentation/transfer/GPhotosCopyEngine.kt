@@ -322,6 +322,7 @@ class GPhotosCopyEngine(
         }
 
         val dir = File(File(context.filesDir, ROOT_DIR), runId.toString()).apply { mkdirs() }
+        com.reiux.lumen.util.TransferLabel.active = "Copying"
         val sourceItems = LinkedHashMap<String, GooglePhotosWebItem>()
         items.forEach { sourceItems[it.mediaKey] = it }
         ctx = RunContext(
@@ -1227,6 +1228,7 @@ class GPhotosCopyEngine(
 
     private suspend fun finishRun() {
         withContext(NonCancellable) {
+            com.reiux.lumen.util.TransferLabel.active = null
             itemTransferIds.values.toList().forEach { id ->
                 runCatching { transferRepository.cancel(id) }
             }
