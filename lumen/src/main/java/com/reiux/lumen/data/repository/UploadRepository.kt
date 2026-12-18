@@ -2116,17 +2116,53 @@ class UploadRepository(
                         } catch (ae: com.reiux.lumen.util.AuthFailureException) {
                             throw ae
                         } catch (createErr: Exception) {
-                            LumenLogger.log(
-                                level = LogLevel.ERROR,
-                                tag = "UploadEngine",
-                                opId = opId,
-                                tr = createErr,
-                                fileName = item.fileName,
-                                userMessage = "Failed to create new album in Google Photos: ${createErr.message}"
-                            ) {
-                                "Failed to create new album '$albumTitleOrKey': ${createErr.message}"
+                            // The album may exist even though the listing that just
+                            // missed it was stale, or Google rejects the create:
+                            // re-list once before giving up.
+                            val relisted = try {
+                                photosClient.listAlbums(token, opId = opId)
+                                    .firstOrNull {
+                                        it.title.equals(albumTitleOrKey, ignoreCase = true)
+                                    }
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (e: Exception) {
+                                null
                             }
-                            throw IOException("Failed to create album '$albumTitleOrKey': ${createErr.message}", createErr)
+                            if (relisted != null) {
+                                LumenLogger.w("UploadEngine", opId = opId) {
+                                    "CreateAlbum failed (${createErr.message}), but '${relisted.title}' exists - using ${relisted.mediaKey}"
+                                }
+                                albumMediaKey = relisted.mediaKey
+                                resolvedAlbumKeys[lockKey] = relisted.mediaKey
+                                settingsRepository.saveAlbumMediaKey(
+                                    accountEmail,
+                                    albumTitleOrKey,
+                                    relisted.mediaKey
+                                )
+                                if (!customNickname.isNullOrBlank()) {
+                                    settingsRepository.saveAlbumMediaKey(
+                                        accountEmail,
+                                        customNickname,
+                                        relisted.mediaKey
+                                    )
+                                }
+                            } else {
+                                LumenLogger.log(
+                                    level = LogLevel.ERROR,
+                                    tag = "UploadEngine",
+                                    opId = opId,
+                                    tr = createErr,
+                                    fileName = item.fileName,
+                                    userMessage = "Failed to create new album in Google Photos: ${createErr.message}"
+                                ) {
+                                    "Failed to create new album '$albumTitleOrKey': ${createErr.message}"
+                                }
+                                throw IOException(
+                                    "Failed to create album '$albumTitleOrKey': ${createErr.message}",
+                                    createErr
+                                )
+                            }
                         }
                     }
                 }
