@@ -155,15 +155,22 @@ fun GPhotosCopyHomeCard(
     }
 }
 
-private fun cardTitle(run: CopyRunUi): String = if (run.direction == CopyDirection.TO_GPHOTOS) {
-    when {
+private fun cardTitle(run: CopyRunUi): String = when (run.direction) {
+    CopyDirection.TO_GPHOTOS -> when {
         run.active && run.paused -> "Sending paused"
         run.active -> "Sending to G-photos"
         run.failed > 0 -> "Send finished with errors"
         else -> "Send finished"
     }
-} else {
-    when {
+
+    CopyDirection.TO_DEVICE -> when {
+        run.active && run.paused -> "Download paused"
+        run.active -> "Downloading from G-photos"
+        run.failed > 0 -> "Download finished with errors"
+        else -> "Download finished"
+    }
+
+    CopyDirection.TO_TELEDRIVE -> when {
         run.active && run.paused -> "Copy paused"
         run.active -> "Copying from G-photos"
         run.resumable -> "Copy paused"
@@ -172,8 +179,8 @@ private fun cardTitle(run: CopyRunUi): String = if (run.direction == CopyDirecti
     }
 }
 
-private fun cardSubtitle(run: CopyRunUi): String = if (run.direction == CopyDirection.TO_GPHOTOS) {
-    when {
+private fun cardSubtitle(run: CopyRunUi): String = when (run.direction) {
+    CopyDirection.TO_GPHOTOS -> when {
         run.active && run.paused -> run.destination ?: "G-photos"
         run.active -> run.currentName ?: run.destination ?: "G-photos"
         else -> buildString {
@@ -182,8 +189,18 @@ private fun cardSubtitle(run: CopyRunUi): String = if (run.direction == CopyDire
             append(Formatters.bytes(run.totalBytes))
         }
     }
-} else {
-    when {
+
+    CopyDirection.TO_DEVICE -> when {
+        run.active && run.paused -> run.destination ?: "Device gallery"
+        run.active -> run.currentName ?: run.destination ?: "Device gallery"
+        else -> buildString {
+            append(run.destination ?: "Device gallery")
+            append(" · ")
+            append(Formatters.bytes(run.totalBytes))
+        }
+    }
+
+    CopyDirection.TO_TELEDRIVE -> when {
         run.active && run.paused -> run.destination ?: "TeleDrive"
         run.active -> run.currentName ?: run.destination ?: "TeleDrive"
         run.resumable -> "The app was closed - tap Resume to continue"
@@ -196,7 +213,8 @@ private fun cardSubtitle(run: CopyRunUi): String = if (run.direction == CopyDire
 }
 
 private fun countsLine(run: CopyRunUi): String = buildString {
-    append("${run.completed} done")
+    append("${run.completed} ")
+    append(if (run.direction == CopyDirection.TO_DEVICE) "saved" else "done")
     if (run.skipped > 0) append(" · ${run.skipped} already there")
     if (run.failed > 0) append(" · ${run.failed} failed")
     append(" · ${run.finished}/${run.total}")

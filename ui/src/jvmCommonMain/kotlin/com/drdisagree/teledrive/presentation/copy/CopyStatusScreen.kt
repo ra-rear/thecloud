@@ -88,7 +88,15 @@ fun CopyStatusScreen(
                     }
                 },
                 title = {
-                    GlassToolbarTitle { Text("Copy status") }
+                    GlassToolbarTitle {
+                        Text(
+                            if (direction == CopyDirection.TO_DEVICE) {
+                                "Download status"
+                            } else {
+                                "Copy status"
+                            }
+                        )
+                    }
                 }
             )
         }
@@ -133,11 +141,20 @@ fun CopyStatusScreen(
         }
         if (confirmCancelAll) {
             ConfirmDialog(
-                title = if (direction == CopyDirection.TO_GPHOTOS) "Cancel sending?" else "Cancel copy?",
-                message = if (direction == CopyDirection.TO_GPHOTOS) {
-                    "Downloading, uploading and queued files of this send will be cancelled. Files already in G-photos stay there."
-                } else {
-                    "Downloading, uploading and queued files of this copy will be cancelled. Files already copied stay in TeleDrive."
+                title = when (direction) {
+                    CopyDirection.TO_GPHOTOS -> "Cancel sending?"
+                    CopyDirection.TO_DEVICE -> "Cancel download?"
+                    CopyDirection.TO_TELEDRIVE -> "Cancel copy?"
+                },
+                message = when (direction) {
+                    CopyDirection.TO_GPHOTOS ->
+                        "Downloading, uploading and queued files of this send will be cancelled. Files already in G-photos stay there."
+
+                    CopyDirection.TO_DEVICE ->
+                        "The download will stop. Files already saved to your device stay there."
+
+                    CopyDirection.TO_TELEDRIVE ->
+                        "Downloading, uploading and queued files of this copy will be cancelled. Files already copied stay in TeleDrive."
                 },
                 confirmLabel = "Cancel",
                 destructive = true,
@@ -182,7 +199,11 @@ fun CopyStatusScreen(
                 )
             }
             if (state.history.isNotEmpty()) {
-                item(key = "history-title") { SectionTitle("Recent copies") }
+                item(key = "history-title") {
+                    SectionTitle(
+                        if (direction == CopyDirection.TO_DEVICE) "Recent downloads" else "Recent copies"
+                    )
+                }
                 item(key = "history") { HistoryCard(state.history) }
             }
         }
@@ -205,9 +226,9 @@ private fun ProgressHeader(run: CopyRunUi) {
         ) {
             Text(
                 text = when (run.direction) {
-                    CopyDirection.TO_GPHOTOS -> "TeleDrive â†’ G-photos"
-                    CopyDirection.TO_DEVICE -> "G-photos â†’ device"
-                    CopyDirection.TO_TELEDRIVE -> "G-photos â†’ TeleDrive"
+                    CopyDirection.TO_GPHOTOS -> "TeleDrive → G-photos"
+                    CopyDirection.TO_DEVICE -> "G-photos → device"
+                    CopyDirection.TO_TELEDRIVE -> "G-photos → TeleDrive"
                 },
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
@@ -231,7 +252,7 @@ private fun ProgressHeader(run: CopyRunUi) {
             )
             Text(
                 text = "${run.finished} of ${run.total} files" +
-                        " Â· ${Formatters.bytes(run.doneBytes)} / ${Formatters.bytes(run.totalBytes)}",
+                        " · ${Formatters.bytes(run.doneBytes)} / ${Formatters.bytes(run.totalBytes)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -355,7 +376,7 @@ private fun SummaryCard(run: CopyRunUi) {
             )
             SummaryLine(
                 label = if (run.direction == CopyDirection.TO_DEVICE) "Saved" else "Copied",
-                value = "${run.completed} Â· ${Formatters.bytes(run.doneBytes)}"
+                value = "${run.completed} · ${Formatters.bytes(run.doneBytes)}"
             )
             SummaryLine(
                 label = "Skipped (already there)",
@@ -498,8 +519,8 @@ private fun HistoryCard(history: List<CopyHistoryUi>) {
                     Text(
                         text = buildString {
                             append("${entry.completed}/${entry.total}")
-                            if (entry.skipped > 0) append(" Â· ${entry.skipped} skipped")
-                            if (entry.failed > 0) append(" Â· ${entry.failed} failed")
+                            if (entry.skipped > 0) append(" · ${entry.skipped} skipped")
+                            if (entry.failed > 0) append(" · ${entry.failed} failed")
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = if (entry.failed > 0) {
@@ -522,11 +543,11 @@ private fun itemStatus(item: CopyItemUi, direction: CopyDirection): String = whe
     item.stage == CopyStage.CANCELLED -> "Cancelled"
     item.stage == CopyStage.PAUSED -> "Paused"
     item.stage == CopyStage.UPLOADING ->
-        "Uploading Â· ${Formatters.percent(item.uploadFraction)}" +
+        "Uploading · ${Formatters.percent(item.uploadFraction)}" +
                 item.uploadState?.let { " ($it)" }.orEmpty()
 
     item.stage == CopyStage.DOWNLOADING ->
-        "Downloading Â· ${Formatters.bytes(item.downloadedBytes)}" +
+        "Downloading · ${Formatters.bytes(item.downloadedBytes)}" +
                 if (item.downloadTotal > 0) " / ${Formatters.bytes(item.downloadTotal)}" else ""
 
     item.downloadedBytes > 0 && item.downloadedBytes >= item.downloadTotal ->
