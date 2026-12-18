@@ -137,6 +137,7 @@ class UploadRepository(
     private val resolvedAlbumKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val remoteDedupMutex = Mutex()
     private var lastRemoteDedupTime = 0L
+    private val queueStore = File(context.filesDir, "upload_queue.json")
 
     init {
         scope.launch {
@@ -180,6 +181,30 @@ class UploadRepository(
                     settingsRepository.settings.value.useQuota
                 )
                 delay(UPLOAD_WATCHDOG_INTERVAL_MS)
+            }
+        }
+
+        restoreQueue()
+
+        // Keep the on-disk snapshot fresh so a killed process can resume the queue.
+        scope.launch {
+            var lastWritten = ""
+            while (true) {
+                delay(QUEUE_SNAPSHOT_INTERVAL_MS)
+                val snapshot = synchronized(_queue) { _queue.value }
+                val json = queueToJson(snapshot).toString()
+                if (json != lastWritten) {
+                    lastWritten = json
+                    runCatching {
+                        queueStore.parentFile?.mkdirs()
+                        val tmp = File(queueStore.parentFile, "${queueStore.name}.tmp")
+                        tmp.writeText(json)
+                        if (!tmp.renameTo(queueStore)) {
+                            queueStore.delete()
+                            tmp.renameTo(queueStore)
+                        }
+                    }
+                }
             }
         }
     }
@@ -2116,6 +2141,95 @@ class UploadRepository(
         }
     }
 
+    // ---------------------------------------------------------------------------------------
+    // Queue persistence: a killed process resumes its uploads on the next start
+    // ---------------------------------------------------------------------------------------
+
+    private fun restoreQueue() {
+        val restored = runCatching {
+            if (!queueStore.isFile) return
+            val arr = org.json.JSONArray(queueStore.readText())
+            buildList {
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { add(itemFromJson(it)) }
+                }
+            }
+        }.getOrNull().orEmpty()
+        if (restored.isEmpty()) return
+
+        val alive = restored
+            .filter { File(it.filePath).exists() }
+            .filter { it.status != UploadStatus.COMPLETED && it.status != UploadStatus.SKIPPED }
+            .map {
+                val claimed = it.status == UploadStatus.HASHING ||
+                        it.status == UploadStatus.CHECKING ||
+                        it.status == UploadStatus.UPLOADING ||
+                        it.status == UploadStatus.COMMITTING
+                if (claimed) it.copy(status = UploadStatus.QUEUED, bytesUploaded = 0L) else it
+            }
+        if (alive.isEmpty()) {
+            queueStore.delete()
+            return
+        }
+        _queue.value = alive
+        LumenLogger.i("UploadEngine") { "Restored ${alive.size} uploads after a restart" }
+        val account = accountRepository?.selectedAccount?.value ?: return
+        if (alive.any { it.status == UploadStatus.QUEUED }) {
+            startQueue(
+                account,
+                settingsRepository.settings.value.storageSaverQuality,
+                settingsRepository.settings.value.useQuota
+            )
+        }
+    }
+
+    private fun queueToJson(queue: List<UploadItem>): org.json.JSONArray =
+        org.json.JSONArray().apply { queue.forEach { put(itemToJson(it)) } }
+
+    private fun itemToJson(item: UploadItem): org.json.JSONObject = org.json.JSONObject().apply {
+        put("id", item.id)
+        put("filePath", item.filePath)
+        put("fileName", item.fileName)
+        put("fileSize", item.fileSize)
+        put("status", item.status.name)
+        put("bytesUploaded", item.bytesUploaded)
+        put("error", item.error ?: org.json.JSONObject.NULL)
+        put("mediaKey", item.mediaKey ?: org.json.JSONObject.NULL)
+        put("targetAlbumMode", item.targetAlbumMode.name)
+        put("customAlbumName", item.customAlbumName ?: org.json.JSONObject.NULL)
+        put("customAlbumNickname", item.customAlbumNickname ?: org.json.JSONObject.NULL)
+        put("accountEmail", item.accountEmail ?: org.json.JSONObject.NULL)
+        put("originalFilePath", item.originalFilePath ?: org.json.JSONObject.NULL)
+        put("storageSaver", item.storageSaver)
+        put("useQuota", item.useQuota)
+        put("allowDeleteAfterBackup", item.allowDeleteAfterBackup)
+    }
+
+    private fun itemFromJson(json: org.json.JSONObject): UploadItem = UploadItem(
+        id = json.getString("id"),
+        filePath = json.getString("filePath"),
+        fileName = json.optString("fileName"),
+        fileSize = json.optLong("fileSize"),
+        status = runCatching { UploadStatus.valueOf(json.optString("status")) }
+            .getOrDefault(UploadStatus.QUEUED),
+        bytesUploaded = json.optLong("bytesUploaded"),
+        error = json.optStringOrNull("error"),
+        mediaKey = json.optStringOrNull("mediaKey"),
+        targetAlbumMode = runCatching {
+            com.reiux.lumen.data.model.AlbumTargetMode.valueOf(json.optString("targetAlbumMode"))
+        }.getOrDefault(com.reiux.lumen.data.model.AlbumTargetMode.NONE),
+        customAlbumName = json.optStringOrNull("customAlbumName"),
+        customAlbumNickname = json.optStringOrNull("customAlbumNickname"),
+        accountEmail = json.optStringOrNull("accountEmail"),
+        originalFilePath = json.optStringOrNull("originalFilePath"),
+        storageSaver = json.optBoolean("storageSaver"),
+        useQuota = json.optBoolean("useQuota"),
+        allowDeleteAfterBackup = json.optBoolean("allowDeleteAfterBackup")
+    )
+
+    private fun org.json.JSONObject.optStringOrNull(key: String): String? =
+        if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+
     /** Points queued items that hold a dead album key at the album title instead. */
     private fun rewriteQueuedAlbumKey(accountEmail: String, staleKey: String, title: String) {
         synchronized(_queue) {
@@ -2321,6 +2435,7 @@ class UploadRepository(
     companion object {
         const val ALBUM_SYNC_BATCH_SIZE = 50
         private const val UPLOAD_WATCHDOG_INTERVAL_MS = 10_000L
+        private const val QUEUE_SNAPSHOT_INTERVAL_MS = 2_000L
 
         internal fun isEligibleForPostBackupDeletion(
             item: UploadItem,
