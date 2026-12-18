@@ -72,6 +72,9 @@ class LumenEngine private constructor(private val appContext: Context) {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** Process-wide scope for work that must outlive the screen that started it. */
+    val backgroundScope: CoroutineScope get() = appScope
+
     private val _liveStatus = MutableStateFlow<LumenLiveStatus?>(null)
     val liveStatus: StateFlow<LumenLiveStatus?> = _liveStatus.asStateFlow()
     private val cacheClearHooks = CopyOnWriteArraySet<() -> Unit>()

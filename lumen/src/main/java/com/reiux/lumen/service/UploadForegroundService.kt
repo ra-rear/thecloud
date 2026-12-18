@@ -481,10 +481,14 @@ class UploadForegroundService : Service() {
                 createConfirmCancelPendingIntent(context, REQUEST_CODE_CANCEL)
             } else null
 
+            // A copy in progress is one operation (download + upload): show it as such
+            // instead of "uploading".
+            val displayTitle = com.reiux.lumen.util.TransferLabel.active ?: title
+
             if (Build.VERSION.SDK_INT >= 36) {
                 return createApi36ProgressNotification(
                     context = context,
-                    title = title,
+                    title = displayTitle,
                     text = text,
                     subText = subText,
                     publicText = publicText,
@@ -510,7 +514,7 @@ class UploadForegroundService : Service() {
                 .build()
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setContentTitle(title)
+                .setContentTitle(displayTitle)
                 .setContentText(text)
                 .setSmallIcon(com.reiux.lumen.R.drawable.ic_lumen_notification)
                 .setOngoing(true)

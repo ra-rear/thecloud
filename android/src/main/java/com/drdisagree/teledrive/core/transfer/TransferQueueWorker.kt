@@ -136,7 +136,7 @@ class TransferQueueWorker(
         val uploading = running.any { it.type.isUpload }
         val downloading = running.any { !it.type.isUpload }
 
-        val title = when {
+        val title = com.reiux.lumen.util.TransferLabel.active ?: when {
             uploading && downloading -> applicationContext.getString(
                 R.string.notification_transferring_many, position, total
             )
