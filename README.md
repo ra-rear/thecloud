@@ -118,9 +118,6 @@ Explore your full Google Photos & Teledrive library and back up privately in one
 
 ## Community
 
-- **Telegram channel:** [@thecloudofficial](https://t.me/thecloudofficial)
-- **Support group:** [The Cloud Support](https://t.me/thecloudsupptort)
-
 ## License & Credits
 
 ### Credits & Acknowledgments
