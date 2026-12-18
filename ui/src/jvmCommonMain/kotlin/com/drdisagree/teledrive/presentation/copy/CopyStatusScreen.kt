@@ -70,6 +70,7 @@ fun CopyStatusScreen(
     val controller = when (direction) {
         CopyDirection.TO_TELEDRIVE -> LocalGPhotosCopy.current
         CopyDirection.TO_GPHOTOS -> LocalGPhotosUpload.current?.status
+        CopyDirection.TO_DEVICE -> LocalGPhotosDownload.current
     }
 
     GlassScaffold(
@@ -175,6 +176,7 @@ fun CopyStatusScreen(
             items(run.items, key = { "item-${it.key}" }) { item ->
                 FileRow(
                     item = item,
+                    direction = run.direction,
                     canCancel = run.active || run.paused || run.resumable,
                     onCancel = { pendingCancelItem = item }
                 )
@@ -202,10 +204,10 @@ private fun ProgressHeader(run: CopyRunUi) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = if (run.direction == CopyDirection.TO_GPHOTOS) {
-                    "TeleDrive → G-photos"
-                } else {
-                    "G-photos → TeleDrive"
+                text = when (run.direction) {
+                    CopyDirection.TO_GPHOTOS -> "TeleDrive â†’ G-photos"
+                    CopyDirection.TO_DEVICE -> "G-photos â†’ device"
+                    CopyDirection.TO_TELEDRIVE -> "G-photos â†’ TeleDrive"
                 },
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
@@ -229,7 +231,7 @@ private fun ProgressHeader(run: CopyRunUi) {
             )
             Text(
                 text = "${run.finished} of ${run.total} files" +
-                        " · ${Formatters.bytes(run.doneBytes)} / ${Formatters.bytes(run.totalBytes)}",
+                        " Â· ${Formatters.bytes(run.doneBytes)} / ${Formatters.bytes(run.totalBytes)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -352,8 +354,8 @@ private fun SummaryCard(run: CopyRunUi) {
                 value = Formatters.bytes(run.totalBytes)
             )
             SummaryLine(
-                label = "Copied",
-                value = "${run.completed} · ${Formatters.bytes(run.doneBytes)}"
+                label = if (run.direction == CopyDirection.TO_DEVICE) "Saved" else "Copied",
+                value = "${run.completed} Â· ${Formatters.bytes(run.doneBytes)}"
             )
             SummaryLine(
                 label = "Skipped (already there)",
@@ -398,6 +400,7 @@ private fun SectionTitle(title: String) {
 @Composable
 private fun FileRow(
     item: CopyItemUi,
+    direction: CopyDirection,
     canCancel: Boolean,
     onCancel: () -> Unit
 ) {
@@ -441,7 +444,7 @@ private fun FileRow(
                     LiquidGlassProgressBar(progress = { item.fraction }, height = 4.dp)
                 }
                 Text(
-                    text = itemStatus(item),
+                    text = itemStatus(item, direction),
                     style = MaterialTheme.typography.labelMedium,
                     color = when {
                         item.isFailed -> MaterialTheme.colorScheme.error
@@ -495,8 +498,8 @@ private fun HistoryCard(history: List<CopyHistoryUi>) {
                     Text(
                         text = buildString {
                             append("${entry.completed}/${entry.total}")
-                            if (entry.skipped > 0) append(" · ${entry.skipped} skipped")
-                            if (entry.failed > 0) append(" · ${entry.failed} failed")
+                            if (entry.skipped > 0) append(" Â· ${entry.skipped} skipped")
+                            if (entry.failed > 0) append(" Â· ${entry.failed} failed")
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = if (entry.failed > 0) {
@@ -511,18 +514,19 @@ private fun HistoryCard(history: List<CopyHistoryUi>) {
     }
 }
 
-private fun itemStatus(item: CopyItemUi): String = when {
+private fun itemStatus(item: CopyItemUi, direction: CopyDirection): String = when {
     item.isFailed -> item.error ?: "Failed"
-    item.stage == CopyStage.COMPLETED -> "Copied"
+    item.stage == CopyStage.COMPLETED ->
+        if (direction == CopyDirection.TO_DEVICE) "Saved to device" else "Copied"
     item.stage == CopyStage.SKIPPED -> "Already in the folder"
     item.stage == CopyStage.CANCELLED -> "Cancelled"
     item.stage == CopyStage.PAUSED -> "Paused"
     item.stage == CopyStage.UPLOADING ->
-        "Uploading · ${Formatters.percent(item.uploadFraction)}" +
+        "Uploading Â· ${Formatters.percent(item.uploadFraction)}" +
                 item.uploadState?.let { " ($it)" }.orEmpty()
 
     item.stage == CopyStage.DOWNLOADING ->
-        "Downloading · ${Formatters.bytes(item.downloadedBytes)}" +
+        "Downloading Â· ${Formatters.bytes(item.downloadedBytes)}" +
                 if (item.downloadTotal > 0) " / ${Formatters.bytes(item.downloadTotal)}" else ""
 
     item.downloadedBytes > 0 && item.downloadedBytes >= item.downloadTotal ->

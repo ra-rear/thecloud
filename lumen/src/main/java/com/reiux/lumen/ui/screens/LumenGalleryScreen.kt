@@ -187,6 +187,10 @@ import com.drdisagree.teledrive.presentation.components.glass.glassSource
 import com.drdisagree.teledrive.presentation.components.glass.liquidGlass
 import com.drdisagree.teledrive.presentation.components.glass.rememberGlassBackdrop
 import com.drdisagree.teledrive.presentation.components.liftedTopAppBarColors
+import com.drdisagree.teledrive.presentation.copy.CopyDirection
+import com.drdisagree.teledrive.presentation.copy.CopyStatusScreen
+import com.drdisagree.teledrive.presentation.copy.GPhotosCopyHomeCard
+import com.drdisagree.teledrive.presentation.copy.LocalGPhotosDownload
 import com.drdisagree.teledrive.presentation.components.pinchZoom
 import com.drdisagree.teledrive.presentation.components.rememberDragSelect
 import com.drdisagree.teledrive.presentation.components.rememberToolbarLift
@@ -290,6 +294,7 @@ fun LumenGalleryScreen(
 
     var showAccountMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showDownloadStatus by remember { mutableStateOf(false) }
     var pendingPermanentDelete by remember { mutableStateOf<List<GooglePhotosWebItem>>(emptyList()) }
     var albumPickerItems by remember { mutableStateOf<List<GooglePhotosWebItem>>(emptyList()) }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -646,6 +651,12 @@ fun LumenGalleryScreen(
                         }
                     )
                 }
+
+                GPhotosCopyHomeCard(
+                    onOpen = { showDownloadStatus = true },
+                    controller = LocalGPhotosDownload.current,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
 
                 // Inline Search Bar & Explore Topics
                 AnimatedVisibility(visible = state.searchOpen) {
@@ -1144,6 +1155,23 @@ fun LumenGalleryScreen(
             onPermanentlyDelete = { item -> pendingPermanentDelete = listOf(item) },
             onDismiss = galleryViewModel::closeViewer
         )
+    }
+
+    if (showDownloadStatus) {
+        Dialog(
+            onDismissRequest = { showDownloadStatus = false },
+            properties = DialogProperties(
+                dismissOnBackPress = true,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            CopyStatusScreen(
+                direction = CopyDirection.TO_DEVICE,
+                onBack = { showDownloadStatus = false }
+            )
+        }
     }
 
     if (albumPickerItems.isNotEmpty()) {

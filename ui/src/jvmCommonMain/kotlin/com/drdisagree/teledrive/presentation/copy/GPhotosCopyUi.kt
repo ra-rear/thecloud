@@ -82,7 +82,7 @@ data class CopyItemUi(
 }
 
 /** Which way a copy run moves media. */
-enum class CopyDirection { TO_TELEDRIVE, TO_GPHOTOS }
+enum class CopyDirection { TO_TELEDRIVE, TO_GPHOTOS, TO_DEVICE }
 
 /** One copy run: a selection or an album heading into one TeleDrive folder. */
 data class CopyRunUi(
@@ -162,3 +162,6 @@ class GPhotosCopyController(
 )
 
 val LocalGPhotosCopy = staticCompositionLocalOf<GPhotosCopyController?> { null }
+
+/** Status of G-photos -> device downloads (the gallery "save" flow). */
+val LocalGPhotosDownload = staticCompositionLocalOf<GPhotosCopyController?> { null }
