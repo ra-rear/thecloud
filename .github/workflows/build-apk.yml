@@ -156,12 +156,21 @@ jobs:
             exit 1
           fi
 
+      - name: Compose release body
+        run: |
+          NOTES_FILE=".github/release-notes/${GITHUB_REF_NAME}.md"
+          {
+            if [ -f "$NOTES_FILE" ]; then
+              cat "$NOTES_FILE"
+              echo
+            fi
+            echo "---"
+            echo "Signed with the same **The Cloud** release key (SHA-256 \`bd:79:9b:3d:29:e8:1c:ce:ec:6f:59:2e:30:c7:28:53:e2:eb:0a:2b:bb:e5:e8:32:07:3c:7a:47:89:00:cd:0e\`, \`arm64-v8a\`, Android 10+)."
+          } > release-body.md
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.apk
-          generate_release_notes: true
           fail_on_unmatched_files: true
-          body: |
-            Signed with the same **The Cloud** release key
-            (SHA-256 `bd:79:9b:3d:29:e8:1c:ce:ec:6f:59:2e:30:c7:28:53:e2:eb:0a:2b:bb:e5:e8:32:07:3c:7a:47:89:00:cd:0e`, `arm64-v8a`, Android 10+).
+          body_path: release-body.md
