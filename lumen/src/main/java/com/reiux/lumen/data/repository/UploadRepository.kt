@@ -135,8 +135,12 @@ class UploadRepository(
 
     /** Album keys resolved during this process, even when the saved-key format check rejects them. */
     private val resolvedAlbumKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Albums that just rejected an add/create (e.g. a broken system album), with an expiry. */
+    private val albumFailureUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val remoteDedupMutex = Mutex()
     private var lastRemoteDedupTime = 0L
+    private val queueStore = File(context.filesDir, "upload_queue.json")
 
     init {
         scope.launch {
@@ -180,6 +184,36 @@ class UploadRepository(
                     settingsRepository.settings.value.useQuota
                 )
                 delay(UPLOAD_WATCHDOG_INTERVAL_MS)
+            }
+        }
+
+        // Restore the persisted queue once construction is complete (the fields it
+        // touches are declared later in the class), then keep the snapshot fresh so a
+        // killed process can resume the queue.
+        scope.launch {
+            restoreQueue()
+            var lastWritten = ""
+            while (true) {
+                delay(QUEUE_SNAPSHOT_INTERVAL_MS)
+                val snapshot = synchronized(_queue) { _queue.value }
+                if (snapshot.isEmpty()) {
+                    if (queueStore.exists()) queueStore.delete()
+                    lastWritten = ""
+                    continue
+                }
+                val json = queueToJson(snapshot).toString()
+                if (json != lastWritten) {
+                    lastWritten = json
+                    runCatching {
+                        queueStore.parentFile?.mkdirs()
+                        val tmp = File(queueStore.parentFile, "${queueStore.name}.tmp")
+                        tmp.writeText(json)
+                        if (!tmp.renameTo(queueStore)) {
+                            queueStore.delete()
+                            tmp.renameTo(queueStore)
+                        }
+                    }
+                }
             }
         }
     }
@@ -1956,37 +1990,27 @@ class UploadRepository(
 
         val keyRegex = Regex("AF1Qip[A-Za-z0-9_-]+")
         
-        fun handle404(e: Exception) {
+        fun handle404(e: Exception): Boolean {
             val msg = e.message ?: ""
-            if (msg.contains("404") || msg.contains("Requested entity was not found") || msg.contains("NOT_FOUND")) {
-                LumenLogger.e("UploadEngine", opId = opId) { "Target album no longer exists in Google Photos!" }
-                if (rawTitle.isNotBlank()) {
-                    settingsRepository.markAlbumMissing(accountEmail, rawTitle)
-                }
-                synchronized(_queue) {
-                    val folders = settingsRepository.getFoldersForAccount(accountEmail)
-                    _queue.value = _queue.value.map { qItem ->
-                        val sameAccount = (qItem.accountEmail ?: accountEmail).equals(accountEmail, ignoreCase = true)
-                        val isPending = qItem.status == UploadStatus.QUEUED
-                        val matchesDirect = qItem.customAlbumName == rawTitle || qItem.customAlbumNickname == rawTitle
-                        val qCheckPath = qItem.originalFilePath ?: qItem.filePath
-                        val matchesFolder = qItem.targetAlbumMode == com.reiux.lumen.data.model.AlbumTargetMode.NONE &&
-                            folders.any { f ->
-                                f.enabled && (f.customAlbumName == rawTitle || f.customAlbumNickname == rawTitle) &&
-                                    com.reiux.lumen.util.FolderWatcherManager.isPathMatchingFolder(qCheckPath, f)
-                            }
-                        if (sameAccount && isPending && (matchesDirect || matchesFolder)) {
-                            qItem.copy(
-                                status = UploadStatus.STOPPED,
-                                error = "Album not found in Google Photos"
-                            )
-                        } else {
-                            qItem
-                        }
-                    }
-                }
-                throw IOException("Target album no longer exists in Google Photos")
+            val is404 = msg.contains("404") ||
+                    msg.contains("Requested entity was not found") ||
+                    msg.contains("NOT_FOUND")
+            if (!is404) return false
+            LumenLogger.e("UploadEngine", opId = opId) { "Target album no longer exists in Google Photos!" }
+            if (rawTitle.isNotBlank()) {
+                settingsRepository.markAlbumMissing(accountEmail, rawTitle)
             }
+            // Remember it so the next files don't hammer Google, and let the media
+            // upload finish: it is already in the timeline, only the album is broken.
+            rememberAlbumFailure(accountEmail, rawTitle, albumTitleOrKey)
+            return true
+        }
+
+        if (albumRecentlyFailed(accountEmail, albumTitleOrKey, rawTitle) != null) {
+            LumenLogger.w("UploadEngine", opId = opId) {
+                "Album '$albumTitleOrKey' recently rejected by Google, saving to the timeline only"
+            }
+            return
         }
 
         if (albumTitleOrKey.startsWith("AF1Qip") || keyRegex.matches(albumTitleOrKey)) {
@@ -2009,7 +2033,7 @@ class UploadRepository(
                             msg.contains("NOT_FOUND")
                 } == true
                 if (!is404 || title == null) {
-                    handle404(e)
+                    if (handle404(e)) return
                     throw e
                 }
                 LumenLogger.w("UploadEngine", opId = opId) {
@@ -2017,8 +2041,9 @@ class UploadRepository(
                 }
                 settingsRepository.markAlbumMissing(accountEmail, albumTitleOrKey)
                 rewriteQueuedAlbumKey(accountEmail, albumTitleOrKey, title)
-                albumTitleOrKey = title
-                rawTitle = title
+                rememberAlbumFailure(accountEmail, albumTitleOrKey, title)
+                // One attempt per file: the next ones skip the broken album quickly.
+                return
             }
         }
 
@@ -2086,17 +2111,52 @@ class UploadRepository(
                         } catch (ae: com.reiux.lumen.util.AuthFailureException) {
                             throw ae
                         } catch (createErr: Exception) {
-                            LumenLogger.log(
-                                level = LogLevel.ERROR,
-                                tag = "UploadEngine",
-                                opId = opId,
-                                tr = createErr,
-                                fileName = item.fileName,
-                                userMessage = "Failed to create new album in Google Photos: ${createErr.message}"
-                            ) {
-                                "Failed to create new album '$albumTitleOrKey': ${createErr.message}"
+                            // The album may exist even though the listing that just
+                            // missed it was stale, or Google rejects the create:
+                            // re-list once before giving up.
+                            val relisted = try {
+                                photosClient.listAlbums(token, opId = opId)
+                                    .firstOrNull {
+                                        it.title.equals(albumTitleOrKey, ignoreCase = true)
+                                    }
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (e: Exception) {
+                                null
                             }
-                            throw IOException("Failed to create album '$albumTitleOrKey': ${createErr.message}", createErr)
+                            if (relisted != null) {
+                                LumenLogger.w("UploadEngine", opId = opId) {
+                                    "CreateAlbum failed (${createErr.message}), but '${relisted.title}' exists - using ${relisted.mediaKey}"
+                                }
+                                albumMediaKey = relisted.mediaKey
+                                resolvedAlbumKeys[lockKey] = relisted.mediaKey
+                                settingsRepository.saveAlbumMediaKey(
+                                    accountEmail,
+                                    albumTitleOrKey,
+                                    relisted.mediaKey
+                                )
+                                if (!customNickname.isNullOrBlank()) {
+                                    settingsRepository.saveAlbumMediaKey(
+                                        accountEmail,
+                                        customNickname,
+                                        relisted.mediaKey
+                                    )
+                                }
+                            } else {
+                                LumenLogger.log(
+                                    level = LogLevel.ERROR,
+                                    tag = "UploadEngine",
+                                    opId = opId,
+                                    tr = createErr,
+                                    fileName = item.fileName,
+                                    userMessage = "Failed to create new album in Google Photos: ${createErr.message}"
+                                ) {
+                                    "Failed to create new album '$albumTitleOrKey': ${createErr.message}"
+                                }
+                                rememberAlbumFailure(accountEmail, albumTitleOrKey, rawTitle)
+                                // The media is in the timeline already; don't fail it over the album.
+                                return
+                            }
                         }
                     }
                 }
@@ -2110,9 +2170,120 @@ class UploadRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                handle404(e)
+                if (handle404(e)) return
                 throw e
             }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Queue persistence: a killed process resumes its uploads on the next start
+    // ---------------------------------------------------------------------------------------
+
+    private fun restoreQueue() {
+        val restored = runCatching {
+            if (!queueStore.isFile) return
+            val arr = org.json.JSONArray(queueStore.readText())
+            buildList {
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { add(itemFromJson(it)) }
+                }
+            }
+        }.getOrNull().orEmpty()
+        if (restored.isEmpty()) return
+
+        val alive = restored
+            .filter { File(it.filePath).exists() }
+            .filter { it.status != UploadStatus.COMPLETED && it.status != UploadStatus.SKIPPED }
+            .map {
+                val claimed = it.status == UploadStatus.HASHING ||
+                        it.status == UploadStatus.CHECKING ||
+                        it.status == UploadStatus.UPLOADING ||
+                        it.status == UploadStatus.COMMITTING
+                if (claimed) it.copy(status = UploadStatus.QUEUED, bytesUploaded = 0L) else it
+            }
+        if (alive.isEmpty()) {
+            queueStore.delete()
+            return
+        }
+        _queue.value = alive
+        LumenLogger.i("UploadEngine") { "Restored ${alive.size} uploads after a restart" }
+        val account = accountRepository?.selectedAccount?.value ?: return
+        if (alive.any { it.status == UploadStatus.QUEUED }) {
+            startQueue(
+                account,
+                settingsRepository.settings.value.storageSaverQuality,
+                settingsRepository.settings.value.useQuota
+            )
+        }
+    }
+
+    private fun queueToJson(queue: List<UploadItem>): org.json.JSONArray =
+        org.json.JSONArray().apply { queue.forEach { put(itemToJson(it)) } }
+
+    private fun itemToJson(item: UploadItem): org.json.JSONObject = org.json.JSONObject().apply {
+        put("id", item.id)
+        put("filePath", item.filePath)
+        put("fileName", item.fileName)
+        put("fileSize", item.fileSize)
+        put("status", item.status.name)
+        put("bytesUploaded", item.bytesUploaded)
+        put("error", item.error ?: org.json.JSONObject.NULL)
+        put("mediaKey", item.mediaKey ?: org.json.JSONObject.NULL)
+        put("targetAlbumMode", item.targetAlbumMode.name)
+        put("customAlbumName", item.customAlbumName ?: org.json.JSONObject.NULL)
+        put("customAlbumNickname", item.customAlbumNickname ?: org.json.JSONObject.NULL)
+        put("accountEmail", item.accountEmail ?: org.json.JSONObject.NULL)
+        put("originalFilePath", item.originalFilePath ?: org.json.JSONObject.NULL)
+        put("storageSaver", item.storageSaver)
+        put("useQuota", item.useQuota)
+        put("allowDeleteAfterBackup", item.allowDeleteAfterBackup)
+    }
+
+    private fun itemFromJson(json: org.json.JSONObject): UploadItem = UploadItem(
+        id = json.getString("id"),
+        filePath = json.getString("filePath"),
+        fileName = json.optString("fileName"),
+        fileSize = json.optLong("fileSize"),
+        status = runCatching { UploadStatus.valueOf(json.optString("status")) }
+            .getOrDefault(UploadStatus.QUEUED),
+        bytesUploaded = json.optLong("bytesUploaded"),
+        error = json.optStringOrNull("error"),
+        mediaKey = json.optStringOrNull("mediaKey"),
+        targetAlbumMode = runCatching {
+            com.reiux.lumen.data.model.AlbumTargetMode.valueOf(json.optString("targetAlbumMode"))
+        }.getOrDefault(com.reiux.lumen.data.model.AlbumTargetMode.NONE),
+        customAlbumName = json.optStringOrNull("customAlbumName"),
+        customAlbumNickname = json.optStringOrNull("customAlbumNickname"),
+        accountEmail = json.optStringOrNull("accountEmail"),
+        originalFilePath = json.optStringOrNull("originalFilePath"),
+        storageSaver = json.optBoolean("storageSaver"),
+        useQuota = json.optBoolean("useQuota"),
+        allowDeleteAfterBackup = json.optBoolean("allowDeleteAfterBackup")
+    )
+
+    private fun org.json.JSONObject.optStringOrNull(key: String): String? =
+        if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+
+    private fun albumMemoKey(accountEmail: String, albumRef: String): String =
+        "${accountEmail.lowercase()}:${albumRef.lowercase().trim()}"
+
+    private fun albumRecentlyFailed(accountEmail: String, vararg refs: String): String? {
+        val now = System.currentTimeMillis()
+        for (ref in refs) {
+            if (ref.isBlank()) continue
+            val key = albumMemoKey(accountEmail, ref)
+            val until = albumFailureUntil[key] ?: continue
+            if (until > now) return ref
+            albumFailureUntil.remove(key)
+        }
+        return null
+    }
+
+    private fun rememberAlbumFailure(accountEmail: String, vararg refs: String) {
+        val until = System.currentTimeMillis() + ALBUM_FAILURE_MEMO_MS
+        refs.filter { it.isNotBlank() }.forEach {
+            albumFailureUntil[albumMemoKey(accountEmail, it)] = until
         }
     }
 
@@ -2321,6 +2492,8 @@ class UploadRepository(
     companion object {
         const val ALBUM_SYNC_BATCH_SIZE = 50
         private const val UPLOAD_WATCHDOG_INTERVAL_MS = 10_000L
+        private const val QUEUE_SNAPSHOT_INTERVAL_MS = 2_000L
+        private const val ALBUM_FAILURE_MEMO_MS = 10 * 60_000L
 
         internal fun isEligibleForPostBackupDeletion(
             item: UploadItem,

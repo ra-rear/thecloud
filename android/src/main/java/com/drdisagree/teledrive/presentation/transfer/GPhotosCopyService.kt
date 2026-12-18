@@ -11,9 +11,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.drdisagree.teledrive.R
-import com.drdisagree.teledrive.presentation.copy.CopyDirection
 import com.drdisagree.teledrive.presentation.copy.CopyRunUi
-import com.drdisagree.teledrive.presentation.copy.CopyStage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -97,23 +95,14 @@ class GPhotosCopyService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         }
-        val downloading = run?.items?.count { it.downloadStage == CopyStage.DOWNLOADING } ?: 0
-        val uploading = run?.items?.count { it.uploadStage == CopyStage.UPLOADING } ?: 0
-        val toGPhotos = run?.direction == CopyDirection.TO_GPHOTOS
+        // One operation, one wording: a copy downloads and uploads at the same time, so the
+        // notification never calls it either.
         val title = when {
-            run == null -> "Copying…"
-            run.paused -> if (toGPhotos) "Sending paused" else "Copy paused"
-            toGPhotos -> "Sending to G-photos · ${run.percent}%"
-            else -> "Copying from G-photos · ${run.percent}%"
+            run == null -> "Copying"
+            run.paused -> "Copying paused"
+            else -> "Copying · ${run.percent}%"
         }
-        // Both legs are always visible: a copy can download and upload at the same time.
-        val text = when {
-            run == null -> "Preparing…"
-            downloading > 0 && uploading > 0 -> "$downloading downloading • $uploading uploading"
-            downloading > 0 -> "Downloading from G-photos"
-            uploading > 0 -> "Uploading to ${if (toGPhotos) "G-photos" else "TeleDrive"}"
-            else -> "Waiting…"
-        }
+        val text = if (run == null) "Preparing…" else "${run.finished} of ${run.total} files"
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
@@ -126,12 +115,7 @@ class GPhotosCopyService : Service() {
         if (contentIntent != null) builder.setContentIntent(contentIntent)
         if (run != null && run.active) {
             builder.setProgress(100, run.percent, false)
-            builder.setSubText(
-                buildString {
-                    append(run.currentName ?: "${run.finished}/${run.total} done")
-                    if (run.failed > 0) append(" • ${run.failed} failed")
-                }
-            )
+            builder.setSubText(run.currentName ?: run.destination ?: "Waiting…")
         } else {
             builder.setProgress(0, 0, true)
         }

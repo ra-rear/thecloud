@@ -1039,28 +1039,32 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         if (items.isEmpty()) return
         val account = selectedAccount.value ?: return
         val count = items.size
+        val app = getApplication<Application>()
+        if (!shareAfter) {
+            // Downloads are owned by the engine so they survive leaving the app and
+            // resume after the process is killed.
+            LumenEngine.get(app).downloadRepository.start(
+                account = account,
+                items = items,
+                album = _uiState.value.activeAlbum
+            )
+            return
+        }
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
-                    busyActionMessage = when {
-                        shareAfter && count == 1 -> "Preparing copy to share..."
-                        shareAfter -> "Preparing $count items to share..."
-                        count == 1 -> "Downloading..."
-                        else -> "Downloading $count items..."
+                    busyActionMessage = if (count == 1) {
+                        "Preparing copy to share..."
+                    } else {
+                        "Preparing $count items to share..."
                     }
                 )
             }
-            if (shareAfter) {
+            try {
                 shareItems(account, items)
-            } else {
-                LumenDownloadTracker.start(count)
-                try {
-                    saveItemsToDevice(account, items)
-                } finally {
-                    LumenDownloadTracker.finish()
-                }
+            } finally {
+                _uiState.update { it.copy(busyActionMessage = null) }
             }
-            _uiState.update { it.copy(busyActionMessage = null) }
         }
     }
 
@@ -1099,98 +1103,21 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    private suspend fun saveItemsToDevice(account: GoogleAccount, items: List<GooglePhotosWebItem>) {
-        var saved = 0
-        var lastError: String? = null
-        for (item in items) {
-            if (LumenDownloadTracker.isCancelRequested()) break
-            runCatching { saveItemToDevice(account, item) }
-                .onSuccess {
-                    saved++
-                    LumenDownloadTracker.itemFinished()
-                }
-                .onFailure { lastError = it.message ?: it.javaClass.simpleName }
-        }
-        when {
-            saved == 0 && LumenDownloadTracker.isCancelRequested() -> showToast("Download cancelled")
-            saved == 0 -> showToast("Action failed: ${lastError ?: "unknown error"}")
-            saved < items.size -> showToast("Downloaded $saved of ${items.size} items")
-            items.size == 1 -> showToast("Downloaded to device gallery")
-            else -> showToast("Downloaded ${items.size} items to device gallery")
-        }
-    }
-
     /**
      * Downloads every item of [album] into a device folder named after the album
      * (`DCIM/The Cloud/<album title>`), keeping photos and videos together.
      */
     fun saveAlbumToDevice(album: GooglePhotosWebAlbum) {
         val account = selectedAccount.value ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(busyActionMessage = "Loading album \"${album.title}\"...") }
-            LumenDownloadTracker.start(0)
-            var total = 0
-            var saved = 0
-            var lastError: String? = null
-            try {
-                val items = mutableListOf<GooglePhotosWebItem>()
-                var pageId: String? = null
-                val seenPages = mutableSetOf<String>()
-                do {
-                    val page = webClient.getAlbumItems(account, album.mediaKey, pageId, album.authKey)
-                    items += page.items
-                    pageId = page.nextPageId?.takeIf { seenPages.add(it) }
-                    _uiState.update {
-                        it.copy(busyActionMessage = "Loading album \"${album.title}\" (${items.size} items)...")
-                    }
-                } while (pageId != null)
-
-                total = items.size
-                LumenDownloadTracker.start(total)
-                val folder = sanitizeFolderName(album.title)
-                for ((index, item) in items.withIndex()) {
-                    if (LumenDownloadTracker.isCancelRequested()) break
-                    _uiState.update {
-                        it.copy(
-                            busyActionMessage =
-                                "Downloading album \"${album.title}\" (${index + 1}/$total)..."
-                        )
-                    }
-                    runCatching { saveItemToDevice(account, item, folder) }
-                        .onSuccess {
-                            saved++
-                            LumenDownloadTracker.itemFinished()
-                        }
-                        .onFailure { lastError = it.message ?: it.javaClass.simpleName }
-                }
-            } catch (err: Throwable) {
-                lastError = err.message ?: err.javaClass.simpleName
-            } finally {
-                LumenDownloadTracker.finish()
-                _uiState.update { it.copy(busyActionMessage = null) }
-            }
-            when {
-                LumenDownloadTracker.isCancelRequested() -> showToast("Download cancelled")
-                total == 0 -> showToast("\"${album.title}\" has no items to download")
-                saved == 0 -> showToast("Action failed: ${lastError ?: "unknown error"}")
-                saved < total -> showToast("Downloaded $saved of $total album items")
-                else -> showToast("Downloaded \"${album.title}\" ($saved items)")
-            }
-        }
+        LumenEngine.get(getApplication()).downloadRepository.startAlbum(account, album)
     }
-
-    private fun sanitizeFolderName(title: String): String =
-        title.trim()
-            .replace(Regex("""[\\/:*?"<>|]"""), "_")
-            .trim('.', ' ')
-            .ifBlank { "Album" }
-            .take(64)
 
     private suspend fun prepareShareCopy(
         account: GoogleAccount,
         item: GooglePhotosWebItem
     ): Pair<File, String> {
-        val plan = resolveDownload(account, item)
+        val plan = LumenEngine.get(getApplication()).downloadRepository
+            .resolveDownload(account, item, _uiState.value.activeAlbum)
         val shareDir = File(getApplication<Application>().cacheDir, "shared_gphotos").apply { mkdirs() }
         val target = webClient.openAuthenticatedDownload(account, plan.url) { input, _, _, headerName ->
             val name = FileNameUtils.sanitize(
@@ -1202,142 +1129,6 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             file
         }
         return target to plan.mime
-    }
-
-    private suspend fun saveItemToDevice(account: GoogleAccount, item: GooglePhotosWebItem, folder: String? = null) {
-        val plan = resolveDownload(account, item)
-        LumenDownloadTracker.setCurrent(plan.name)
-        saveToDownloadsOrPictures(account, plan, item.isVideo, folder)
-    }
-
-    private data class DownloadPlan(
-        val url: String,
-        val name: String,
-        val mime: String,
-        val timestampMs: Long?
-    )
-
-    private suspend fun resolveDownload(
-        account: GoogleAccount,
-        item: GooglePhotosWebItem
-    ): DownloadPlan {
-        val album = _uiState.value.activeAlbum
-        val details = webClient.getItemDetails(account, item.mediaKey, album?.mediaKey, album?.authKey)
-        val downloadUrl = details?.downloadOriginalUrl
-            ?: details?.downloadUrl
-            ?: if (item.isVideo) item.streamVideoFallbackUrl() else "${item.thumbUrl}=d"
-        val defaultExt = if (item.isVideo) "mp4" else "jpg"
-        val stamp = details?.timestampMs?.takeIf { it > 0L }
-            ?: item.creationTimestampMs.takeIf { it > 0L }
-            ?: item.timestampMs.takeIf { it > 0L }
-        val fileName = details?.fileName?.takeIf { it.isNotBlank() }
-            ?: stamp?.let {
-                "GPhotos_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(it))}.$defaultExt"
-            }
-            ?: "GPhotos_${item.mediaKey.takeLast(8)}.$defaultExt"
-        val mime = if (item.isVideo) "video/mp4" else "image/jpeg"
-        return DownloadPlan(downloadUrl, fileName, mime, stamp)
-    }
-
-    private suspend fun saveToDownloadsOrPictures(
-        account: GoogleAccount,
-        plan: DownloadPlan,
-        isVideo: Boolean,
-        folder: String? = null
-    ) = withContext(Dispatchers.IO) {
-        val ctx = getApplication<Application>()
-        val relativeDir = when {
-            folder != null -> "${Environment.DIRECTORY_DCIM}/The Cloud/$folder"
-            isVideo -> "${Environment.DIRECTORY_MOVIES}/The Cloud"
-            else -> "${Environment.DIRECTORY_PICTURES}/The Cloud"
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val collection = if (isVideo) {
-                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            } else {
-                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            }
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, plan.name)
-                put(MediaStore.MediaColumns.MIME_TYPE, plan.mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDir)
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-                plan.timestampMs?.let { stamp ->
-                    put(MediaStore.MediaColumns.DATE_TAKEN, stamp)
-                    put(MediaStore.MediaColumns.DATE_ADDED, stamp / 1000)
-                    put(MediaStore.MediaColumns.DATE_MODIFIED, stamp / 1000)
-                }
-            }
-            val uri = ctx.contentResolver.insert(collection, values)
-                ?: throw IllegalStateException("MediaStore insert failed")
-            try {
-                ctx.contentResolver.openOutputStream(uri)?.use { out ->
-                    webClient.openAuthenticatedDownload(account, plan.url) { input, _, _, headerName ->
-                        // The server's name is the original one; the metadata RPC may not
-                        // have it, so fix the display name once it is known.
-                        headerName?.takeIf { it.isNotBlank() }?.let { name ->
-                            if (name != plan.name) {
-                                ctx.contentResolver.update(
-                                    uri,
-                                    ContentValues().apply {
-                                        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                                    },
-                                    null,
-                                    null
-                                )
-                            }
-                        }
-                        copyWithProgress(input, out)
-                    }
-                    if (LumenDownloadTracker.isCancelRequested()) {
-                        throw CancellationException("Download cancelled")
-                    }
-                } ?: throw IllegalStateException("Cannot open MediaStore output stream")
-                values.clear()
-                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                ctx.contentResolver.update(uri, values, null, null)
-            } catch (t: Throwable) {
-                ctx.contentResolver.delete(uri, null, null)
-                throw t
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            val dir = File(
-                Environment.getExternalStoragePublicDirectory(
-                    if (folder != null) {
-                        Environment.DIRECTORY_DCIM
-                    } else if (isVideo) {
-                        Environment.DIRECTORY_MOVIES
-                    } else {
-                        Environment.DIRECTORY_PICTURES
-                    }
-                ),
-                if (folder != null) "The Cloud/$folder" else "The Cloud"
-            ).apply { mkdirs() }
-            var target: File? = null
-            webClient.openAuthenticatedDownload(account, plan.url) { input, _, _, headerName ->
-                val name = FileNameUtils.sanitize(headerName?.takeIf { it.isNotBlank() } ?: plan.name)
-                val file = File(dir, FileNameUtils.uniqueName(name) { File(dir, it).exists() })
-                target = file
-                FileOutputStream(file).use { out -> copyWithProgress(input, out) }
-                plan.timestampMs?.let { file.setLastModified(it) }
-            }
-            if (LumenDownloadTracker.isCancelRequested()) {
-                target?.delete()
-                throw CancellationException("Download cancelled")
-            }
-        }
-    }
-
-    /** Streams the download while feeding byte counts into the live download tracker. */
-    private fun copyWithProgress(input: InputStream, out: OutputStream) {
-        val buffer = ByteArray(64 * 1024)
-        while (!LumenDownloadTracker.isCancelRequested()) {
-            val read = input.read(buffer)
-            if (read <= 0) break
-            out.write(buffer, 0, read)
-            LumenDownloadTracker.addBytes(read.toLong())
-        }
     }
 
     private fun showToast(message: String) {

@@ -70,6 +70,7 @@ fun CopyStatusScreen(
     val controller = when (direction) {
         CopyDirection.TO_TELEDRIVE -> LocalGPhotosCopy.current
         CopyDirection.TO_GPHOTOS -> LocalGPhotosUpload.current?.status
+        CopyDirection.TO_DEVICE -> LocalGPhotosDownload.current
     }
 
     GlassScaffold(
@@ -87,7 +88,15 @@ fun CopyStatusScreen(
                     }
                 },
                 title = {
-                    GlassToolbarTitle { Text("Copy status") }
+                    GlassToolbarTitle {
+                        Text(
+                            if (direction == CopyDirection.TO_DEVICE) {
+                                "Download status"
+                            } else {
+                                "Copy status"
+                            }
+                        )
+                    }
                 }
             )
         }
@@ -132,11 +141,20 @@ fun CopyStatusScreen(
         }
         if (confirmCancelAll) {
             ConfirmDialog(
-                title = if (direction == CopyDirection.TO_GPHOTOS) "Cancel sending?" else "Cancel copy?",
-                message = if (direction == CopyDirection.TO_GPHOTOS) {
-                    "Downloading, uploading and queued files of this send will be cancelled. Files already in G-photos stay there."
-                } else {
-                    "Downloading, uploading and queued files of this copy will be cancelled. Files already copied stay in TeleDrive."
+                title = when (direction) {
+                    CopyDirection.TO_GPHOTOS -> "Cancel sending?"
+                    CopyDirection.TO_DEVICE -> "Cancel download?"
+                    CopyDirection.TO_TELEDRIVE -> "Cancel copy?"
+                },
+                message = when (direction) {
+                    CopyDirection.TO_GPHOTOS ->
+                        "Downloading, uploading and queued files of this send will be cancelled. Files already in G-photos stay there."
+
+                    CopyDirection.TO_DEVICE ->
+                        "The download will stop. Files already saved to your device stay there."
+
+                    CopyDirection.TO_TELEDRIVE ->
+                        "Downloading, uploading and queued files of this copy will be cancelled. Files already copied stay in TeleDrive."
                 },
                 confirmLabel = "Cancel",
                 destructive = true,
@@ -175,12 +193,17 @@ fun CopyStatusScreen(
             items(run.items, key = { "item-${it.key}" }) { item ->
                 FileRow(
                     item = item,
+                    direction = run.direction,
                     canCancel = run.active || run.paused || run.resumable,
                     onCancel = { pendingCancelItem = item }
                 )
             }
             if (state.history.isNotEmpty()) {
-                item(key = "history-title") { SectionTitle("Recent copies") }
+                item(key = "history-title") {
+                    SectionTitle(
+                        if (direction == CopyDirection.TO_DEVICE) "Recent downloads" else "Recent copies"
+                    )
+                }
                 item(key = "history") { HistoryCard(state.history) }
             }
         }
@@ -202,10 +225,10 @@ private fun ProgressHeader(run: CopyRunUi) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = if (run.direction == CopyDirection.TO_GPHOTOS) {
-                    "TeleDrive → G-photos"
-                } else {
-                    "G-photos → TeleDrive"
+                text = when (run.direction) {
+                    CopyDirection.TO_GPHOTOS -> "TeleDrive → G-photos"
+                    CopyDirection.TO_DEVICE -> "G-photos → device"
+                    CopyDirection.TO_TELEDRIVE -> "G-photos → TeleDrive"
                 },
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
@@ -352,7 +375,7 @@ private fun SummaryCard(run: CopyRunUi) {
                 value = Formatters.bytes(run.totalBytes)
             )
             SummaryLine(
-                label = "Copied",
+                label = if (run.direction == CopyDirection.TO_DEVICE) "Saved" else "Copied",
                 value = "${run.completed} · ${Formatters.bytes(run.doneBytes)}"
             )
             SummaryLine(
@@ -398,6 +421,7 @@ private fun SectionTitle(title: String) {
 @Composable
 private fun FileRow(
     item: CopyItemUi,
+    direction: CopyDirection,
     canCancel: Boolean,
     onCancel: () -> Unit
 ) {
@@ -441,7 +465,7 @@ private fun FileRow(
                     LiquidGlassProgressBar(progress = { item.fraction }, height = 4.dp)
                 }
                 Text(
-                    text = itemStatus(item),
+                    text = itemStatus(item, direction),
                     style = MaterialTheme.typography.labelMedium,
                     color = when {
                         item.isFailed -> MaterialTheme.colorScheme.error
@@ -511,9 +535,10 @@ private fun HistoryCard(history: List<CopyHistoryUi>) {
     }
 }
 
-private fun itemStatus(item: CopyItemUi): String = when {
+private fun itemStatus(item: CopyItemUi, direction: CopyDirection): String = when {
     item.isFailed -> item.error ?: "Failed"
-    item.stage == CopyStage.COMPLETED -> "Copied"
+    item.stage == CopyStage.COMPLETED ->
+        if (direction == CopyDirection.TO_DEVICE) "Saved to device" else "Copied"
     item.stage == CopyStage.SKIPPED -> "Already in the folder"
     item.stage == CopyStage.CANCELLED -> "Cancelled"
     item.stage == CopyStage.PAUSED -> "Paused"
