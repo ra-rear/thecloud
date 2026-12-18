@@ -124,6 +124,7 @@ import com.drdisagree.teledrive.presentation.components.rememberKeyboardCollecti
 import com.drdisagree.teledrive.presentation.home.components.TransfersCard
 import com.drdisagree.teledrive.presentation.copy.CopyDirection
 import com.drdisagree.teledrive.presentation.copy.GPhotosCopyHomeCard
+import com.drdisagree.teledrive.presentation.copy.LocalGPhotosDownload
 import com.drdisagree.teledrive.presentation.copy.LocalGPhotosUpload
 import com.drdisagree.teledrive.presentation.navigation.LocalBottomBarInset
 import com.drdisagree.teledrive.presentation.platform.LocalPermissionRequester
@@ -347,6 +348,14 @@ fun HomeScreen(
                         GPhotosCopyHomeCard(
                             onOpen = onOpenCopyStatus,
                             controller = LocalGPhotosUpload.current?.status
+                        )
+                    }
+                }
+                item(key = "download-status") {
+                    Column(Modifier.animateItem()) {
+                        GPhotosCopyHomeCard(
+                            onOpen = onOpenCopyStatus,
+                            controller = LocalGPhotosDownload.current
                         )
                     }
                 }

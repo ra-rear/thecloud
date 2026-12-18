@@ -11,6 +11,7 @@ import com.reiux.lumen.data.network.GoogleAuthClient
 import com.reiux.lumen.data.network.GooglePhotosClient
 import com.reiux.lumen.data.network.GooglePhotosWebClient
 import com.reiux.lumen.data.repository.AccountRepository
+import com.reiux.lumen.data.repository.GPhotosDownloadRepository
 import com.reiux.lumen.data.repository.SettingsRepository
 import com.reiux.lumen.data.repository.UploadRepository
 import com.reiux.lumen.service.BackgroundUploadWorker
@@ -58,6 +59,7 @@ class LumenEngine private constructor(private val appContext: Context) {
     val photosClient: GooglePhotosClient = GooglePhotosClient()
     val accountRepository: AccountRepository
     val uploadRepository: UploadRepository
+    val downloadRepository: GPhotosDownloadRepository
     val photosWebClient: GooglePhotosWebClient = GooglePhotosWebClient(appContext)
     val gphotosImageLoader: coil3.ImageLoader by lazy {
         com.reiux.lumen.ui.buildGPhotosImageLoader(appContext, photosWebClient) {
@@ -71,6 +73,9 @@ class LumenEngine private constructor(private val appContext: Context) {
     var startedFromBootBroadcast: Boolean = false
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Process-wide scope for work that must outlive the screen that started it. */
+    val backgroundScope: CoroutineScope get() = appScope
 
     private val _liveStatus = MutableStateFlow<LumenLiveStatus?>(null)
     val liveStatus: StateFlow<LumenLiveStatus?> = _liveStatus.asStateFlow()
@@ -131,6 +136,13 @@ class LumenEngine private constructor(private val appContext: Context) {
             authClient = authClient,
             photosClient = photosClient
         )
+        downloadRepository = GPhotosDownloadRepository(
+            appContext,
+            photosWebClient,
+            accountRepository
+        )
+        // Picks up downloads and uploads that were killed with the process.
+        runCatching { downloadRepository.resumePending() }
 
         runCatching { ShortcutManagerCompat.removeAllDynamicShortcuts(appContext) }
 

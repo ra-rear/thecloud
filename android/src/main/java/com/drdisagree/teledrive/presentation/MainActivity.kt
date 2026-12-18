@@ -58,6 +58,7 @@ import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.presentation.copy.GPhotosCopyController
 import com.drdisagree.teledrive.presentation.copy.GPhotosUploadController
 import com.drdisagree.teledrive.presentation.copy.LocalGPhotosCopy
+import com.drdisagree.teledrive.presentation.copy.LocalGPhotosDownload
 import com.drdisagree.teledrive.presentation.copy.LocalGPhotosUpload
 import com.drdisagree.teledrive.presentation.copy.UploadToGPhotosRequest
 import com.drdisagree.teledrive.presentation.components.ConfirmDialog
@@ -359,6 +360,18 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     status = uploadStatusController
                 )
             }
+            val downloadRepo = lumenEngine.downloadRepository
+            val downloadController = remember(downloadRepo) {
+                GPhotosCopyController(
+                    state = downloadRepo.state,
+                    onPauseResume = downloadRepo::togglePause,
+                    onResume = {},
+                    onCancel = downloadRepo::cancel,
+                    onCancelItem = downloadRepo::cancelItem,
+                    onRetryFailed = { downloadRepo.retryFailed() },
+                    onDismissRun = downloadRepo::dismissRun
+                )
+            }
 
             val copyUi by gphotosCopy.state.collectAsStateWithLifecycle()
 
@@ -366,7 +379,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 ProvidePlatformActions {
                     CompositionLocalProvider(
                         LocalGPhotosCopy provides copyController,
-                        LocalGPhotosUpload provides uploadController
+                        LocalGPhotosUpload provides uploadController,
+                        LocalGPhotosDownload provides downloadController
                     ) {
                     TeleDriveApp(
                         pendingShare = pendingShare,
