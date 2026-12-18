@@ -192,6 +192,11 @@ class UploadRepository(
             while (true) {
                 delay(QUEUE_SNAPSHOT_INTERVAL_MS)
                 val snapshot = synchronized(_queue) { _queue.value }
+                if (snapshot.isEmpty()) {
+                    if (queueStore.exists()) queueStore.delete()
+                    lastWritten = ""
+                    continue
+                }
                 val json = queueToJson(snapshot).toString()
                 if (json != lastWritten) {
                     lastWritten = json

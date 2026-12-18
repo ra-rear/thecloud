@@ -11,6 +11,12 @@ import android.provider.MediaStore
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.drdisagree.teledrive.core.files.FileNameUtils
+import com.drdisagree.teledrive.presentation.copy.CopyDirection
+import com.drdisagree.teledrive.presentation.copy.CopyHistoryUi
+import com.drdisagree.teledrive.presentation.copy.CopyItemUi
+import com.drdisagree.teledrive.presentation.copy.CopyRunUi
+import com.drdisagree.teledrive.presentation.copy.CopyStage
+import com.drdisagree.teledrive.presentation.copy.GPhotosCopyUiState
 import com.reiux.lumen.LumenDownloadTracker
 import com.reiux.lumen.data.model.GoogleAccount
 import com.reiux.lumen.data.network.GooglePhotosWebAlbum
@@ -20,15 +26,28 @@ import com.reiux.lumen.service.GPhotosDownloadService
 import com.reiux.lumen.util.LumenLogger
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+/** Thrown when one download is cancelled from the status window. */
+private class DownloadItemCancelled : Exception("Item cancelled")
 
 /**
  * Saves G-photos media to the device (Pictures/Movies/DCIM -> "The Cloud") and keeps the
@@ -36,7 +55,8 @@ import org.json.JSONObject
  *
  * The work runs in its own scope, not a screen's: a download keeps going while the app is in
  * the background ([GPhotosDownloadService] holds the process) and, if the process is killed,
- * the remaining items resume on the next app start instead of disappearing.
+ * the remaining items resume on the next app start instead of disappearing. Progress is
+ * published as [GPhotosCopyUiState] so the home card and copy status window are reused.
  */
 class GPhotosDownloadRepository(
     private val context: Context,
@@ -45,6 +65,9 @@ class GPhotosDownloadRepository(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val store = File(context.filesDir, "gphotos_downloads/queue.json")
+
+    private val _state = MutableStateFlow(GPhotosCopyUiState())
+    val state: StateFlow<GPhotosCopyUiState> = _state.asStateFlow()
 
     data class DownloadPlan(
         val url: String,
@@ -65,13 +88,20 @@ class GPhotosDownloadRepository(
         val items: MutableList<PendingItem>
     )
 
-    @Volatile
     private var batch: Batch? = null
+
+    @Volatile private var running = false
+    @Volatile private var paused = false
+    private val cancelledItems = ConcurrentHashMap.newKeySet<String>()
+
+    // ---------------------------------------------------------------------------------------
+    // Controls
+    // ---------------------------------------------------------------------------------------
 
     /** Resumes a batch interrupted by the process being killed. Called once at app start. */
     fun resumePending() {
+        if (running) return
         val saved = load() ?: return
-        if (batch != null) return
         if (saved.items.isNotEmpty() && saved.items.all { it.done }) {
             store.delete()
             return
@@ -88,16 +118,14 @@ class GPhotosDownloadRepository(
             return
         }
         batch = saved
-        LumenLogger.i(TAG) { "Resuming interrupted G-photos downloads (${saved.items.count { !it.done }} left)" }
+        LumenLogger.i(TAG) { "Resuming interrupted G-photos downloads" }
+        publishRun(saved)
         LumenDownloadTracker.start(saved.items.count { !it.done })
         startService()
+        running = true
         scope.launch { runBatch(account) }
     }
 
-    /**
-     * Starts saving a selection. Runs outside the caller's screen, so it survives leaving the
-     * app; [LumenDownloadTracker] drives the notification and the live island.
-     */
     fun start(
         account: GoogleAccount,
         items: List<GooglePhotosWebItem>,
@@ -105,45 +133,103 @@ class GPhotosDownloadRepository(
         folder: String? = null
     ) {
         if (items.isEmpty()) return
-        if (batch != null) {
+        if (!beginBatch(
+                Batch(
+                    accountEmail = account.email,
+                    album = album,
+                    folder = folder,
+                    items = items.map { PendingItem(it) }.toMutableList()
+                ),
+                account
+            )
+        ) {
             toast("A G-photos download is already running")
-            return
         }
-        batch = Batch(
-            accountEmail = account.email,
-            album = album,
-            folder = folder,
-            items = items.map { PendingItem(it) }.toMutableList()
-        )
-        persist()
-        LumenDownloadTracker.start(items.size)
-        startService()
-        scope.launch { runBatch(account) }
     }
 
-    /** Starts downloading a whole album; the items are loaded (paged) before saving. */
+    /** Downloads a whole album; the items are loaded (paged) before saving. */
     fun startAlbum(account: GoogleAccount, album: GooglePhotosWebAlbum) {
-        if (batch != null) {
+        if (!beginBatch(
+                Batch(
+                    accountEmail = account.email,
+                    album = album,
+                    folder = sanitizeFolderName(album.title),
+                    items = mutableListOf()
+                ),
+                account
+            )
+        ) {
             toast("A G-photos download is already running")
-            return
         }
-        batch = Batch(
-            accountEmail = account.email,
-            album = album,
-            folder = sanitizeFolderName(album.title),
-            items = mutableListOf()
-        )
+    }
+
+    private fun beginBatch(newBatch: Batch, account: GoogleAccount): Boolean {
+        if (running) return false
+        batch = newBatch
+        paused = false
+        cancelledItems.clear()
         persist()
-        LumenDownloadTracker.start(0)
+        publishRun(newBatch)
+        LumenDownloadTracker.start(newBatch.items.size)
         startService()
+        running = true
         scope.launch { runBatch(account) }
+        return true
+    }
+
+    fun togglePause() {
+        if (!running) return
+        paused = !paused
+        _state.update { it.copy(run = it.run?.copy(paused = paused)) }
     }
 
     fun cancel() {
         LumenDownloadTracker.requestCancel()
     }
 
-    fun isRunning(): Boolean = batch != null
+    fun cancelItem(key: String) {
+        cancelledItems.add(key)
+        updateItem(key) { row ->
+            row.copy(
+                downloadStage = if (row.downloadStage.isTerminal) row.downloadStage else CopyStage.CANCELLED,
+                downloadSpeed = 0L
+            )
+        }
+    }
+
+    /** Re-runs only the failed items of the last batch. */
+    fun retryFailed(): Boolean {
+        if (running) return false
+        val failed = _state.value.run?.items?.filter { it.isFailed }?.map { it.key }?.toSet().orEmpty()
+        if (failed.isEmpty()) return false
+        val previous = batch ?: return false
+        val account = accountRepository.accounts.value
+            .firstOrNull { it.email.equals(previous.accountEmail, ignoreCase = true) }
+            ?: return false
+        val retryItems = previous.items
+            .filter { it.item.mediaKey in failed }
+            .map { PendingItem(it.item) }
+        if (retryItems.isEmpty()) return false
+        batch = Batch(previous.accountEmail, previous.album, previous.folder, retryItems.toMutableList())
+        paused = false
+        cancelledItems.clear()
+        persist()
+        publishRun(batch!!)
+        LumenDownloadTracker.start(retryItems.size)
+        startService()
+        running = true
+        scope.launch { runBatch(account) }
+        return true
+    }
+
+    fun dismissRun() {
+        if (running) return
+        _state.update { it.copy(run = null) }
+        batch = null
+        store.delete()
+    }
+
+    // ---------------------------------------------------------------------------------------
 
     suspend fun resolveDownload(
         account: GoogleAccount,
@@ -167,48 +253,52 @@ class GPhotosDownloadRepository(
         return DownloadPlan(downloadUrl, fileName, mime, stamp)
     }
 
-    // ---------------------------------------------------------------------------------------
-
     private suspend fun runBatch(account: GoogleAccount) {
         val current = batch ?: return
-        // An album batch may still have to be expanded after a restart.
-        if (current.items.isEmpty() && current.album != null) {
-            try {
+        try {
+            // An album batch may still have to be expanded after a restart.
+            if (current.items.isEmpty() && current.album != null) {
                 loadAlbumItems(account, current)
-            } catch (e: Exception) {
-                LumenLogger.w(TAG) { "Could not load the album: ${e.message}" }
-                batch = null
-                LumenDownloadTracker.finish()
-                store.delete()
-                toast("Could not load the album")
-                return
             }
-        }
-        var saved = 0
-        var lastError: String? = null
-        for (pending in current.items) {
-            if (pending.done) continue
-            if (LumenDownloadTracker.isCancelRequested()) break
-            runCatching { saveItemToDevice(account, pending.item, current.album, current.folder) }
-                .onSuccess {
-                    saved++
+            for (pending in current.items) {
+                if (pending.done) continue
+                if (LumenDownloadTracker.isCancelRequested()) break
+                val key = pending.item.mediaKey
+                if (cancelledItems.contains(key)) continue
+                try {
+                    saveItemToDevice(account, pending)
                     pending.done = true
+                    updateItem(key) {
+                        it.copy(
+                            downloadStage = CopyStage.COMPLETED,
+                            uploadStage = CopyStage.COMPLETED,
+                            downloadSpeed = 0L
+                        )
+                    }
                     LumenDownloadTracker.itemFinished()
                     persist()
+                } catch (e: DownloadItemCancelled) {
+                    updateItem(key) { it.copy(downloadStage = CopyStage.CANCELLED) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    updateItem(key) {
+                        it.copy(
+                            downloadStage = CopyStage.FAILED,
+                            downloadSpeed = 0L,
+                            error = e.message ?: "Download failed"
+                        )
+                    }
                 }
-                .onFailure { lastError = it.message ?: it.javaClass.simpleName }
-        }
-        val allDone = current.items.all { it.done }
-        val cancelled = LumenDownloadTracker.isCancelRequested()
-        batch = null
-        LumenDownloadTracker.finish()
-        if (allDone || cancelled) store.delete()
-        when {
-            saved == 0 && cancelled -> toast("Download cancelled")
-            saved == 0 && lastError != null -> toast("Action failed: $lastError")
-            saved < current.items.size -> toast("Downloaded $saved of ${current.items.size} items")
-            current.items.size == 1 -> toast("Downloaded to device gallery")
-            saved > 0 -> toast("Downloaded ${current.items.size} items to device gallery")
+            }
+        } finally {
+            withContext(NonCancellable) {
+                running = false
+                paused = false
+                LumenDownloadTracker.finish()
+                store.delete()
+                finalizeRun()
+            }
         }
     }
 
@@ -223,27 +313,39 @@ class GPhotosDownloadRepository(
             pageId = page.nextPageId?.takeIf { seenPages.add(it) }
         } while (pageId != null)
         current.items += loaded.map { PendingItem(it) }
+        _state.update { state ->
+            state.copy(
+                run = state.run?.copy(
+                    items = current.items.map { pending ->
+                        CopyItemUi(
+                            key = pending.item.mediaKey,
+                            name = fallbackName(pending.item),
+                            isVideo = pending.item.isVideo
+                        )
+                    }
+                )
+            )
+        }
         LumenDownloadTracker.start(loaded.size)
         persist()
     }
 
-    private suspend fun saveItemToDevice(
-        account: GoogleAccount,
-        item: GooglePhotosWebItem,
-        album: GooglePhotosWebAlbum?,
-        folder: String?
-    ) {
-        val plan = resolveDownload(account, item, album)
+    private suspend fun saveItemToDevice(account: GoogleAccount, pending: PendingItem) {
+        val key = pending.item.mediaKey
+        val album = batch?.album
+        val plan = resolveDownload(account, pending.item, album)
         LumenDownloadTracker.setCurrent(plan.name)
-        saveToDownloadsOrPictures(account, plan, item.isVideo, folder)
+        updateItem(key) { it.copy(name = plan.name, downloadStage = CopyStage.DOWNLOADING) }
+        saveToDownloadsOrPictures(account, key, plan, pending.item.isVideo, batch?.folder)
     }
 
     private suspend fun saveToDownloadsOrPictures(
         account: GoogleAccount,
+        key: String,
         plan: DownloadPlan,
         isVideo: Boolean,
         folder: String?
-    ) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    ) = withContext(Dispatchers.IO) {
         val ctx = context
         val relativeDir = when {
             folder != null -> "${Environment.DIRECTORY_DCIM}/The Cloud/$folder"
@@ -271,7 +373,7 @@ class GPhotosDownloadRepository(
                 ?: throw IllegalStateException("MediaStore insert failed")
             try {
                 ctx.contentResolver.openOutputStream(uri)?.use { out ->
-                    webClient.openAuthenticatedDownload(account, plan.url) { input, _, _, headerName ->
+                    webClient.openAuthenticatedDownload(account, plan.url) { input, _, length, headerName ->
                         headerName?.takeIf { it.isNotBlank() }?.let { name ->
                             if (name != plan.name) {
                                 ctx.contentResolver.update(
@@ -284,10 +386,7 @@ class GPhotosDownloadRepository(
                                 )
                             }
                         }
-                        copyWithProgress(input, out)
-                    }
-                    if (LumenDownloadTracker.isCancelRequested()) {
-                        throw kotlinx.coroutines.CancellationException("Download cancelled")
+                        copyWithProgress(key, input, out, length)
                     }
                 } ?: throw IllegalStateException("Cannot open MediaStore output stream")
                 values.clear()
@@ -312,35 +411,151 @@ class GPhotosDownloadRepository(
                 if (folder != null) "The Cloud/$folder" else "The Cloud"
             ).apply { mkdirs() }
             var target: File? = null
-            webClient.openAuthenticatedDownload(account, plan.url) { input, _, _, headerName ->
+            webClient.openAuthenticatedDownload(account, plan.url) { input, _, length, headerName ->
                 val name = FileNameUtils.sanitize(
                     headerName?.takeIf { it.isNotBlank() } ?: plan.name
                 )
                 val file = File(dir, FileNameUtils.uniqueName(name) { File(dir, it).exists() })
                 target = file
-                FileOutputStream(file).use { out -> copyWithProgress(input, out) }
+                FileOutputStream(file).use { out -> copyWithProgress(key, input, out, length) }
                 plan.timestampMs?.let { file.setLastModified(it) }
             }
-            if (LumenDownloadTracker.isCancelRequested()) {
+            if (LumenDownloadTracker.isCancelRequested() || cancelledItems.contains(key)) {
                 target?.delete()
-                throw kotlinx.coroutines.CancellationException("Download cancelled")
+                if (!LumenDownloadTracker.isCancelRequested()) throw DownloadItemCancelled()
             }
         }
     }
 
-    /** Streams the download while feeding byte counts into the live download tracker. */
-    private fun copyWithProgress(input: java.io.InputStream, out: java.io.OutputStream) {
+    /**
+     * Streams the download while updating the status row. Runs on an IO thread inside the
+     * stream callback, so a pause blocks this thread instead of a coroutine.
+     */
+    private fun copyWithProgress(
+        key: String,
+        input: InputStream,
+        out: OutputStream,
+        length: Long
+    ) {
         val buffer = ByteArray(64 * 1024)
-        while (!LumenDownloadTracker.isCancelRequested()) {
+        var windowStart = System.currentTimeMillis()
+        var windowBytes = 0L
+        while (!LumenDownloadTracker.isCancelRequested() && !cancelledItems.contains(key)) {
+            if (paused) {
+                updateItem(key) {
+                    if (it.downloadStage == CopyStage.DOWNLOADING) {
+                        it.copy(downloadStage = CopyStage.PAUSED, downloadSpeed = 0L)
+                    } else {
+                        it
+                    }
+                }
+                Thread.sleep(PAUSE_MS)
+                continue
+            }
+            updateItem(key) {
+                if (it.downloadStage == CopyStage.PAUSED) {
+                    it.copy(downloadStage = CopyStage.DOWNLOADING)
+                } else {
+                    it
+                }
+            }
             val read = input.read(buffer)
             if (read <= 0) break
             out.write(buffer, 0, read)
             LumenDownloadTracker.addBytes(read.toLong())
+            windowBytes += read
+            val now = System.currentTimeMillis()
+            if (now - windowStart >= 250L) {
+                val speed = if (now > windowStart) windowBytes * 1000L / (now - windowStart) else 0L
+                updateItem(key) {
+                    it.copy(
+                        downloadedBytes = it.downloadedBytes + windowBytes,
+                        downloadTotal = length.takeIf { len -> len > 0L } ?: it.downloadTotal,
+                        downloadSpeed = speed
+                    )
+                }
+                windowStart = now
+                windowBytes = 0L
+            }
+        }
+        if (cancelledItems.contains(key)) throw DownloadItemCancelled()
+        if (LumenDownloadTracker.isCancelRequested()) {
+            throw CancellationException("Download cancelled")
         }
     }
 
-    private fun sanitizeFolderName(name: String): String =
-        FileNameUtils.sanitize(name).ifBlank { "G-photos album" }
+    // ---------------------------------------------------------------------------------------
+    // State
+    // ---------------------------------------------------------------------------------------
+
+    private fun publishRun(b: Batch) {
+        _state.update {
+            it.copy(
+                run = CopyRunUi(
+                    id = System.currentTimeMillis(),
+                    active = true,
+                    direction = CopyDirection.TO_DEVICE,
+                    destination = b.folder ?: "Device gallery",
+                    startedAt = System.currentTimeMillis(),
+                    items = b.items.map { pending ->
+                        CopyItemUi(
+                            key = pending.item.mediaKey,
+                            name = fallbackName(pending.item),
+                            isVideo = pending.item.isVideo,
+                            downloadStage = if (pending.done) CopyStage.COMPLETED else CopyStage.QUEUED,
+                            uploadStage = if (pending.done) CopyStage.COMPLETED else CopyStage.QUEUED
+                        )
+                    }
+                )
+            )
+        }
+    }
+
+    private fun finalizeRun() {
+        val finishedAt = System.currentTimeMillis()
+        _state.update { state ->
+            val run = state.run ?: return@update state
+            val finished = run.copy(
+                active = false,
+                paused = false,
+                finishedAt = finishedAt
+            )
+            state.copy(
+                run = finished,
+                history = (
+                        listOf(
+                            CopyHistoryUi(
+                                finishedAt = finishedAt,
+                                total = finished.total,
+                                completed = finished.completed,
+                                skipped = finished.skipped,
+                                failed = finished.failed,
+                                destination = finished.destination
+                            )
+                        ) + state.history
+                        ).take(MAX_HISTORY)
+            )
+        }
+    }
+
+    private fun updateItem(key: String, transform: (CopyItemUi) -> CopyItemUi) {
+        _state.update { state ->
+            val run = state.run ?: return@update state
+            if (run.items.none { it.key == key }) return@update state
+            state.copy(
+                run = run.copy(items = run.items.map { row ->
+                    if (row.key == key) transform(row) else row
+                })
+            )
+        }
+    }
+
+    private fun fallbackName(item: GooglePhotosWebItem): String {
+        val stamp = item.creationTimestampMs.takeIf { it > 0L } ?: item.timestampMs
+        val ext = if (item.isVideo) "mp4" else "jpg"
+        if (stamp <= 0L) return "GPhotos_${item.mediaKey.takeLast(8)}.$ext"
+        return "GPhotos_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(stamp))}.$ext"
+    }
 
     // ---------------------------------------------------------------------------------------
     // Persistence
@@ -444,6 +659,9 @@ class GPhotosDownloadRepository(
     private fun JSONObject.optStringOrNull(key: String): String? =
         if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
 
+    private fun sanitizeFolderName(name: String): String =
+        FileNameUtils.sanitize(name).ifBlank { "G-photos album" }
+
     private fun startService() {
         runCatching {
             ContextCompat.startForegroundService(
@@ -461,5 +679,7 @@ class GPhotosDownloadRepository(
 
     private companion object {
         const val TAG = "GPhotosDownload"
+        const val PAUSE_MS = 250L
+        const val MAX_HISTORY = 20
     }
 }
