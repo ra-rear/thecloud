@@ -118,7 +118,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -209,6 +208,7 @@ import com.reiux.lumen.ui.GPhotosExploreSection
 import com.reiux.lumen.ui.GPhotosGalleryTab
 import com.reiux.lumen.ui.LumenGalleryViewModel
 import com.reiux.lumen.ui.components.AccountAvatar
+import com.reiux.lumen.ui.components.PredictiveBackDialogState
 import com.reiux.lumen.ui.components.GooglePhotosWebSessionDialog
 import java.text.DateFormat
 import java.util.Date
@@ -383,6 +383,7 @@ fun LumenGalleryScreen(
                                         ) {
                                             if (!state.inTrash && selectedItems.isNotEmpty()) {
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     leadingIcon = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
                                                     text = { Text("Add to album") },
                                                     onClick = {
@@ -393,6 +394,7 @@ fun LumenGalleryScreen(
                                                 )
                                             }
                                             DropdownMenuItem(
+                                                modifier = Modifier.colorOsSpringPress(),
                                                 leadingIcon = { Icon(Icons.Outlined.FavoriteBorder, contentDescription = null) },
                                                 text = { Text("Favorite") },
                                                 onClick = {
@@ -401,6 +403,7 @@ fun LumenGalleryScreen(
                                                 }
                                             )
                                             DropdownMenuItem(
+                                                modifier = Modifier.colorOsSpringPress(),
                                                 leadingIcon = { Icon(Icons.Outlined.Archive, contentDescription = null) },
                                                 text = {
                                                     Text(if (state.explore == GPhotosExploreSection.ARCHIVE) "Unarchive" else "Archive")
@@ -415,6 +418,7 @@ fun LumenGalleryScreen(
                                             )
                                             if (selectedItems.isNotEmpty()) {
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
                                                     text = { Text("Download") },
                                                     onClick = {
@@ -423,6 +427,7 @@ fun LumenGalleryScreen(
                                                     }
                                                 )
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
                                                     text = { Text("Share") },
                                                     onClick = {
@@ -432,6 +437,7 @@ fun LumenGalleryScreen(
                                                 )
                                                 if (onCopyToTeleDrive != null) {
                                                     DropdownMenuItem(
+                                                        modifier = Modifier.colorOsSpringPress(),
                                                         leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null) },
                                                         text = { Text("Copy to TeleDrive") },
                                                         onClick = {
@@ -443,6 +449,7 @@ fun LumenGalleryScreen(
                                             }
                                             if (state.inTrash) {
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     leadingIcon = { Icon(Icons.Rounded.RestoreFromTrash, contentDescription = null) },
                                                     text = { Text("Restore") },
                                                     onClick = {
@@ -451,6 +458,7 @@ fun LumenGalleryScreen(
                                                     }
                                                 )
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     leadingIcon = {
                                                         Icon(
                                                             Icons.Outlined.DeleteForever,
@@ -468,6 +476,7 @@ fun LumenGalleryScreen(
                                                 )
                                             } else {
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
                                                     text = { Text("Move to trash") },
                                                     onClick = {
@@ -540,6 +549,7 @@ fun LumenGalleryScreen(
                                                     val display = acc.displayName?.takeIf { it.isNotBlank() && it != "null" }
                                                         ?: acc.email.substringBefore("@")
                                                     DropdownMenuItem(
+                                                        modifier = Modifier.colorOsSpringPress(),
                                                         leadingIcon = { AccountAvatar(account = acc, size = 28.dp) },
                                                         text = {
                                                             Column {
@@ -569,6 +579,7 @@ fun LumenGalleryScreen(
                                                 }
                                                 HorizontalDivider()
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     leadingIcon = { Icon(Icons.Rounded.AccountCircle, contentDescription = null) },
                                                     text = { Text("Manage accounts") },
                                                     onClick = {
@@ -593,6 +604,7 @@ fun LumenGalleryScreen(
                                             if (state.isAlbumDrilldown) {
                                                 state.activeAlbum?.let { album ->
                                                     DropdownMenuItem(
+                                                        modifier = Modifier.colorOsSpringPress(),
                                                         leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
                                                         text = { Text("Download album") },
                                                         onClick = {
@@ -605,6 +617,7 @@ fun LumenGalleryScreen(
                                             val albumToCopy = state.activeAlbum
                                             if (albumToCopy != null && onCopyToTeleDrive != null) {
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null) },
                                                     text = { Text("Copy album to TeleDrive") },
                                                     onClick = {
@@ -614,6 +627,7 @@ fun LumenGalleryScreen(
                                                 )
                                             }
                                             DropdownMenuItem(
+                                                modifier = Modifier.colorOsSpringPress(),
                                                 leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
                                                 text = { Text("Refresh") },
                                                 onClick = {
@@ -622,6 +636,7 @@ fun LumenGalleryScreen(
                                                 }
                                             )
                                             DropdownMenuItem(
+                                                modifier = Modifier.colorOsSpringPress(),
                                                 leadingIcon = { Icon(Icons.Rounded.CloudDone, contentDescription = null) },
                                                 text = { Text("Storage quota") },
                                                 onClick = {
@@ -630,6 +645,7 @@ fun LumenGalleryScreen(
                                                 }
                                             )
                                             DropdownMenuItem(
+                                                modifier = Modifier.colorOsSpringPress(),
                                                 text = { Text("Grid size: ${state.gridColumns} columns") },
                                                 onClick = {
                                                     showOverflowMenu = false
@@ -638,6 +654,7 @@ fun LumenGalleryScreen(
                                                 }
                                             )
                                             DropdownMenuItem(
+                                                modifier = Modifier.colorOsSpringPress(),
                                                 text = { Text("Reconnect Google Photos session") },
                                                 onClick = {
                                                     showOverflowMenu = false
@@ -1467,11 +1484,16 @@ private fun GPhotosFullscreenViewer(
         var dateTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
         var locationTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
 
+        // Android predictive back: the viewer scales down with the gesture, revealing the
+        // gallery behind it, and only dismisses when the gesture commits.
+        val backState = remember { PredictiveBackDialogState(onDismiss = onDismiss, initialScale = 1f) }
+
         // Back closes the info card first, like the TeleDrive info sheet.
         BackHandler(enabled = showInfoSheet) {
             showInfoSheet = false
             onDismissDetails()
         }
+        backState.BackHandler(enabled = !showInfoSheet)
 
         LaunchedEffect(pagerState.currentPage) {
             isCurrentPageZoomed = false
@@ -1492,6 +1514,7 @@ private fun GPhotosFullscreenViewer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(backState.modifier)
                     .background(Color.Black)
             ) {
                 HorizontalPager(
@@ -1656,6 +1679,7 @@ private fun GPhotosFullscreenViewer(
                                 onDismissRequest = { showOverflow = false }
                             ) {
                                 DropdownMenuItem(
+                                    modifier = Modifier.colorOsSpringPress(),
                                     leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
                                     text = { Text("Download") },
                                     onClick = {
@@ -1665,6 +1689,7 @@ private fun GPhotosFullscreenViewer(
                                 )
                                 if (onCopyToTeleDrive != null) {
                                     DropdownMenuItem(
+                                        modifier = Modifier.colorOsSpringPress(),
                                         leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null) },
                                         text = { Text("Copy to TeleDrive") },
                                         onClick = {
@@ -1675,6 +1700,7 @@ private fun GPhotosFullscreenViewer(
                                 }
                                 if (currentItem.isVideo) {
                                     DropdownMenuItem(
+                                        modifier = Modifier.colorOsSpringPress(),
                                         leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
                                         text = { Text("Share") },
                                         onClick = {
@@ -1684,6 +1710,7 @@ private fun GPhotosFullscreenViewer(
                                     )
                                 }
                                 DropdownMenuItem(
+                                    modifier = Modifier.colorOsSpringPress(),
                                     leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
                                     text = { Text("Details") },
                                     onClick = {
@@ -1692,6 +1719,7 @@ private fun GPhotosFullscreenViewer(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    modifier = Modifier.colorOsSpringPress(),
                                     leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
                                     text = { Text("Edit caption") },
                                     onClick = {
@@ -1701,6 +1729,7 @@ private fun GPhotosFullscreenViewer(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    modifier = Modifier.colorOsSpringPress(),
                                     leadingIcon = { Icon(Icons.Outlined.DateRange, contentDescription = null) },
                                     text = { Text("Edit date & time") },
                                     onClick = {
@@ -1710,6 +1739,7 @@ private fun GPhotosFullscreenViewer(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    modifier = Modifier.colorOsSpringPress(),
                                     leadingIcon = { Icon(Icons.Outlined.Place, contentDescription = null) },
                                     text = { Text("Edit location") },
                                     onClick = {
@@ -1719,6 +1749,7 @@ private fun GPhotosFullscreenViewer(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    modifier = Modifier.colorOsSpringPress(),
                                     leadingIcon = {
                                         Icon(
                                             if (currentItem.isArchived) Icons.Rounded.Unarchive else Icons.Outlined.Archive,
@@ -1733,6 +1764,7 @@ private fun GPhotosFullscreenViewer(
                                 )
                                 if (inTrash) {
                                     DropdownMenuItem(
+                                        modifier = Modifier.colorOsSpringPress(),
                                         leadingIcon = { Icon(Icons.Rounded.RestoreFromTrash, contentDescription = null) },
                                         text = { Text("Restore") },
                                         onClick = {
@@ -1741,6 +1773,7 @@ private fun GPhotosFullscreenViewer(
                                         }
                                     )
                                     DropdownMenuItem(
+                                        modifier = Modifier.colorOsSpringPress(),
                                         leadingIcon = {
                                             Icon(
                                                 Icons.Outlined.DeleteForever,
@@ -1758,6 +1791,7 @@ private fun GPhotosFullscreenViewer(
                                     )
                                 } else if (currentItem.isVideo) {
                                     DropdownMenuItem(
+                                        modifier = Modifier.colorOsSpringPress(),
                                         leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
                                         text = { Text("Move to trash") },
                                         onClick = {

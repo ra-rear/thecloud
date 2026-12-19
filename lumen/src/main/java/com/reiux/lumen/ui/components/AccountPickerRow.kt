@@ -36,6 +36,7 @@ import com.drdisagree.teledrive.presentation.components.glass.GlassModalCard
 import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.drdisagree.teledrive.presentation.theme.LocalColorOsMode
 import com.reiux.lumen.data.model.GoogleAccount
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -125,6 +126,7 @@ fun AccountPickerRow(
                             ?: acc.email.substringBefore("@")
 
                         DropdownMenuItem(
+                            modifier = Modifier.colorOsSpringPress(),
                             text = {
                                 Column {
                                     Text(

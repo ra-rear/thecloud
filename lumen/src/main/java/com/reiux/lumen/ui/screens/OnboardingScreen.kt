@@ -74,7 +74,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -137,10 +137,10 @@ fun OnboardingScreen(
     val pagerState = rememberPagerState(pageCount = { 6 })
     val pagerScrollSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
 
-    val settings by viewModel.settings.collectAsState()
-    val selectedAccount by viewModel.selectedAccount.collectAsState()
-    val isAddingAccount by viewModel.isAddingAccount.collectAsState()
-    val addAccountError by viewModel.addAccountError.collectAsState()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val selectedAccount by viewModel.selectedAccount.collectAsStateWithLifecycle()
+    val isAddingAccount by viewModel.isAddingAccount.collectAsStateWithLifecycle()
+    val addAccountError by viewModel.addAccountError.collectAsStateWithLifecycle()
 
     var showSignInWebView by rememberSaveable { mutableStateOf(false) }
     var showManualTokenDialog by rememberSaveable { mutableStateOf(false) }

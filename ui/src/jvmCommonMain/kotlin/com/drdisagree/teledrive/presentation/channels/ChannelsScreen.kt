@@ -430,6 +430,7 @@ private fun ChannelRow(
             GlassDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                 FocusRingHost {
                     DropdownMenuItem(
+                        modifier = Modifier.colorOsSpringPress(),
                         text = { Text(stringResource(Res.string.common_rename)) },
                         leadingIcon = {
                             Icon(Icons.Filled.DriveFileRenameOutline, contentDescription = null)
@@ -440,6 +441,7 @@ private fun ChannelRow(
                         }
                     )
                     DropdownMenuItem(
+                        modifier = Modifier.colorOsSpringPress(),
                         text = {
                             Text(
                                 stringResource(
@@ -463,6 +465,7 @@ private fun ChannelRow(
                         }
                     )
                     DropdownMenuItem(
+                        modifier = Modifier.colorOsSpringPress(),
                         text = { Text(stringResource(Res.string.channels_change_picture)) },
                         leadingIcon = { Icon(Icons.Filled.AddAPhoto, contentDescription = null) },
                         onClick = {
@@ -471,6 +474,7 @@ private fun ChannelRow(
                         }
                     )
                     DropdownMenuItem(
+                        modifier = Modifier.colorOsSpringPress(),
                         text = { Text(stringResource(Res.string.channels_delete_telegram)) },
                         leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
                         enabled = canDelete,
