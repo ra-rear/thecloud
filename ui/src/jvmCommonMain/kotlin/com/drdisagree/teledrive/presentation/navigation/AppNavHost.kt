@@ -233,7 +233,7 @@ fun AppNavHost(
             enterTransition = { EnterTransition.None },
             exitTransition = { NavigationTransitions.fadeThroughExit() },
             popEnterTransition = { NavigationTransitions.fadeThroughEnter() },
-            popExitTransition = { ExitTransition.None }
+            popExitTransition = { NavigationTransitions.previewExit() }
         ) {
             LocalPlatformScreens.current.Preview(
                 onBack = { navController.popBackStackOnce() },

@@ -27,7 +27,6 @@ import android.net.Uri
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -292,35 +291,16 @@ fun PreviewScreen(
         if (state.closed) onBack()
     }
 
-    // Expand from / collapse back to the tapped gallery tile, even while the preview loads.
+    // Expand from the tapped gallery tile while the preview loads.
     val originBounds = remember { PreviewTransition.origin.also { PreviewTransition.origin = null } }
     var entryAnimating by remember { mutableStateOf(originBounds != null) }
     val entryProgress = remember { Animatable(if (entryAnimating) 0f else 1f) }
-    var entryClosing by remember { mutableStateOf(false) }
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
     var previewBoxOffset by remember { mutableStateOf(Offset.Zero) }
-    val closePreview: (Boolean) -> Unit = { allowAnimation ->
-        if (!entryClosing) {
-            if (allowAnimation && originBounds != null && entryProgress.value > 0f) {
-                entryClosing = true
-            } else {
-                onBack()
-            }
-        }
-    }
     LaunchedEffect(Unit) {
         if (entryAnimating) {
             entryProgress.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
             entryAnimating = false
-        }
-    }
-    LaunchedEffect(entryClosing) {
-        if (entryClosing) {
-            entryAnimating = true
-            entryProgress.animateTo(0f, tween(300, easing = FastOutSlowInEasing))
-            // Let the final frame at the tile bounds be drawn before the destination pops.
-            withFrameNanos { }
-            onBack()
         }
     }
     val entryLayerModifier = Modifier
@@ -361,7 +341,6 @@ fun PreviewScreen(
         )
 
     if (!state.ready) {
-        BackHandler { closePreview(true) }
         Box(modifier = entryLayerModifier) {
             LoadingState()
         }
@@ -382,10 +361,6 @@ fun PreviewScreen(
     val liveFile by remember(pagedFile.id) { viewModel.observeFile(pagedFile.id) }
         .collectAsStateWithLifecycle(initialValue = pagedFile)
     val currentFile = liveFile ?: pagedFile
-
-    val canAnimateClose = originBounds != null && currentFile.category == FileCategory.IMAGE
-    val requestClose: () -> Unit = { closePreview(canAnimateClose) }
-    BackHandler { requestClose() }
 
     // The bottom dock already offers Info for everything except the video/audio players.
     val infoInBottomDock = currentFile.category != FileCategory.VIDEO &&
@@ -597,7 +572,7 @@ fun PreviewScreen(
                         navigationIcon = {
                             GlassToolbarItem {
                                 IconButton(
-                                    onClick = requestClose,
+                                    onClick = onBack,
                                     modifier = Modifier
                                         .colorOsSpringPress(0.90f)
                                         .focusRequester(backFocus)
@@ -852,20 +827,6 @@ fun PreviewScreen(
                 }
             }
 
-            if (entryClosing) {
-                // Blend into the exact thumbnail the gallery tile shows, so the last frame
-                // before the pop is pixel-identical to the tile it lands on.
-                FileThumbnail(
-                    file = currentFile,
-                    contentDescription = null,
-                    showDuration = false,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            alpha = ((1f - entryProgress.value) / 0.3f).coerceIn(0f, 1f)
-                        }
-                )
-            }
         }
             }
         }
