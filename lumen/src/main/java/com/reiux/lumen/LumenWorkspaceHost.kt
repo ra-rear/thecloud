@@ -46,7 +46,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -124,8 +123,8 @@ fun LumenWorkspaceHost(
         LumenLogger.i("Permissions", "Permission results: $results")
     }
 
-    val settings by viewModel.settings.collectAsState()
-    val isSecureStorageAvailable by viewModel.isSecureStorageAvailable.collectAsState()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val isSecureStorageAvailable by viewModel.isSecureStorageAvailable.collectAsStateWithLifecycle()
 
     LaunchedEffect(isSecureStorageAvailable) {
         if (!isSecureStorageAvailable && !viewModel.secureStorageWarningShown) {
@@ -138,9 +137,9 @@ fun LumenWorkspaceHost(
         }
     }
 
-    val incomingShareBatch by viewModel.incomingShareBatch.collectAsState()
-    val queuedShareReplacement by viewModel.queuedShareReplacement.collectAsState()
-    val shortcutAction by viewModel.pendingShortcutAction.collectAsState()
+    val incomingShareBatch by viewModel.incomingShareBatch.collectAsStateWithLifecycle()
+    val queuedShareReplacement by viewModel.queuedShareReplacement.collectAsStateWithLifecycle()
+    val shortcutAction by viewModel.pendingShortcutAction.collectAsStateWithLifecycle()
 
     LaunchedEffect(pendingAction) {
         if (pendingAction == "shortcut_sync" || pendingAction == "shortcut_pick") {
@@ -247,27 +246,27 @@ fun LumenWorkspaceHost(
                     }
                 }
 
-                val selectedDestination by viewModel.selectedDestination.collectAsState()
-                val selectedAccount by viewModel.selectedAccount.collectAsState()
-                val accounts by viewModel.accounts.collectAsState()
-                val remoteAlbums by viewModel.remoteAlbums.collectAsState()
-                val isUploading by viewModel.isUploading.collectAsState()
-                val isPaused by viewModel.isPaused.collectAsState()
-                val currentItem by viewModel.currentUploadingItem.collectAsState()
-                val queue by viewModel.queue.collectAsState()
-                val completedCount by viewModel.completedCount.collectAsState()
-                val skippedCount by viewModel.skippedCount.collectAsState()
-                val conditionNotice by viewModel.conditionNotice.collectAsState()
-                val isAddingAccount by viewModel.isAddingAccount.collectAsState()
-                val addAccountError by viewModel.addAccountError.collectAsState()
-                val uploadSpeed by viewModel.uploadSpeed.collectAsState()
-                val scanState by viewModel.scanState.collectAsState()
-                val accountBlock by viewModel.accountBlock.collectAsState()
+                val selectedDestination by viewModel.selectedDestination.collectAsStateWithLifecycle()
+                val selectedAccount by viewModel.selectedAccount.collectAsStateWithLifecycle()
+                val accounts by viewModel.accounts.collectAsStateWithLifecycle()
+                val remoteAlbums by viewModel.remoteAlbums.collectAsStateWithLifecycle()
+                val isUploading by viewModel.isUploading.collectAsStateWithLifecycle()
+                val isPaused by viewModel.isPaused.collectAsStateWithLifecycle()
+                val currentItem by viewModel.currentUploadingItem.collectAsStateWithLifecycle()
+                val queue by viewModel.queue.collectAsStateWithLifecycle()
+                val completedCount by viewModel.completedCount.collectAsStateWithLifecycle()
+                val skippedCount by viewModel.skippedCount.collectAsStateWithLifecycle()
+                val conditionNotice by viewModel.conditionNotice.collectAsStateWithLifecycle()
+                val isAddingAccount by viewModel.isAddingAccount.collectAsStateWithLifecycle()
+                val addAccountError by viewModel.addAccountError.collectAsStateWithLifecycle()
+                val uploadSpeed by viewModel.uploadSpeed.collectAsStateWithLifecycle()
+                val scanState by viewModel.scanState.collectAsStateWithLifecycle()
+                val accountBlock by viewModel.accountBlock.collectAsStateWithLifecycle()
                 val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
-                val deviceFolders by viewModel.deviceFolders.collectAsState()
-                val isDiscoveringFolders by viewModel.isDiscoveringFolders.collectAsState()
-                val albumSyncState by viewModel.albumSyncState.collectAsState()
-                val scrollToAccountForNudge by viewModel.scrollToAccountForNudge.collectAsState()
+                val deviceFolders by viewModel.deviceFolders.collectAsStateWithLifecycle()
+                val isDiscoveringFolders by viewModel.isDiscoveringFolders.collectAsStateWithLifecycle()
+                val albumSyncState by viewModel.albumSyncState.collectAsStateWithLifecycle()
+                val scrollToAccountForNudge by viewModel.scrollToAccountForNudge.collectAsStateWithLifecycle()
 
                 val configuration = LocalConfiguration.current
                 val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE

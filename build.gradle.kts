@@ -20,6 +20,10 @@ subprojects {
         extensions.configure<org.jetbrains.kotlin.compose.compiler.gradle.ComposeCompilerGradlePluginExtension> {
             includeSourceInformation.set(false)
             includeTraceMarkers.set(false)
+            if (project.providers.gradleProperty("composeReports").isPresent) {
+                reportsDestination.set(project.layout.buildDirectory.dir("compose-reports"))
+                metricsDestination.set(project.layout.buildDirectory.dir("compose-metrics"))
+            }
         }
     }
 }
