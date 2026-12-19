@@ -2099,6 +2099,8 @@ private fun GPhotosFullscreenViewer(
             }
             GlassAlertDialog(
                 onDismissRequest = { captionTarget = null },
+                capturePage = false,
+                tintOverride = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
                 title = { Text("Edit caption") },
                 text = {
                     OutlinedTextField(
@@ -2129,6 +2131,8 @@ private fun GPhotosFullscreenViewer(
             val dateContext = LocalContext.current
             GlassAlertDialog(
                 onDismissRequest = { dateTarget = null },
+                capturePage = false,
+                tintOverride = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
                 title = { Text("Edit date & time") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2175,6 +2179,7 @@ private fun GPhotosFullscreenViewer(
             val locationScope = rememberCoroutineScope()
             var query by remember(target.mediaKey) { mutableStateOf("") }
             var searching by remember(target.mediaKey) { mutableStateOf(false) }
+            var searchFailed by remember(target.mediaKey) { mutableStateOf(false) }
             var found by remember(target.mediaKey) { mutableStateOf<Pair<Double, Double>?>(null) }
             var foundName by remember(target.mediaKey) { mutableStateOf<String?>(null) }
             val currentName = itemDetails?.locationName ?: target.geoLocationName
@@ -2182,6 +2187,8 @@ private fun GPhotosFullscreenViewer(
             val currentLng = itemDetails?.longitude
             GlassAlertDialog(
                 onDismissRequest = { locationTarget = null },
+                capturePage = false,
+                tintOverride = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
                 title = { Text("Location") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2214,6 +2221,13 @@ private fun GPhotosFullscreenViewer(
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
+                        if (searchFailed && !searching) {
+                            Text(
+                                text = "No place found for \"$query\"",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                 },
                 confirmButton = {
@@ -2238,19 +2252,16 @@ private fun GPhotosFullscreenViewer(
                         TextButton(onClick = {
                             if (query.isNotBlank() && !searching) {
                                 searching = true
+                                searchFailed = false
+                                found = null
                                 locationScope.launch {
-                                    val result = withContext(Dispatchers.IO) {
-                                        runCatching {
-                                            @Suppress("DEPRECATION")
-                                            android.location.Geocoder(locationContext, java.util.Locale.getDefault())
-                                                .getFromLocationName(query, 1)
-                                                ?.firstOrNull()
-                                        }.getOrNull()
-                                    }
+                                    val result = resolvePlaceQuery(locationContext, query)
                                     searching = false
                                     if (result != null) {
                                         found = result.latitude to result.longitude
-                                        foundName = result.locality ?: result.featureName ?: query
+                                        foundName = result.name
+                                    } else {
+                                        searchFailed = true
                                     }
                                 }
                             }
@@ -2261,6 +2272,62 @@ private fun GPhotosFullscreenViewer(
             )
         }
     }
+}
+
+private data class ResolvedPlace(
+    val latitude: Double,
+    val longitude: Double,
+    val name: String?
+)
+
+/**
+ * Resolves a free-text place name to coordinates. Uses the platform geocoder when it is
+ * available and falls back to OpenStreetMap's Nominatim, which works on devices where the
+ * geocoder service is missing or returns nothing.
+ */
+private suspend fun resolvePlaceQuery(
+    context: android.content.Context,
+    query: String
+): ResolvedPlace? = withContext(Dispatchers.IO) {
+    runCatching {
+        @Suppress("DEPRECATION")
+        val geocoder = android.location.Geocoder(context, java.util.Locale.getDefault())
+        if (geocoder.isPresent) geocoder.getFromLocationName(query, 1)?.firstOrNull() else null
+    }.getOrNull()?.let { address ->
+        return@withContext ResolvedPlace(
+            latitude = address.latitude,
+            longitude = address.longitude,
+            name = address.locality ?: address.featureName
+        )
+    }
+
+    runCatching {
+        val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+        val connection = (java.net.URL(
+            "https://nominatim.openstreetmap.org/search?format=json&limit=1&q=$encoded"
+        ).openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty(
+                "User-Agent",
+                "TheCloud-Android (https://github.com/ra-rear/thecloud)"
+            )
+        }
+        val body = try {
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+        val entry = org.json.JSONArray(body).optJSONObject(0) ?: return@runCatching null
+        ResolvedPlace(
+            latitude = entry.getString("lat").toDouble(),
+            longitude = entry.getString("lon").toDouble(),
+            name = entry.optString("name")
+                .takeIf { it.isNotBlank() && it != "null" }
+                ?: entry.optString("display_name").substringBefore(",").takeIf { it.isNotBlank() }
+                ?: query
+        )
+    }.getOrNull()
 }
 
 private fun formatTimezoneOffset(seconds: Int): String {

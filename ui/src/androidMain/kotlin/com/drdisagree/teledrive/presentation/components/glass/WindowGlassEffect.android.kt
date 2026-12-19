@@ -49,7 +49,8 @@ actual fun WindowGlassBackdrop(
     cornerRadius: Dp,
     topCornersOnly: Boolean,
     showSheen: Boolean,
-    tintOverride: Color
+    tintOverride: Color,
+    capturePage: Boolean
 ) {
     val enabled = LocalColorOsMode.current
     val dark = ColorOsStyle.isDark()
@@ -93,7 +94,8 @@ actual fun WindowGlassBackdrop(
                 topCornersOnly = topCornersOnly,
                 showSheen = showSheen,
                 tintArgb = tintArgb,
-                blurFraction = blurFraction
+                blurFraction = blurFraction,
+                capturePage = capturePage
             )
         }
     )
@@ -169,6 +171,7 @@ private class SheetGlassBackdropView(context: Context) : View(context) {
     private var showSheen = true
     private var tintArgb = 0xA6000000.toInt()
     private var blurFraction = 0.65f
+    private var capturePage = true
 
     private var pageShader: BitmapShader? = null
     private var pageOrigin = IntArray(2)
@@ -204,12 +207,14 @@ private class SheetGlassBackdropView(context: Context) : View(context) {
         topCornersOnly: Boolean,
         showSheen: Boolean,
         tintArgb: Int,
-        blurFraction: Float
+        blurFraction: Float,
+        capturePage: Boolean
     ) {
         val cornerChanged = this.cornerPx != cornerDp * density || this.topCornersOnly != topCornersOnly
         val blurChanged = this.blurFraction != blurFraction || this.glassEnabled != glassEnabled
         this.glassEnabled = glassEnabled
         this.dark = dark
+        this.capturePage = capturePage
         this.cornerPx = cornerDp * density
         this.topCornersOnly = topCornersOnly
         this.showSheen = showSheen
@@ -232,7 +237,7 @@ private class SheetGlassBackdropView(context: Context) : View(context) {
             }
             updateShaders(width, height)
         }
-        if (blurChanged && glassEnabled && !copyRequested) {
+        if (blurChanged && glassEnabled && capturePage && !copyRequested) {
             requestPageCopy()
         }
         if (blurChanged) {
@@ -244,7 +249,7 @@ private class SheetGlassBackdropView(context: Context) : View(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         viewTreeObserver.addOnPreDrawListener(preDrawListener)
-        if (glassEnabled && pageShader == null) {
+        if (glassEnabled && capturePage && pageShader == null) {
             requestPageCopy()
         }
     }
@@ -258,7 +263,7 @@ private class SheetGlassBackdropView(context: Context) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         updateShaders(w, h)
-        if (glassEnabled && pageShader == null && !copyRequested && w > 0 && h > 0) {
+        if (glassEnabled && capturePage && pageShader == null && !copyRequested && w > 0 && h > 0) {
             requestPageCopy()
         }
     }
@@ -337,7 +342,7 @@ private class SheetGlassBackdropView(context: Context) : View(context) {
         canvas.clipPath(clipPath)
 
         val shader = pageShader
-        if (!glassEnabled) {
+        if (!glassEnabled || !capturePage) {
             canvas.drawRect(rect, tintPaint)
         } else if (shader == null) {
             canvas.drawRect(rect, fallbackPaint)

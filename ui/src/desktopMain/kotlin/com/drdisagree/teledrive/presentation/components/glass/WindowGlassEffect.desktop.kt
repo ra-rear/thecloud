@@ -19,7 +19,8 @@ actual fun WindowGlassBackdrop(
     cornerRadius: Dp,
     topCornersOnly: Boolean,
     showSheen: Boolean,
-    tintOverride: Color
+    tintOverride: Color,
+    capturePage: Boolean
 ) {
     val enabled = LocalColorOsMode.current
     val dark = ColorOsStyle.isDark()
