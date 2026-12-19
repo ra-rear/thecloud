@@ -121,7 +121,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusDirection
@@ -291,12 +290,73 @@ fun PreviewScreen(
         if (state.closed) onBack()
     }
 
+    // Expand from / collapse back to the tapped gallery tile, even while the preview loads.
+    val originBounds = remember { PreviewTransition.origin.also { PreviewTransition.origin = null } }
+    var entryAnimating by remember { mutableStateOf(originBounds != null) }
+    val entryProgress = remember { Animatable(if (entryAnimating) 0f else 1f) }
+    var entryClosing by remember { mutableStateOf(false) }
+    var previewSize by remember { mutableStateOf(IntSize.Zero) }
+    val closePreview: (Boolean) -> Unit = { allowAnimation ->
+        if (!entryClosing) {
+            if (allowAnimation && originBounds != null && entryProgress.value > 0f) {
+                entryClosing = true
+            } else {
+                onBack()
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (entryAnimating) {
+            entryProgress.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
+            entryAnimating = false
+        }
+    }
+    LaunchedEffect(entryClosing) {
+        if (entryClosing) {
+            entryAnimating = true
+            entryProgress.animateTo(0f, tween(280, easing = FastOutLinearInEasing))
+            onBack()
+        }
+    }
+    val entryLayerModifier = Modifier
+        .fillMaxSize()
+        .onSizeChanged { previewSize = it }
+        .then(
+            if (entryAnimating) {
+                // Per-frame math stays in the layer block, so it invalidates only this layer
+                // instead of recomposing the whole preview on every animation frame.
+                Modifier.graphicsLayer {
+                    val p = entryProgress.value
+                    val fullWidth = previewSize.width.toFloat()
+                    val fullHeight = previewSize.height.toFloat()
+                    val from = originBounds
+                    if (from != null && fullWidth > 0f && fullHeight > 0f) {
+                        val left = from.left * (1f - p)
+                        val top = from.top * (1f - p)
+                        val rectWidth = (from.right + (fullWidth - from.right) * p) - left
+                        val rectHeight = (from.bottom + (fullHeight - from.bottom) * p) - top
+                        scaleX = rectWidth / fullWidth
+                        scaleY = rectHeight / fullHeight
+                        translationX = left + rectWidth / 2f - fullWidth / 2f
+                        translationY = top + rectHeight / 2f - fullHeight / 2f
+                        transformOrigin = TransformOrigin.Center
+                        alpha = if (previewSize.width == 0) 0f else 1f
+                    }
+                }
+            } else {
+                Modifier
+            }
+        )
+
     if (!state.ready) {
-        LoadingState()
+        BackHandler { closePreview(true) }
+        Box(modifier = entryLayerModifier) {
+            LoadingState()
+        }
         return
     }
     if (state.files.isEmpty()) {
-        onBack()
+        LaunchedEffect(Unit) { onBack() }
         return
     }
 
@@ -311,49 +371,9 @@ fun PreviewScreen(
         .collectAsStateWithLifecycle(initialValue = pagedFile)
     val currentFile = liveFile ?: pagedFile
 
-    // Expand from / collapse back to the tapped gallery tile (photos only).
-    val originBounds = remember { PreviewTransition.origin.also { PreviewTransition.origin = null } }
-    val entryProgress = remember {
-        Animatable(if (originBounds == null || currentFile.category != FileCategory.IMAGE) 1f else 0f)
-    }
-    var entryClosing by remember { mutableStateOf(false) }
-    var previewSize by remember { mutableStateOf(IntSize.Zero) }
     val canAnimateClose = originBounds != null && currentFile.category == FileCategory.IMAGE
-    val requestClose: () -> Unit = {
-        if (!entryClosing) {
-            if (canAnimateClose && entryProgress.value > 0f) entryClosing = true else onBack()
-        }
-    }
-    LaunchedEffect(Unit) {
-        if (entryProgress.value < 1f) {
-            entryProgress.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
-        }
-    }
-    LaunchedEffect(entryClosing) {
-        if (entryClosing) {
-            entryProgress.animateTo(0f, tween(260, easing = FastOutLinearInEasing))
-            onBack()
-        }
-    }
+    val requestClose: () -> Unit = { closePreview(canAnimateClose) }
     BackHandler { requestClose() }
-
-    val entryP = entryProgress.value
-    val entryFullWidth = previewSize.width.toFloat()
-    val entryFullHeight = previewSize.height.toFloat()
-    val entryRect = if (originBounds != null && entryFullWidth > 0f && entryFullHeight > 0f) {
-        Rect(
-            left = originBounds.left * (1f - entryP),
-            top = originBounds.top * (1f - entryP),
-            right = originBounds.right + (entryFullWidth - originBounds.right) * entryP,
-            bottom = originBounds.bottom + (entryFullHeight - originBounds.bottom) * entryP
-        )
-    } else {
-        Rect(0f, 0f, entryFullWidth, entryFullHeight)
-    }
-    val entryScaleX = if (entryFullWidth > 0f) entryRect.width / entryFullWidth else 1f
-    val entryScaleY = if (entryFullHeight > 0f) entryRect.height / entryFullHeight else 1f
-    val entryTranslationX = entryRect.center.x - entryFullWidth / 2f
-    val entryTranslationY = entryRect.center.y - entryFullHeight / 2f
 
     // The bottom dock already offers Info for everything except the video/audio players.
     val infoInBottomDock = currentFile.category != FileCategory.VIDEO &&
@@ -422,25 +442,7 @@ fun PreviewScreen(
                 contentWindowInsets = WindowInsets(0),
                 snackbarHost = { SnackbarHost(snackbarHostState) }
             ) { _ ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .onSizeChanged { previewSize = it }
-                .then(
-                    if (entryP < 1f) {
-                        Modifier.graphicsLayer {
-                            scaleX = entryScaleX
-                            scaleY = entryScaleY
-                            translationX = entryTranslationX
-                            translationY = entryTranslationY
-                            transformOrigin = TransformOrigin.Center
-                            alpha = if (originBounds != null && previewSize.width == 0) 0f else 1f
-                        }
-                    } else {
-                        Modifier
-                    }
-                )
-        ) {
+        Box(modifier = entryLayerModifier) {
             HorizontalPager(
                 state = pagerState,
                 userScrollEnabled = !isCurrentPageZoomed,

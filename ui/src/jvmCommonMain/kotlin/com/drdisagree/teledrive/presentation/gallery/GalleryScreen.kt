@@ -104,6 +104,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
+import com.drdisagree.teledrive.domain.model.FileCategory
 import com.drdisagree.teledrive.domain.model.FileSortField
 import com.drdisagree.teledrive.domain.model.MediaAlbum
 import com.drdisagree.teledrive.domain.model.ViewMode
@@ -1005,9 +1006,11 @@ fun GalleryScreen(
                     toggle = { index -> mediaIdAt(index)?.let(viewModel::toggleSelection) },
                     selectRange = { range -> viewModel.selectRange(range.mapNotNull(mediaIdAt)) },
                     open = { index ->
-                        mediaIdAt(index)?.let { id ->
-                            PreviewTransition.origin = tileBounds[id]
-                            onOpenFile(id, previewSequence)
+                        val file = (media.peek(index) as? GalleryListItem.Media)?.file
+                        if (file != null) {
+                            PreviewTransition.origin =
+                                tileBounds[file.id].takeIf { file.category == FileCategory.IMAGE }
+                            onOpenFile(file.id, previewSequence)
                         }
                     },
                     isSelectable = { index -> mediaIdAt(index) != null },
@@ -1163,7 +1166,10 @@ fun GalleryScreen(
                                                     if (state.selectionMode && !pointer) {
                                                         viewModel.toggleSelection(file.id)
                                                     } else {
-                                                        PreviewTransition.origin = tileBounds[file.id]
+                                                        PreviewTransition.origin =
+                                                            tileBounds[file.id].takeIf {
+                                                                file.category == FileCategory.IMAGE
+                                                            }
                                                         onOpenFile(file.id, previewSequence)
                                                     }
                                                 },
@@ -1259,7 +1265,10 @@ fun GalleryScreen(
                                                     if (state.selectionMode && !pointer) {
                                                         viewModel.toggleSelection(file.id)
                                                     } else {
-                                                        PreviewTransition.origin = tileBounds[file.id]
+                                                        PreviewTransition.origin =
+                                                            tileBounds[file.id].takeIf {
+                                                                file.category == FileCategory.IMAGE
+                                                            }
                                                         onOpenFile(file.id, previewSequence)
                                                     }
                                                 },

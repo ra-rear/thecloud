@@ -1470,11 +1470,11 @@ private fun GPhotosFullscreenViewer(
 ) {
     val pagerState = rememberPagerState(initialPage = initialIndex) { items.size }
     val scope = rememberCoroutineScope()
-    val progress = remember {
-        Animatable(
-            if (originBounds == null || items.getOrNull(initialIndex)?.isVideo == true) 1f else 0f
-        )
+    val initialItem = remember { items.getOrNull(initialIndex) }
+    var animating by remember {
+        mutableStateOf(originBounds != null && initialItem?.isVideo != true)
     }
+    val progress = remember { Animatable(if (animating) 0f else 1f) }
     var closing by remember { mutableStateOf(false) }
     var viewerSize by remember { mutableStateOf(IntSize.Zero) }
     val itemForClose = items.getOrNull(pagerState.currentPage.coerceIn(0, items.lastIndex.coerceAtLeast(0)))
@@ -1486,33 +1486,18 @@ private fun GPhotosFullscreenViewer(
     }
 
     LaunchedEffect(Unit) {
-        if (progress.value < 1f) progress.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+        if (animating) {
+            progress.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
+            animating = false
+        }
     }
     LaunchedEffect(closing) {
         if (closing) {
-            progress.animateTo(0f, tween(260, easing = FastOutLinearInEasing))
+            animating = true
+            progress.animateTo(0f, tween(280, easing = FastOutLinearInEasing))
             onDismiss()
         }
     }
-
-    // Interpolate the viewer window between the tapped tile and the full screen.
-    val p = progress.value
-    val fullWidth = viewerSize.width.toFloat()
-    val fullHeight = viewerSize.height.toFloat()
-    val animatedRect = if (originBounds != null && fullWidth > 0f && fullHeight > 0f) {
-        Rect(
-            left = originBounds.left * (1f - p),
-            top = originBounds.top * (1f - p),
-            right = originBounds.right + (fullWidth - originBounds.right) * p,
-            bottom = originBounds.bottom + (fullHeight - originBounds.bottom) * p
-        )
-    } else {
-        Rect(0f, 0f, fullWidth, fullHeight)
-    }
-    val layerScaleX = if (fullWidth > 0f) animatedRect.width / fullWidth else 1f
-    val layerScaleY = if (fullHeight > 0f) animatedRect.height / fullHeight else 1f
-    val layerTranslationX = animatedRect.center.x - fullWidth / 2f
-    val layerTranslationY = animatedRect.center.y - fullHeight / 2f
 
     Dialog(
         onDismissRequest = requestClose,
@@ -1560,14 +1545,26 @@ private fun GPhotosFullscreenViewer(
                     .fillMaxSize()
                     .onSizeChanged { viewerSize = it }
                     .then(
-                        if (p < 1f) {
+                        if (animating) {
+                            // The per-frame math stays inside the layer block, so the animation
+                            // invalidates only this layer instead of recomposing the viewer.
                             Modifier.graphicsLayer {
-                                scaleX = layerScaleX
-                                scaleY = layerScaleY
-                                translationX = layerTranslationX
-                                translationY = layerTranslationY
-                                transformOrigin = TransformOrigin.Center
-                                alpha = if (originBounds != null && viewerSize.width == 0) 0f else 1f
+                                val p = progress.value
+                                val fullWidth = viewerSize.width.toFloat()
+                                val fullHeight = viewerSize.height.toFloat()
+                                val from = originBounds
+                                if (from != null && fullWidth > 0f && fullHeight > 0f) {
+                                    val left = from.left * (1f - p)
+                                    val top = from.top * (1f - p)
+                                    val rectWidth = (from.right + (fullWidth - from.right) * p) - left
+                                    val rectHeight = (from.bottom + (fullHeight - from.bottom) * p) - top
+                                    scaleX = rectWidth / fullWidth
+                                    scaleY = rectHeight / fullHeight
+                                    translationX = left + rectWidth / 2f - fullWidth / 2f
+                                    translationY = top + rectHeight / 2f - fullHeight / 2f
+                                    transformOrigin = TransformOrigin.Center
+                                    alpha = if (viewerSize.width == 0) 0f else 1f
+                                }
                             }
                         } else {
                             Modifier
