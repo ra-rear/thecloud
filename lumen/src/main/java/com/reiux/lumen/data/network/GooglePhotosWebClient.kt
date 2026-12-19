@@ -942,9 +942,14 @@ class GooglePhotosWebClient(context: Context) {
         visiblePoint1: List<Int>,
         visiblePoint2: List<Int>,
         scale: Int,
-        googlePlaceId: String
+        googlePlaceId: String,
+        placeNameHint: String = ""
     ) {
         if (dedupKeys.isEmpty()) return
+        // The web RPC expects a real Google Maps place id; resolve one from the picked place
+        // name when the search source (OpenStreetMap) could not provide it.
+        val effectivePlaceId = googlePlaceId.takeIf { it.isNotBlank() }
+            ?: placeNameHint.takeIf { it.isNotBlank() }?.let { resolveMapsPlaceId(account, it) }
         val keys = JSONArray().apply {
             dedupKeys.forEach { key ->
                 put(JSONArray().apply {
@@ -956,9 +961,9 @@ class GooglePhotosWebClient(context: Context) {
         // The combination of scale / place id Google accepts is not documented and varies.
         // Try the known-valid shapes in order and keep the first one that is accepted.
         val variants = listOf(
-            scale to googlePlaceId.takeIf { it.isNotBlank() },
+            scale to effectivePlaceId,
             scale to null,
-            1 to googlePlaceId.takeIf { it.isNotBlank() },
+            1 to effectivePlaceId,
             1 to null
         ).distinct()
         var lastError: IOException? = null
@@ -993,6 +998,26 @@ class GooglePhotosWebClient(context: Context) {
         }
         throw lastError ?: IOException("Google Photos rejected the location update")
     }
+
+    /**
+     * Google's own place id for a place name, read from the public Maps embed page. The Photos
+     * geo RPC rejects requests without a valid id.
+     */
+    private suspend fun resolveMapsPlaceId(account: GoogleAccount, placeName: String): String? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val encoded = URLEncoder.encode(placeName, "UTF-8")
+                val request = Request.Builder()
+                    .url("https://maps.google.com/maps?q=$encoded&output=embed")
+                    .header("User-Agent", WEB_USER_AGENT)
+                    .build()
+                httpClientFor(account.email).newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@runCatching null
+                    val body = response.body?.string().orEmpty()
+                    Regex("ChIJ[A-Za-z0-9_-]{10,}").find(body)?.value
+                }
+            }.getOrNull()
+        }
 
     suspend fun moveToTrash(account: GoogleAccount, dedupKeys: List<String>) {        if (dedupKeys.isEmpty()) return
         val payload = JSONArray().apply {

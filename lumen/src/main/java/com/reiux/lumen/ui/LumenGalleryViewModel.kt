@@ -869,7 +869,8 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                     visiblePoint1 = listOf(center[0] - deltaLat, center[1] - deltaLng),
                     visiblePoint2 = listOf(center[0] + deltaLat, center[1] + deltaLng),
                     scale = 100,
-                    googlePlaceId = ""
+                    googlePlaceId = "",
+                    placeNameHint = placeName
                 )
             }
                 .onSuccess {
