@@ -6,7 +6,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -124,11 +123,9 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -136,11 +133,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -148,9 +143,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -162,7 +154,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -217,6 +208,7 @@ import com.reiux.lumen.ui.GPhotosExploreSection
 import com.reiux.lumen.ui.GPhotosGalleryTab
 import com.reiux.lumen.ui.LumenGalleryViewModel
 import com.reiux.lumen.ui.components.AccountAvatar
+import com.reiux.lumen.ui.components.PredictiveBackDialogState
 import com.reiux.lumen.ui.components.GooglePhotosWebSessionDialog
 import java.text.DateFormat
 import java.util.Date
@@ -270,10 +262,6 @@ fun LumenGalleryScreen(
     val accounts by galleryViewModel.accounts.collectAsStateWithLifecycle()
     val selectedAccount by galleryViewModel.selectedAccount.collectAsStateWithLifecycle()
     val imageLoader = galleryViewModel.authenticatedImageLoader
-
-    // Bounds of each grid tile, so the viewer can expand from / collapse back to the tapped photo.
-    val tileBounds = remember { mutableStateMapOf<String, Rect>() }
-    var viewerOrigin by remember { mutableStateOf<Rect?>(null) }
 
     val gridState = rememberLazyGridState()
     val albumsGridState = rememberLazyGridState()
@@ -1054,14 +1042,10 @@ fun LumenGalleryScreen(
                                                 selectionMode = state.selectionMode,
                                                 imageLoader = imageLoader,
                                                 thumbPx = state.thumbnailQuality.thumbPx,
-                                                modifier = Modifier.onGloballyPositioned {
-                                                    tileBounds[row.item.mediaKey] = it.boundsInWindow()
-                                                },
                                                 onClick = {
                                                     if (state.selectionMode) {
                                                         galleryViewModel.toggleSelection(row.item.mediaKey)
                                                     } else {
-                                                        viewerOrigin = tileBounds[row.item.mediaKey]
                                                         galleryViewModel.openViewer(row.mediaIndex)
                                                     }
                                                 },
@@ -1169,11 +1153,7 @@ fun LumenGalleryScreen(
                 else galleryViewModel.moveToTrash(listOf(item))
             },
             onPermanentlyDelete = { item -> pendingPermanentDelete = listOf(item) },
-            onDismiss = {
-                viewerOrigin = null
-                galleryViewModel.closeViewer()
-            },
-            originBounds = viewerOrigin
+            onDismiss = galleryViewModel::closeViewer
         )
     }
 
@@ -1294,12 +1274,11 @@ private fun GPhotosGridTile(
     imageLoader: ImageLoader,
     thumbPx: Int,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onLongClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     Box(
-        modifier = modifier
+        modifier = Modifier
             .aspectRatio(1f)
             .colorOsSpringPress(0.95f)
             .clip(RoundedCornerShape(10.dp))
@@ -1465,44 +1444,10 @@ private fun GPhotosFullscreenViewer(
     onCopyToTeleDrive: ((GooglePhotosWebItem) -> Unit)? = null,
     onTrashOrRestore: (GooglePhotosWebItem) -> Unit,
     onPermanentlyDelete: (GooglePhotosWebItem) -> Unit,
-    onDismiss: () -> Unit,
-    originBounds: Rect? = null
+    onDismiss: () -> Unit
 ) {
-    val pagerState = rememberPagerState(initialPage = initialIndex) { items.size }
-    val scope = rememberCoroutineScope()
-    val initialItem = remember { items.getOrNull(initialIndex) }
-    var animating by remember {
-        mutableStateOf(originBounds != null && initialItem?.isVideo != true)
-    }
-    val progress = remember { Animatable(if (animating) 0f else 1f) }
-    var closing by remember { mutableStateOf(false) }
-    var viewerSize by remember { mutableStateOf(IntSize.Zero) }
-    val itemForClose = items.getOrNull(pagerState.currentPage.coerceIn(0, items.lastIndex.coerceAtLeast(0)))
-    val canAnimateClose = originBounds != null && itemForClose?.isVideo != true
-    val requestClose: () -> Unit = {
-        if (!closing) {
-            if (canAnimateClose && progress.value > 0f) closing = true else onDismiss()
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        if (animating) {
-            progress.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
-            animating = false
-        }
-    }
-    LaunchedEffect(closing) {
-        if (closing) {
-            animating = true
-            progress.animateTo(0f, tween(300, easing = FastOutSlowInEasing))
-            // Let the final frame at the tile bounds be drawn before the dialog is dismissed.
-            withFrameNanos { }
-            onDismiss()
-        }
-    }
-
     Dialog(
-        onDismissRequest = requestClose,
+        onDismissRequest = onDismiss,
         properties = DialogProperties(
             dismissOnBackPress = true,
             dismissOnClickOutside = false,
@@ -1510,6 +1455,8 @@ private fun GPhotosFullscreenViewer(
             decorFitsSystemWindows = false
         )
     ) {
+        val pagerState = rememberPagerState(initialPage = initialIndex) { items.size }
+        val scope = rememberCoroutineScope()
         val haptic = LocalHapticFeedback.current
         var chromeVisible by remember { mutableStateOf(true) }
         var showOverflow by remember { mutableStateOf(false) }
@@ -1520,11 +1467,16 @@ private fun GPhotosFullscreenViewer(
         var dateTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
         var locationTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
 
+        // Android predictive back: the viewer scales down with the gesture, revealing the
+        // gallery behind it, and only dismisses when the gesture commits.
+        val backState = remember { PredictiveBackDialogState(onDismiss = onDismiss, initialScale = 1f) }
+
         // Back closes the info card first, like the TeleDrive info sheet.
         BackHandler(enabled = showInfoSheet) {
             showInfoSheet = false
             onDismissDetails()
         }
+        backState.BackHandler(enabled = !showInfoSheet)
 
         LaunchedEffect(pagerState.currentPage) {
             isCurrentPageZoomed = false
@@ -1545,39 +1497,7 @@ private fun GPhotosFullscreenViewer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .onSizeChanged { viewerSize = it }
-                    .then(
-                        if (animating) {
-                            // The per-frame math stays inside the layer block, so the animation
-                            // invalidates only this layer instead of recomposing the viewer.
-                            Modifier.graphicsLayer {
-                                val p = progress.value
-                                val fullWidth = viewerSize.width.toFloat()
-                                val fullHeight = viewerSize.height.toFloat()
-                                val from = originBounds
-                                if (from != null && fullWidth > 0f && fullHeight > 0f) {
-                                    val left = from.left * (1f - p)
-                                    val top = from.top * (1f - p)
-                                    val rectWidth = (from.right + (fullWidth - from.right) * p) - left
-                                    val rectHeight = (from.bottom + (fullHeight - from.bottom) * p) - top
-                                    scaleX = rectWidth / fullWidth
-                                    scaleY = rectHeight / fullHeight
-                                    translationX = left + rectWidth / 2f - fullWidth / 2f
-                                    translationY = top + rectHeight / 2f - fullHeight / 2f
-                                    transformOrigin = TransformOrigin.Center
-                                    // Fade into (and out of) the tile, so the hand-off to the
-                                    // real grid item is a crossfade instead of a jump.
-                                    alpha = if (viewerSize.width == 0) {
-                                        0f
-                                    } else {
-                                        (p / 0.25f).coerceIn(0f, 1f)
-                                    }
-                                }
-                            }
-                        } else {
-                            Modifier
-                        }
-                    )
+                    .then(backState.modifier)
                     .background(Color.Black)
             ) {
                 HorizontalPager(
@@ -1696,7 +1616,7 @@ private fun GPhotosFullscreenViewer(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        GlassCircleButton(backdrop = backdrop, liquidGlass = liquidGlass, onClick = requestClose) {
+                        GlassCircleButton(backdrop = backdrop, liquidGlass = liquidGlass, onClick = onDismiss) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                         }
                         Surface(

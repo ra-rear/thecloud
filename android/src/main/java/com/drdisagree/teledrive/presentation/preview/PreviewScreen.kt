@@ -36,8 +36,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -125,8 +123,6 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
@@ -134,10 +130,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -148,7 +140,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -291,63 +282,12 @@ fun PreviewScreen(
         if (state.closed) onBack()
     }
 
-    // Expand from the tapped gallery tile while the preview loads.
-    val originBounds = remember { PreviewTransition.origin.also { PreviewTransition.origin = null } }
-    var entryAnimating by remember { mutableStateOf(originBounds != null) }
-    val entryProgress = remember { Animatable(if (entryAnimating) 0f else 1f) }
-    var previewSize by remember { mutableStateOf(IntSize.Zero) }
-    var previewBoxOffset by remember { mutableStateOf(Offset.Zero) }
-    LaunchedEffect(Unit) {
-        if (entryAnimating) {
-            entryProgress.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
-            entryAnimating = false
-        }
-    }
-    val entryLayerModifier = Modifier
-        .fillMaxSize()
-        .onSizeChanged { previewSize = it }
-        .onGloballyPositioned { previewBoxOffset = it.positionInWindow() }
-        .then(
-            if (entryAnimating) {
-                // Per-frame math stays in the layer block, so it invalidates only this layer
-                // instead of recomposing the whole preview on every animation frame.
-                Modifier.graphicsLayer {
-                    val p = entryProgress.value
-                    val fullWidth = previewSize.width.toFloat()
-                    val fullHeight = previewSize.height.toFloat()
-                    val from = originBounds
-                    if (from != null && fullWidth > 0f && fullHeight > 0f) {
-                        // The origin is in window coordinates; this layer starts at the
-                        // container's own window offset.
-                        val originLeft = from.left - previewBoxOffset.x
-                        val originTop = from.top - previewBoxOffset.y
-                        val originRight = from.right - previewBoxOffset.x
-                        val originBottom = from.bottom - previewBoxOffset.y
-                        val left = originLeft * (1f - p)
-                        val top = originTop * (1f - p)
-                        val rectWidth = originRight + (fullWidth - originRight) * p - left
-                        val rectHeight = originBottom + (fullHeight - originBottom) * p - top
-                        scaleX = rectWidth / fullWidth
-                        scaleY = rectHeight / fullHeight
-                        translationX = left + rectWidth / 2f - fullWidth / 2f
-                        translationY = top + rectHeight / 2f - fullHeight / 2f
-                        transformOrigin = TransformOrigin.Center
-                        alpha = if (previewSize.width == 0) 0f else 1f
-                    }
-                }
-            } else {
-                Modifier
-            }
-        )
-
     if (!state.ready) {
-        Box(modifier = entryLayerModifier) {
-            LoadingState()
-        }
+        LoadingState()
         return
     }
     if (state.files.isEmpty()) {
-        LaunchedEffect(Unit) { onBack() }
+        onBack()
         return
     }
 
@@ -429,7 +369,7 @@ fun PreviewScreen(
                 contentWindowInsets = WindowInsets(0),
                 snackbarHost = { SnackbarHost(snackbarHostState) }
             ) { _ ->
-        Box(modifier = entryLayerModifier) {
+        Box(modifier = Modifier.fillMaxSize()) {
             HorizontalPager(
                 state = pagerState,
                 userScrollEnabled = !isCurrentPageZoomed,

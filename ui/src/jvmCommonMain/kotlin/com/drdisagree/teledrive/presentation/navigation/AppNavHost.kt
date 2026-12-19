@@ -1,8 +1,5 @@
 package com.drdisagree.teledrive.presentation.navigation
 
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -70,9 +67,6 @@ fun AppNavHost(
         exitTransition = {
             val tab = tabSwitch.forward
             when {
-                // The preview expands out of the tapped tile, so the screen it leaves must
-                // stay put instead of sliding and scaling under it.
-                targetState.destination.hasRoute(Route.Preview::class) -> ExitTransition.None
                 tab != null -> tabExitFor(verticalTabMotion, tab)
                 isPeerSwitch() -> tabExitFor(verticalTabMotion, movesForward())
                 else -> NavigationTransitions.sharedAxisExit(forward = true)
@@ -81,9 +75,6 @@ fun AppNavHost(
         popEnterTransition = {
             val tab = tabSwitch.forward
             when {
-                // ...and on the way back the gallery must already be in its final place when
-                // the preview lands on the tile.
-                initialState.destination.hasRoute(Route.Preview::class) -> EnterTransition.None
                 tab != null -> tabEnterFor(verticalTabMotion, tab)
                 isPeerSwitch() -> tabEnterFor(verticalTabMotion, movesForward())
                 else -> NavigationTransitions.sharedAxisEnter(forward = false)
@@ -228,9 +219,7 @@ fun AppNavHost(
             }
         }
         composable<Route.Preview>(
-            // The preview animates itself from the tapped gallery tile, so the destination must
-            // not add its own transform on top of it. The outgoing gallery still fades behind.
-            enterTransition = { EnterTransition.None },
+            enterTransition = { NavigationTransitions.previewEnter() },
             exitTransition = { NavigationTransitions.fadeThroughExit() },
             popEnterTransition = { NavigationTransitions.fadeThroughEnter() },
             popExitTransition = { NavigationTransitions.previewExit() }
