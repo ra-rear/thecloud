@@ -135,7 +135,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -295,6 +298,7 @@ fun PreviewScreen(
     val entryProgress = remember { Animatable(if (entryAnimating) 0f else 1f) }
     var entryClosing by remember { mutableStateOf(false) }
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
+    var previewBoxOffset by remember { mutableStateOf(Offset.Zero) }
     val closePreview: (Boolean) -> Unit = { allowAnimation ->
         if (!entryClosing) {
             if (allowAnimation && originBounds != null && entryProgress.value > 0f) {
@@ -322,6 +326,7 @@ fun PreviewScreen(
     val entryLayerModifier = Modifier
         .fillMaxSize()
         .onSizeChanged { previewSize = it }
+        .onGloballyPositioned { previewBoxOffset = it.positionInWindow() }
         .then(
             if (entryAnimating) {
                 // Per-frame math stays in the layer block, so it invalidates only this layer
@@ -332,22 +337,22 @@ fun PreviewScreen(
                     val fullHeight = previewSize.height.toFloat()
                     val from = originBounds
                     if (from != null && fullWidth > 0f && fullHeight > 0f) {
-                        val left = from.left * (1f - p)
-                        val top = from.top * (1f - p)
-                        val rectWidth = (from.right + (fullWidth - from.right) * p) - left
-                        val rectHeight = (from.bottom + (fullHeight - from.bottom) * p) - top
+                        // The origin is in window coordinates; this layer starts at the
+                        // container's own window offset.
+                        val originLeft = from.left - previewBoxOffset.x
+                        val originTop = from.top - previewBoxOffset.y
+                        val originRight = from.right - previewBoxOffset.x
+                        val originBottom = from.bottom - previewBoxOffset.y
+                        val left = originLeft * (1f - p)
+                        val top = originTop * (1f - p)
+                        val rectWidth = originRight + (fullWidth - originRight) * p - left
+                        val rectHeight = originBottom + (fullHeight - originBottom) * p - top
                         scaleX = rectWidth / fullWidth
                         scaleY = rectHeight / fullHeight
                         translationX = left + rectWidth / 2f - fullWidth / 2f
                         translationY = top + rectHeight / 2f - fullHeight / 2f
                         transformOrigin = TransformOrigin.Center
-                        // Fade into (and out of) the tile, so the hand-off to the real grid
-                        // item is a crossfade instead of a jump.
-                        alpha = if (previewSize.width == 0) {
-                            0f
-                        } else {
-                            (p / 0.25f).coerceIn(0f, 1f)
-                        }
+                        alpha = if (previewSize.width == 0) 0f else 1f
                     }
                 }
             } else {
@@ -845,6 +850,21 @@ fun PreviewScreen(
                         onInfo = { viewModel.showInfo(currentFile) }
                     )
                 }
+            }
+
+            if (entryClosing) {
+                // Blend into the exact thumbnail the gallery tile shows, so the last frame
+                // before the pop is pixel-identical to the tile it lands on.
+                FileThumbnail(
+                    file = currentFile,
+                    contentDescription = null,
+                    showDuration = false,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = ((1f - entryProgress.value) / 0.3f).coerceIn(0f, 1f)
+                        }
+                )
             }
         }
             }
