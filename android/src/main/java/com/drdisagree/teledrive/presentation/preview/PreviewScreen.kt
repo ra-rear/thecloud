@@ -27,6 +27,7 @@ import android.net.Uri
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -36,6 +37,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -117,12 +121,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
@@ -130,6 +137,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -140,6 +148,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -302,6 +311,50 @@ fun PreviewScreen(
         .collectAsStateWithLifecycle(initialValue = pagedFile)
     val currentFile = liveFile ?: pagedFile
 
+    // Expand from / collapse back to the tapped gallery tile (photos only).
+    val originBounds = remember { PreviewTransition.origin.also { PreviewTransition.origin = null } }
+    val entryProgress = remember {
+        Animatable(if (originBounds == null || currentFile.category != FileCategory.IMAGE) 1f else 0f)
+    }
+    var entryClosing by remember { mutableStateOf(false) }
+    var previewSize by remember { mutableStateOf(IntSize.Zero) }
+    val canAnimateClose = originBounds != null && currentFile.category == FileCategory.IMAGE
+    val requestClose: () -> Unit = {
+        if (!entryClosing) {
+            if (canAnimateClose && entryProgress.value > 0f) entryClosing = true else onBack()
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (entryProgress.value < 1f) {
+            entryProgress.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+        }
+    }
+    LaunchedEffect(entryClosing) {
+        if (entryClosing) {
+            entryProgress.animateTo(0f, tween(260, easing = FastOutLinearInEasing))
+            onBack()
+        }
+    }
+    BackHandler { requestClose() }
+
+    val entryP = entryProgress.value
+    val entryFullWidth = previewSize.width.toFloat()
+    val entryFullHeight = previewSize.height.toFloat()
+    val entryRect = if (originBounds != null && entryFullWidth > 0f && entryFullHeight > 0f) {
+        Rect(
+            left = originBounds.left * (1f - entryP),
+            top = originBounds.top * (1f - entryP),
+            right = originBounds.right + (entryFullWidth - originBounds.right) * entryP,
+            bottom = originBounds.bottom + (entryFullHeight - originBounds.bottom) * entryP
+        )
+    } else {
+        Rect(0f, 0f, entryFullWidth, entryFullHeight)
+    }
+    val entryScaleX = if (entryFullWidth > 0f) entryRect.width / entryFullWidth else 1f
+    val entryScaleY = if (entryFullHeight > 0f) entryRect.height / entryFullHeight else 1f
+    val entryTranslationX = entryRect.center.x - entryFullWidth / 2f
+    val entryTranslationY = entryRect.center.y - entryFullHeight / 2f
+
     // The bottom dock already offers Info for everything except the video/audio players.
     val infoInBottomDock = currentFile.category != FileCategory.VIDEO &&
             currentFile.category != FileCategory.AUDIO
@@ -369,7 +422,25 @@ fun PreviewScreen(
                 contentWindowInsets = WindowInsets(0),
                 snackbarHost = { SnackbarHost(snackbarHostState) }
             ) { _ ->
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { previewSize = it }
+                .then(
+                    if (entryP < 1f) {
+                        Modifier.graphicsLayer {
+                            scaleX = entryScaleX
+                            scaleY = entryScaleY
+                            translationX = entryTranslationX
+                            translationY = entryTranslationY
+                            transformOrigin = TransformOrigin.Center
+                            alpha = if (originBounds != null && previewSize.width == 0) 0f else 1f
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
             HorizontalPager(
                 state = pagerState,
                 userScrollEnabled = !isCurrentPageZoomed,
@@ -512,7 +583,7 @@ fun PreviewScreen(
                         navigationIcon = {
                             GlassToolbarItem {
                                 IconButton(
-                                    onClick = onBack,
+                                    onClick = requestClose,
                                     modifier = Modifier
                                         .colorOsSpringPress(0.90f)
                                         .focusRequester(backFocus)

@@ -86,10 +86,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -114,6 +116,7 @@ import com.drdisagree.teledrive.presentation.common.isInitialLoad
 import com.drdisagree.teledrive.presentation.common.rememberPosition
 import com.drdisagree.teledrive.presentation.copy.LocalGPhotosUpload
 import com.drdisagree.teledrive.presentation.copy.UploadToGPhotosRequest
+import com.drdisagree.teledrive.presentation.preview.PreviewTransition
 import com.drdisagree.teledrive.presentation.components.ActionMenu
 import com.drdisagree.teledrive.presentation.components.BottomBarSnackbarHost
 import com.drdisagree.teledrive.presentation.components.CollectionShortcuts
@@ -367,6 +370,8 @@ fun GalleryScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val media = viewModel.pagedMedia.collectAsLazyPagingItems()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    // Bounds of each tile, so the preview can expand from / collapse back to the tapped item.
+    val tileBounds = remember { mutableStateMapOf<String, Rect>() }
     var confirmTrash by remember { mutableStateOf(false) }
     var showSelectionOverflow by remember { mutableStateOf(false) }
     var showMovePicker by remember { mutableStateOf(false) }
@@ -999,7 +1004,12 @@ fun GalleryScreen(
                     },
                     toggle = { index -> mediaIdAt(index)?.let(viewModel::toggleSelection) },
                     selectRange = { range -> viewModel.selectRange(range.mapNotNull(mediaIdAt)) },
-                    open = { index -> mediaIdAt(index)?.let { onOpenFile(it, previewSequence) } },
+                    open = { index ->
+                        mediaIdAt(index)?.let { id ->
+                            PreviewTransition.origin = tileBounds[id]
+                            onOpenFile(id, previewSequence)
+                        }
+                    },
                     isSelectable = { index -> mediaIdAt(index) != null },
                     indexAt = { at ->
                         if (state.viewMode == ViewMode.LIST) {
@@ -1153,6 +1163,7 @@ fun GalleryScreen(
                                                     if (state.selectionMode && !pointer) {
                                                         viewModel.toggleSelection(file.id)
                                                     } else {
+                                                        PreviewTransition.origin = tileBounds[file.id]
                                                         onOpenFile(file.id, previewSequence)
                                                     }
                                                 },
@@ -1160,6 +1171,7 @@ fun GalleryScreen(
                                                 modifier = Modifier
                                                     .then(pointerItem(index))
                                                     .keyboardCollectionItem(listKeyboard, index)
+                                                    .onGloballyPositioned { tileBounds[file.id] = it.boundsInWindow() }
                                             )
                                         }
 
@@ -1247,6 +1259,7 @@ fun GalleryScreen(
                                                     if (state.selectionMode && !pointer) {
                                                         viewModel.toggleSelection(file.id)
                                                     } else {
+                                                        PreviewTransition.origin = tileBounds[file.id]
                                                         onOpenFile(file.id, previewSequence)
                                                     }
                                                 },
@@ -1254,6 +1267,7 @@ fun GalleryScreen(
                                                 modifier = Modifier
                                                     .then(pointerItem(index))
                                                     .keyboardCollectionItem(gridKeyboard, index)
+                                                    .onGloballyPositioned { tileBounds[file.id] = it.boundsInWindow() }
                                             )
                                         }
 
