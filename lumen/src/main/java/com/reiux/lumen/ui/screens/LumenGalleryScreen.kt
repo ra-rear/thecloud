@@ -2291,8 +2291,8 @@ private suspend fun resolvePlaceQuery(
 ): ResolvedPlace? = withContext(Dispatchers.IO) {
     runCatching {
         @Suppress("DEPRECATION")
-        val geocoder = android.location.Geocoder(context, java.util.Locale.getDefault())
-        if (geocoder.isPresent) geocoder.getFromLocationName(query, 1)?.firstOrNull() else null
+        android.location.Geocoder(context, java.util.Locale.getDefault())
+            .getFromLocationName(query, 1)?.firstOrNull()
     }.getOrNull()?.let { address ->
         return@withContext ResolvedPlace(
             latitude = address.latitude,
