@@ -953,24 +953,45 @@ class GooglePhotosWebClient(context: Context) {
                 })
             }
         }
-        val payload = JSONArray().apply {
-            put(keys)
-            put(JSONArray().apply {
-                put(2)
-                put(JSONArray(centerPoint))
+        // The combination of scale / place id Google accepts is not documented and varies.
+        // Try the known-valid shapes in order and keep the first one that is accepted.
+        val variants = listOf(
+            scale to googlePlaceId.takeIf { it.isNotBlank() },
+            scale to null,
+            1 to googlePlaceId.takeIf { it.isNotBlank() },
+            1 to null
+        ).distinct()
+        var lastError: IOException? = null
+        for ((variantScale, placeId) in variants) {
+            val payload = JSONArray().apply {
+                put(keys)
                 put(JSONArray().apply {
-                    put(JSONArray(visiblePoint1))
-                    put(JSONArray(visiblePoint2))
+                    put(2)
+                    put(JSONArray(centerPoint))
+                    put(JSONArray().apply {
+                        put(JSONArray(visiblePoint1))
+                        put(JSONArray(visiblePoint2))
+                    })
+                    put(JSONArray().apply {
+                        put(JSONObject.NULL)
+                        put(JSONObject.NULL)
+                        put(variantScale)
+                    })
+                    put(placeId ?: JSONObject.NULL)
                 })
-                put(JSONArray().apply {
-                    put(JSONObject.NULL)
-                    put(JSONObject.NULL)
-                    put(scale)
-                })
-                put(googlePlaceId)
-            })
+            }
+            try {
+                executeRpc(account, "EtUHOe", payload)
+                LumenLogger.i(TAG) {
+                    "Location update accepted with scale=$variantScale placeId=${placeId != null}"
+                }
+                return
+            } catch (e: IOException) {
+                if (!e.message.orEmpty().contains("error 3")) throw e
+                lastError = e
+            }
         }
-        executeRpc(account, "EtUHOe", payload)
+        throw lastError ?: IOException("Google Photos rejected the location update")
     }
 
     suspend fun moveToTrash(account: GoogleAccount, dedupKeys: List<String>) {        if (dedupKeys.isEmpty()) return

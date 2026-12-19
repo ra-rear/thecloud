@@ -2182,6 +2182,22 @@ private fun GPhotosFullscreenViewer(
             var searchFailed by remember(target.mediaKey) { mutableStateOf(false) }
             var found by remember(target.mediaKey) { mutableStateOf<Pair<Double, Double>?>(null) }
             var foundName by remember(target.mediaKey) { mutableStateOf<String?>(null) }
+            var suggestions by remember(target.mediaKey) { mutableStateOf<List<ResolvedPlace>>(emptyList()) }
+            var suppressSuggestions by remember(target.mediaKey) { mutableStateOf(false) }
+            LaunchedEffect(query) {
+                if (suppressSuggestions) {
+                    suppressSuggestions = false
+                    return@LaunchedEffect
+                }
+                val trimmed = query.trim()
+                if (trimmed.length < 3) {
+                    suggestions = emptyList()
+                    return@LaunchedEffect
+                }
+                // Debounce keystrokes; Nominatim also asks clients to stay around 1 request/s.
+                delay(450)
+                suggestions = resolvePlaceQuery(locationContext, trimmed, limit = 6)
+            }
             val currentName = itemDetails?.locationName ?: target.geoLocationName
             val currentLat = itemDetails?.latitude
             val currentLng = itemDetails?.longitude
@@ -2208,6 +2224,49 @@ private fun GPhotosFullscreenViewer(
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
+                        if (suggestions.isNotEmpty() && !searching) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                suggestions.forEach { place ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .colorOsSpringPress(0.98f)
+                                            .clickable {
+                                                found = place.latitude to place.longitude
+                                                foundName = place.name
+                                                query = place.name.orEmpty()
+                                                suppressSuggestions = true
+                                                suggestions = emptyList()
+                                                searchFailed = false
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Place,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Column {
+                                            Text(
+                                                text = place.name.orEmpty(),
+                                                style = MaterialTheme.typography.bodyMedium
+                                            )
+                                            place.subtitle?.let {
+                                                Text(
+                                                    text = it,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if (searching) {
                             LiquidGlassProgressBar(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2255,11 +2314,12 @@ private fun GPhotosFullscreenViewer(
                                 searchFailed = false
                                 found = null
                                 locationScope.launch {
-                                    val result = resolvePlaceQuery(locationContext, query)
+                                    val result = resolvePlaceQuery(locationContext, query, limit = 1).firstOrNull()
                                     searching = false
                                     if (result != null) {
                                         found = result.latitude to result.longitude
                                         foundName = result.name
+                                        suggestions = emptyList()
                                     } else {
                                         searchFailed = true
                                     }
@@ -2277,7 +2337,8 @@ private fun GPhotosFullscreenViewer(
 private data class ResolvedPlace(
     val latitude: Double,
     val longitude: Double,
-    val name: String?
+    val name: String?,
+    val subtitle: String? = null
 )
 
 /**
@@ -2287,24 +2348,31 @@ private data class ResolvedPlace(
  */
 private suspend fun resolvePlaceQuery(
     context: android.content.Context,
-    query: String
-): ResolvedPlace? = withContext(Dispatchers.IO) {
-    runCatching {
+    query: String,
+    limit: Int = 1
+): List<ResolvedPlace> = withContext(Dispatchers.IO) {
+    val fromGeocoder = runCatching {
         @Suppress("DEPRECATION")
         android.location.Geocoder(context, java.util.Locale.getDefault())
-            .getFromLocationName(query, 1)?.firstOrNull()
-    }.getOrNull()?.let { address ->
-        return@withContext ResolvedPlace(
-            latitude = address.latitude,
-            longitude = address.longitude,
-            name = address.locality ?: address.featureName
-        )
-    }
+            .getFromLocationName(query, limit)
+            .orEmpty()
+            .map { address ->
+                ResolvedPlace(
+                    latitude = address.latitude,
+                    longitude = address.longitude,
+                    name = address.locality ?: address.featureName,
+                    subtitle = listOfNotNull(address.adminArea, address.countryName)
+                        .joinToString(", ")
+                        .takeIf { it.isNotBlank() }
+                )
+            }
+    }.getOrDefault(emptyList())
+    if (fromGeocoder.isNotEmpty()) return@withContext fromGeocoder
 
     runCatching {
         val encoded = java.net.URLEncoder.encode(query, "UTF-8")
         val connection = (java.net.URL(
-            "https://nominatim.openstreetmap.org/search?format=json&limit=1&q=$encoded"
+            "https://nominatim.openstreetmap.org/search?format=json&limit=$limit&q=$encoded"
         ).openConnection() as java.net.HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 10_000
@@ -2318,16 +2386,29 @@ private suspend fun resolvePlaceQuery(
         } finally {
             connection.disconnect()
         }
-        val entry = org.json.JSONArray(body).optJSONObject(0) ?: return@runCatching null
-        ResolvedPlace(
-            latitude = entry.getString("lat").toDouble(),
-            longitude = entry.getString("lon").toDouble(),
-            name = entry.optString("name")
-                .takeIf { it.isNotBlank() && it != "null" }
-                ?: entry.optString("display_name").substringBefore(",").takeIf { it.isNotBlank() }
-                ?: query
-        )
-    }.getOrNull()
+        val array = org.json.JSONArray(body)
+        buildList {
+            for (i in 0 until array.length()) {
+                val entry = array.optJSONObject(i) ?: continue
+                val latitude = entry.optString("lat").toDoubleOrNull() ?: continue
+                val longitude = entry.optString("lon").toDoubleOrNull() ?: continue
+                val display = entry.optString("display_name")
+                val name = entry.optString("name")
+                    .takeIf { it.isNotBlank() && it != "null" }
+                    ?: display.substringBefore(",").takeIf { it.isNotBlank() }
+                add(
+                    ResolvedPlace(
+                        latitude = latitude,
+                        longitude = longitude,
+                        name = name,
+                        subtitle = display
+                            .removePrefix((name ?: "") + ", ")
+                            .takeIf { it.isNotBlank() }
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
 }
 
 private fun formatTimezoneOffset(seconds: Int): String {
