@@ -341,7 +341,13 @@ fun PreviewScreen(
                         translationX = left + rectWidth / 2f - fullWidth / 2f
                         translationY = top + rectHeight / 2f - fullHeight / 2f
                         transformOrigin = TransformOrigin.Center
-                        alpha = if (previewSize.width == 0) 0f else 1f
+                        // Fade into (and out of) the tile, so the hand-off to the real grid
+                        // item is a crossfade instead of a jump.
+                        alpha = if (previewSize.width == 0) {
+                            0f
+                        } else {
+                            (p / 0.25f).coerceIn(0f, 1f)
+                        }
                     }
                 }
             } else {
