@@ -44,13 +44,13 @@ enum class GPhotosVideoQuality(
     val formatSuffix: String
 ) {
     AUTO("Auto", "Balanced speed & clarity (recommended)", "=m22"),
-    P144("144p", "Lowest resolution · most data saved", "=m17"),
-    P240("240p", "Very low resolution", "=m36"),
+    P144("144p", "Lowest available stream · most data saved", "=m18"),
+    P240("240p", "Low data use", "=m18"),
     SD_360("360p", "Data saver", "=m18"),
-    SD_480("480p", "SD", "=m59"),
+    SD_480("480p", "SD", "=m18"),
     HD_720("720p", "HD · fast start", "=m22"),
     HD_1080("1080p", "Full HD", "=m37"),
-    ORIGINAL("Original", "Original quality upload", "=dv");
+    ORIGINAL("Original", "Best quality available", "=m37");
 
     companion object {
         fun fromLabel(value: String?): GPhotosVideoQuality =
@@ -1252,15 +1252,18 @@ class GooglePhotosWebClient(context: Context) {
             quality: GPhotosVideoQuality
         ): List<String> {
             if (item.thumbUrl.isBlank()) return emptyList()
+            // Only the progressive H.264 MP4 streams play in ExoPlayer: m18 (360p),
+            // m22 (720p) and m37 (1080p). The legacy 3GP formats (m17/m36) never render
+            // video, and m59/dv are not reliably served for web-CDN video URLs.
             val orderedSuffixes = when (quality) {
-                GPhotosVideoQuality.AUTO -> listOf("=m22", "=m18", "=m37", "=dv")
-                GPhotosVideoQuality.P144 -> listOf("=m17", "=m18", "=m36", "=m22", "=dv")
-                GPhotosVideoQuality.P240 -> listOf("=m36", "=m18", "=m17", "=m22", "=dv")
-                GPhotosVideoQuality.SD_360 -> listOf("=m18", "=m36", "=m22", "=m17", "=dv")
-                GPhotosVideoQuality.SD_480 -> listOf("=m59", "=m22", "=m18", "=m36", "=dv")
-                GPhotosVideoQuality.HD_720 -> listOf("=m22", "=m18", "=m37", "=dv")
-                GPhotosVideoQuality.HD_1080 -> listOf("=m37", "=m22", "=m18", "=dv")
-                GPhotosVideoQuality.ORIGINAL -> listOf("=dv", "=m37", "=m22", "=m18")
+                GPhotosVideoQuality.AUTO -> listOf("=m22", "=m18", "=m37")
+                GPhotosVideoQuality.P144 -> listOf("=m18", "=m22")
+                GPhotosVideoQuality.P240 -> listOf("=m18", "=m22")
+                GPhotosVideoQuality.SD_360 -> listOf("=m18", "=m22")
+                GPhotosVideoQuality.SD_480 -> listOf("=m18", "=m22")
+                GPhotosVideoQuality.HD_720 -> listOf("=m22", "=m18")
+                GPhotosVideoQuality.HD_1080 -> listOf("=m37", "=m22", "=m18")
+                GPhotosVideoQuality.ORIGINAL -> listOf("=m37", "=m22", "=m18")
             }
             return orderedSuffixes.map { suffix -> "${item.thumbUrl}$suffix" }
         }

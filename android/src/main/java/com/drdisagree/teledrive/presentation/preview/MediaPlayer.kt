@@ -91,6 +91,7 @@ import com.drdisagree.teledrive.core.media.PipController
 import com.drdisagree.teledrive.core.media.TelegramDataSourceFactory
 import com.drdisagree.teledrive.core.media.ThumbnailModel
 import com.drdisagree.teledrive.presentation.platform.rememberIsTv
+import com.reiux.lumen.data.network.GPhotosVideoQuality
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.common_retry
 import com.drdisagree.teledrive.resources.player_codec_unsupported
@@ -904,8 +905,10 @@ fun GPhotosExoVideoPlayer(
             deepAttempted = true
             val beforeCount = effectiveList.size
             deepCandidates = resolved
-            // If video hasn't rendered first frame yet, switch immediately to the verified CDN URL
-            if (!sized) {
+            // If video hasn't rendered first frame yet, switch immediately to the verified CDN URL.
+            // Original keeps the known-playable 1080p stream first - the true original can be
+            // huge and would sit buffering forever; it stays available later in the chain.
+            if (!sized && selectedQuality != GPhotosVideoQuality.ORIGINAL.label) {
                 candidateIndex = beforeCount
             }
         }
@@ -917,6 +920,7 @@ fun GPhotosExoVideoPlayer(
         if (resumeAt > 0L) savedPositionMs = resumeAt
         errorMessage = null
         isBuffering = true
+        sized = false
         player.setMediaItem(MediaItem.fromUri(activeUrl))
         if (resumeAt > 0L) {
             player.seekTo(resumeAt)

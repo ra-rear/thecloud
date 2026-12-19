@@ -31,7 +31,21 @@ class GooglePhotosWebClientParserTest {
         assertEquals("=m37", GooglePhotosWebClient.buildFastStreamUrls(item, GPhotosVideoQuality.HD_1080).first().takeLast(4))
         assertEquals("=m22", GooglePhotosWebClient.buildFastStreamUrls(item, GPhotosVideoQuality.HD_720).first().takeLast(4))
         assertEquals("=m18", GooglePhotosWebClient.buildFastStreamUrls(item, GPhotosVideoQuality.SD_360).first().takeLast(4))
-        assertEquals("=dv", GooglePhotosWebClient.buildFastStreamUrls(item, GPhotosVideoQuality.ORIGINAL).first().takeLast(3))
+        assertEquals("=m37", GooglePhotosWebClient.buildFastStreamUrls(item, GPhotosVideoQuality.ORIGINAL).first().takeLast(4))
+    }
+
+    @Test
+    fun everyVideoQualityOnlyUsesPlayableMp4Streams() {
+        val item = sampleVideo()
+        val playable = setOf("=m18", "=m22", "=m37")
+        GPhotosVideoQuality.entries.forEach { quality ->
+            GooglePhotosWebClient.buildFastStreamUrls(item, quality).forEach { url ->
+                assertTrue(
+                    "$quality produced a non-playable stream: $url",
+                    playable.any { url.endsWith(it) }
+                )
+            }
+        }
     }
 
     @Test
