@@ -302,6 +302,10 @@ fun PreviewScreen(
         .collectAsStateWithLifecycle(initialValue = pagedFile)
     val currentFile = liveFile ?: pagedFile
 
+    // The bottom dock already offers Info for everything except the video/audio players.
+    val infoInBottomDock = currentFile.category != FileCategory.VIDEO &&
+            currentFile.category != FileCategory.AUDIO
+
     val immersive = currentFile.category == FileCategory.IMAGE ||
             currentFile.category == FileCategory.VIDEO
     var chromeVisible by remember { mutableStateOf(true) }
@@ -523,14 +527,16 @@ fun PreviewScreen(
                         actions = {
                             GlassToolbarItem {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = { viewModel.showInfo(currentFile) },
-                                        modifier = Modifier.colorOsSpringPress(0.90f)
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.Info,
-                                            contentDescription = stringResource(Res.string.info_details)
-                                        )
+                                    if (!infoInBottomDock) {
+                                        IconButton(
+                                            onClick = { viewModel.showInfo(currentFile) },
+                                            modifier = Modifier.colorOsSpringPress(0.90f)
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Info,
+                                                contentDescription = stringResource(Res.string.info_details)
+                                            )
+                                        }
                                     }
                                     Box {
                                         IconButton(
@@ -715,9 +721,7 @@ fun PreviewScreen(
                 }
             }
 
-            val showPhotoDock = chromeShown &&
-                    currentFile.category != FileCategory.VIDEO &&
-                    currentFile.category != FileCategory.AUDIO
+            val showPhotoDock = chromeShown && infoInBottomDock
             AnimatedVisibility(
                 visible = showPhotoDock,
                 enter = slideInVertically { height -> height } + fadeIn(),
