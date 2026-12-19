@@ -38,7 +38,6 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -314,7 +313,9 @@ fun PreviewScreen(
     LaunchedEffect(entryClosing) {
         if (entryClosing) {
             entryAnimating = true
-            entryProgress.animateTo(0f, tween(280, easing = FastOutLinearInEasing))
+            entryProgress.animateTo(0f, tween(300, easing = FastOutSlowInEasing))
+            // Let the final frame at the tile bounds be drawn before the destination pops.
+            withFrameNanos { }
             onBack()
         }
     }

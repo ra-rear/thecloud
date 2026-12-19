@@ -6,7 +6,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -129,6 +128,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1494,7 +1494,9 @@ private fun GPhotosFullscreenViewer(
     LaunchedEffect(closing) {
         if (closing) {
             animating = true
-            progress.animateTo(0f, tween(280, easing = FastOutLinearInEasing))
+            progress.animateTo(0f, tween(300, easing = FastOutSlowInEasing))
+            // Let the final frame at the tile bounds be drawn before the dialog is dismissed.
+            withFrameNanos { }
             onDismiss()
         }
     }

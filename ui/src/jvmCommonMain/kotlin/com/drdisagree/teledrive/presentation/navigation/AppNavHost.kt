@@ -1,5 +1,7 @@
 package com.drdisagree.teledrive.presentation.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -219,10 +221,12 @@ fun AppNavHost(
             }
         }
         composable<Route.Preview>(
-            enterTransition = { NavigationTransitions.previewEnter() },
+            // The preview animates itself from the tapped gallery tile, so the destination must
+            // not add its own transform on top of it. The outgoing gallery still fades behind.
+            enterTransition = { EnterTransition.None },
             exitTransition = { NavigationTransitions.fadeThroughExit() },
             popEnterTransition = { NavigationTransitions.fadeThroughEnter() },
-            popExitTransition = { NavigationTransitions.previewExit() }
+            popExitTransition = { ExitTransition.None }
         ) {
             LocalPlatformScreens.current.Preview(
                 onBack = { navController.popBackStackOnce() },
