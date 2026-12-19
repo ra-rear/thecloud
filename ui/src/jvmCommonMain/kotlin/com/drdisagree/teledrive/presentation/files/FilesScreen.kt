@@ -252,6 +252,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 
 @OptIn(
     ExperimentalMaterial3Api::class,
@@ -1206,6 +1207,7 @@ private fun CrumbRow(
                     FocusRingHost {
                         collapsed.forEach { crumb ->
                             DropdownMenuItem(
+                                modifier = Modifier.colorOsSpringPress(),
                                 text = { Text(crumb.name.resolve()) },
                                 onClick = {
                                     onShowCollapsed(false)

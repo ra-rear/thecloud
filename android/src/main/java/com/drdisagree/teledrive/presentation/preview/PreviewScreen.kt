@@ -554,6 +554,7 @@ fun PreviewScreen(
                                         ) {
                                             FocusRingHost {
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     text = { Text(stringResource(Res.string.info_details)) },
                                                     onClick = {
                                                         showOverflow = false
@@ -561,6 +562,7 @@ fun PreviewScreen(
                                                     }
                                                 )
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     text = {
                                                         Text(
                                                             if (currentFile.isFavorite) stringResource(Res.string.preview_remove_favorites)
@@ -579,6 +581,7 @@ fun PreviewScreen(
                                                     currentFile.category == FileCategory.AUDIO
                                                 ) {
                                                     DropdownMenuItem(
+                                                        modifier = Modifier.colorOsSpringPress(),
                                                         text = {
                                                             Text(stringResource(Res.string.preview_play_in_another_app))
                                                         },
@@ -607,6 +610,7 @@ fun PreviewScreen(
                                                 val imagePath = viewModel.copyableImagePath(currentFile)
                                                 if (imagePath != null) {
                                                     DropdownMenuItem(
+                                                        modifier = Modifier.colorOsSpringPress(),
                                                         text = { Text(stringResource(Res.string.preview_copy_image)) },
                                                         onClick = {
                                                             showOverflow = false
@@ -627,6 +631,7 @@ fun PreviewScreen(
                                                 }
                                                 if (currentFile.hasLocalCopy && currentFile.category != FileCategory.IMAGE) {
                                                     DropdownMenuItem(
+                                                        modifier = Modifier.colorOsSpringPress(),
                                                         text = { Text(stringResource(Res.string.preview_share_copy)) },
                                                         onClick = {
                                                             showOverflow = false
@@ -636,6 +641,7 @@ fun PreviewScreen(
                                                 }
                                                 if (currentFile.hasRemoteCopy && !currentFile.hasLocalCopy) {
                                                     DropdownMenuItem(
+                                                        modifier = Modifier.colorOsSpringPress(),
                                                         text = { Text(stringResource(Res.string.common_download)) },
                                                         onClick = {
                                                             showOverflow = false
@@ -645,6 +651,7 @@ fun PreviewScreen(
                                                 }
                                                 if (!currentFile.hasRemoteCopy) {
                                                     DropdownMenuItem(
+                                                        modifier = Modifier.colorOsSpringPress(),
                                                         text = { Text(stringResource(Res.string.common_upload)) },
                                                         onClick = {
                                                             showOverflow = false
@@ -654,6 +661,7 @@ fun PreviewScreen(
                                                 }
                                                 if (currentFile.hasRemoteCopy && currentFile.hasLocalCopy) {
                                                     DropdownMenuItem(
+                                                        modifier = Modifier.colorOsSpringPress(),
                                                         text = { Text(stringResource(Res.string.common_free_space)) },
                                                         onClick = {
                                                             showOverflow = false
@@ -662,6 +670,7 @@ fun PreviewScreen(
                                                     )
                                                 }
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     text = {
                                                         Text(
                                                             if (currentFile.isHidden) stringResource(Res.string.files_unhide)
@@ -674,6 +683,7 @@ fun PreviewScreen(
                                                     }
                                                 )
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     text = {
                                                         Text(
                                                             if (currentFile.isArchived) stringResource(Res.string.preview_unarchive)
@@ -689,6 +699,7 @@ fun PreviewScreen(
                                                     }
                                                 )
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     text = { Text(stringResource(Res.string.common_rename)) },
                                                     onClick = {
                                                         showOverflow = false
@@ -697,6 +708,7 @@ fun PreviewScreen(
                                                 )
                                                 if (currentFile.category != FileCategory.IMAGE) {
                                                     DropdownMenuItem(
+                                                        modifier = Modifier.colorOsSpringPress(),
                                                         text = { Text(stringResource(Res.string.common_move_trash)) },
                                                         onClick = {
                                                             showOverflow = false

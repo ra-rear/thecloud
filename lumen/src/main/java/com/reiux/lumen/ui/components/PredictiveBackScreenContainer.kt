@@ -62,9 +62,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import com.drdisagree.teledrive.presentation.components.ProvideColorOsStretchOverscroll
 import com.drdisagree.teledrive.presentation.components.glass.GlassModalCard
 import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.drdisagree.teledrive.presentation.theme.LocalColorOsMode
+import com.drdisagree.teledrive.presentation.theme.LocalOverscrollStretch
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -595,7 +597,9 @@ fun PredictiveAlertDialog(
                             .height(topMaxHeight),
                         contentAlignment = Alignment.Center
                     ) {
-                        dialogSurface(Modifier.heightIn(max = topMaxHeight))
+                        ProvideColorOsStretchOverscroll(enabled = LocalOverscrollStretch.current) {
+                            dialogSurface(Modifier.heightIn(max = topMaxHeight))
+                        }
                     }
                 }
             }
@@ -626,7 +630,9 @@ fun PredictiveAlertDialog(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                dialogSurface(Modifier)
+                ProvideColorOsStretchOverscroll(enabled = LocalOverscrollStretch.current) {
+                    dialogSurface(Modifier)
+                }
             }
         }
     }
@@ -672,7 +678,9 @@ fun PredictiveBackDialogContainer(
     ) {
         DialogBlurEffect()
         state.Handler(enabled = dismissOnBackPress)
-        content()
+        ProvideColorOsStretchOverscroll(enabled = LocalOverscrollStretch.current) {
+            content()
+        }
     }
 }
 

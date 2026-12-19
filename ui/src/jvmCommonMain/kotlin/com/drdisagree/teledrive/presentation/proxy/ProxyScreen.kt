@@ -151,6 +151,7 @@ import com.drdisagree.teledrive.resources.proxy_username_optional
 import java.util.UUID
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -476,6 +477,7 @@ private fun ProxyCard(
                 GlassDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     FocusRingHost {
                         DropdownMenuItem(
+                            modifier = Modifier.colorOsSpringPress(),
                             text = { Text(stringResource(Res.string.proxy_test)) },
                             leadingIcon = {
                                 Icon(
@@ -489,6 +491,7 @@ private fun ProxyCard(
                             }
                         )
                         DropdownMenuItem(
+                            modifier = Modifier.colorOsSpringPress(),
                             text = { Text(stringResource(Res.string.proxy_edit)) },
                             leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
                             onClick = {
@@ -497,6 +500,7 @@ private fun ProxyCard(
                             }
                         )
                         DropdownMenuItem(
+                            modifier = Modifier.colorOsSpringPress(),
                             text = { Text(stringResource(Res.string.proxy_delete_action)) },
                             leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
                             onClick = {

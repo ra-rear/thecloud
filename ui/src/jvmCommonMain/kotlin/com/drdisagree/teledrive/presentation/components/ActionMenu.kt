@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 
 /**
  * Callers leave out actions that do not apply, so the menu stays as short as the selection allows.
@@ -51,6 +52,7 @@ fun ActionMenu(
         FocusRingHost {
             if (parent != null) {
                 DropdownMenuItem(
+                    modifier = Modifier.colorOsSpringPress(),
                     text = {
                         Text(
                             text = parent.label,
@@ -71,6 +73,7 @@ fun ActionMenu(
             }
             (parent?.children ?: actions).forEach { action ->
                 DropdownMenuItem(
+                    modifier = Modifier.colorOsSpringPress(),
                     text = { Text(action.label) },
                     leadingIcon = action.icon?.let { icon ->
                         {

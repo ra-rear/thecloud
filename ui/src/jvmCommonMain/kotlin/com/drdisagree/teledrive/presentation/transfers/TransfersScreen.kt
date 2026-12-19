@@ -114,6 +114,7 @@ import com.drdisagree.teledrive.resources.transfers_uploads_downloads_appear_her
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -219,6 +220,7 @@ fun TransfersScreen(
                             ) {
                                 FocusRingHost {
                                     DropdownMenuItem(
+                                        modifier = Modifier.colorOsSpringPress(),
                                         text = { Text(stringResource(Res.string.transfers_cancel)) },
                                         enabled = state.active.isNotEmpty() ||
                                                 state.paused.isNotEmpty() ||
@@ -229,6 +231,7 @@ fun TransfersScreen(
                                         }
                                     )
                                     DropdownMenuItem(
+                                        modifier = Modifier.colorOsSpringPress(),
                                         text = { Text(stringResource(Res.string.transfers_clear_finished)) },
                                         enabled = state.completed.isNotEmpty(),
                                         onClick = {
