@@ -28,20 +28,25 @@ Explore your full Google Photos & Teledrive library and back up privately in one
 ## Features
 
 - **Two workspaces in one app:** explore your full Google Photos library (timelines, search, albums, favorites, archive, trash, category filters) and your encrypted private Telegram storage (TeleDrive), and back up to both in parallel.
+- **Copy both ways:** move media between workspaces - G-photos to TeleDrive (photos, videos and whole albums) and TeleDrive to G-photos - running in the background with progress in the live island, pause, cancel and resume.
+- **Notes:** write and edit text notes that live in your drive like normal files, from any folder or file.
 - **G-photos Gallery:** browse timelines, search, albums, favorites, archive, trash, category filters, storage quota, multi-account switcher, fullscreen viewer with filmstrip.
-- **Multi-select:** long-press and drag to select multiple photos/videos; actions: Favorite, Pin, Archive, Move to trash/Restore, Add to album, Save to device, Share.
-- **Share & save:** batch **Share** opens one chooser with all selected items; **Save to device** writes each selected item to the device.
-- **Video playback:** instant start, choose & remember quality (Auto, 1080p, 720p, 360p, Original), swipe gestures for brightness/volume/lock, fullscreen with filmstrip for G-photos.
+- **Multi-select:** long-press and drag to select multiple photos/videos; actions: Favorite, Pin, Archive, Move to trash/Restore, Add to album, Download, Share.
+- **Share & download:** batch **Share** opens one chooser with all selected items; **Download** writes each selected item to the device, and a downloaded album becomes a folder named after the album.
+- **Video playback:** instant start, choose & remember quality (Auto, 144p, 240p, 360p, 480p, 720p, 1080p, Original), swipe gestures for brightness/volume/lock, fullscreen with filmstrip for G-photos.
+- **Pinned items:** pin files, folders and albums - they stay on top, and pinned media gets its own section in the gallery.
 - **Photo grid everywhere:** Favorites, Archived, Hidden, Available offline and Trash switch between the file list and a photo grid with one tap.
-- **Organized library:** folder icons and colors, natural name sorting, storage categories, and more actions in search results 
-- **Home & drives:** a transfers card with progress and retry for failed transfers, and a drive's backup can be paused right from the drive list.
+- **Organized library:** folder icons and colors, natural name sorting, storage categories, and more actions in search results.
+- **Home & drives:** a transfers card with progress and retry for failed transfers, a drive's backup can be paused right from the drive list, and the transfers screen tracks uploads and downloads.
+- **Downloads that survive:** background download notifications, and download/upload queues resume after the app is killed.
 - **Automatic app updates:** in-app update sheet with progress, download and install directly.
-- **Live status:** a live alert capsule and a dual-upload island showing parallel uploads to TeleDrive and G-photos.
+- **Live status:** a live alert capsule and a dual-upload island showing parallel uploads, downloads and copies across TeleDrive and G-photos.
 - **Liquid Glass UI:** blur/transparency sliders, Pure Black AMOLED theme, DPI & UI size sliders, motion physics, swipe-gliding bottom navigation lens, tooltips on icon buttons.
 - **Storage & cache:** storage stats, cache size limit, Clear Cache for all caches, plus automatic cleanup of old thumbnails and cache files.
 - **Trash:** delete forever in Trash.
 - **Appearance:** accent / Material You / Pure Black options, plus DPI & UI size presets, and icons on every settings row.
 - **About:** GitHub repo link, Telegram support, issues feedback, credits.
+- **And many more:** countless small touches across the app - explore it and see for yourself.
 
 ## Screenshots
 
