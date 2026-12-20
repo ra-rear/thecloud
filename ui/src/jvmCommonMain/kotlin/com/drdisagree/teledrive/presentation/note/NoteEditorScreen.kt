@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.StrikethroughS
 import androidx.compose.material.icons.filled.Title
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FloatingActionButton
@@ -65,6 +66,7 @@ import com.drdisagree.teledrive.resources.note_new
 import com.drdisagree.teledrive.resources.note_quote
 import com.drdisagree.teledrive.resources.note_save
 import com.drdisagree.teledrive.resources.note_strikethrough
+import com.drdisagree.teledrive.resources.note_timestamp
 import com.drdisagree.teledrive.resources.note_title_hint
 import com.drdisagree.teledrive.presentation.common.CollectSnackbarMessages
 import com.drdisagree.teledrive.presentation.components.BottomBarSnackbarHost
@@ -232,6 +234,9 @@ private fun MarkdownToolbar(enabled: Boolean, onAction: (MarkdownAction) -> Unit
             }
             ToolbarButton(Icons.Filled.FormatQuote, Res.string.note_quote, enabled) {
                 onAction(MarkdownAction.LinePrefix("> "))
+            }
+            ToolbarButton(Icons.Outlined.Schedule, Res.string.note_timestamp, enabled) {
+                onAction(MarkdownAction.Timestamp)
             }
         }
         HorizontalScrollbar(toolbarScroll)

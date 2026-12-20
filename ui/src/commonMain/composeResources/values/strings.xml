@@ -438,6 +438,7 @@
     <string name="note_save">Save</string>
     <string name="note_saved">Note saved</string>
     <string name="note_strikethrough">Strikethrough</string>
+    <string name="note_timestamp">Insert time &amp; date</string>
     <string name="note_title_hint">Title (optional)</string>
 
     <!-- Gallery -->

@@ -8,7 +8,19 @@ fun TextFieldValue.apply(action: MarkdownAction, placeholder: String, url: Strin
         is MarkdownAction.Wrap -> wrap(action.prefix, action.suffix, placeholder)
         is MarkdownAction.LinePrefix -> prefixLine(action.prefix)
         MarkdownAction.Link -> wrapLink(placeholder, url)
+        MarkdownAction.Timestamp -> insertTimestamp()
     }
+
+/** Inserts the current time and date at the caret, like a note-taking clock stamp. */
+private fun TextFieldValue.insertTimestamp(): TextFieldValue {
+    val stamp = java.text.SimpleDateFormat(
+        "h:mm a · MMM d, yyyy",
+        java.util.Locale.getDefault()
+    ).format(java.util.Date())
+    val updated = text.replaceRange(selection.min, selection.max, stamp)
+    val caret = selection.min + stamp.length
+    return copy(text = updated, selection = TextRange(caret))
+}
 
 private fun TextFieldValue.wrap(
     prefix: String,
