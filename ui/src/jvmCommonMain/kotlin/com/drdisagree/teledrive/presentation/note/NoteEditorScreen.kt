@@ -223,39 +223,67 @@ fun NoteEditorScreen(
         },
         bottomBar = {
             if (!state.loading) {
-                MarkdownToolbar(
-                    enabled = !state.saving,
-                    canUndo = undoStack.isNotEmpty(),
-                    canRedo = redoStack.isNotEmpty(),
-                    onUndo = undo,
-                    onRedo = redo,
-                    onAction = { action ->
-                        pushUndo(body)
-                        body = body.apply(action, linkText, linkUrl)
-                        viewModel.setBody(body.text)
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ToolbarButton(
+                            Icons.AutoMirrored.Filled.Undo,
+                            Res.string.note_undo,
+                            undoStack.isNotEmpty(),
+                            undo
+                        )
+                        ToolbarButton(
+                            Icons.AutoMirrored.Filled.Redo,
+                            Res.string.note_redo,
+                            redoStack.isNotEmpty(),
+                            redo
+                        )
                     }
-                )
+                    MarkdownToolbar(
+                        enabled = !state.saving,
+                        onAction = { action ->
+                            pushUndo(body)
+                            body = body.apply(action, linkText, linkUrl)
+                            viewModel.setBody(body.text)
+                        }
+                    )
+                }
             }
         },
         floatingActionButton = {
             if (!state.loading) {
                 val canSave = body.text.isNotBlank() && !state.saving
+                val liquidGlass = LocalLiquidGlass.current
+                val backdrop = LocalGlassMenuBackdrop.current
+                val glassFab = liquidGlass && backdrop != null
                 FloatingActionButton(
                     onClick = {
                         if (canSave) {
                             if (hasChanges) showSaveDialog = true else viewModel.save()
                         }
                     },
-                    modifier = Modifier.colorOsSpringPress(0.94f),
-                    containerColor = if (canSave) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    modifier = Modifier
+                        .colorOsSpringPress(0.94f)
+                        .then(
+                            if (liquidGlass && backdrop != null) {
+                                Modifier.liquidGlass(backdrop, GlassStyles.toolbarButton())
+                            } else {
+                                Modifier
+                            }
+                        ),
+                    containerColor = when {
+                        glassFab -> Color.Transparent
+                        canSave -> MaterialTheme.colorScheme.primaryContainer
+                        else -> MaterialTheme.colorScheme.surfaceContainerHighest
                     },
-                    contentColor = if (canSave) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DISABLED_ALPHA)
+                    contentColor = when {
+                        glassFab && canSave -> MaterialTheme.colorScheme.primary
+                        canSave -> MaterialTheme.colorScheme.onPrimaryContainer
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DISABLED_ALPHA)
                     }
                 ) {
                     Icon(
@@ -315,10 +343,6 @@ fun NoteEditorScreen(
 @Composable
 private fun MarkdownToolbar(
     enabled: Boolean,
-    canUndo: Boolean,
-    canRedo: Boolean,
-    onUndo: () -> Unit,
-    onRedo: () -> Unit,
     onAction: (MarkdownAction) -> Unit
 ) {
     val liquidGlass = LocalLiquidGlass.current
@@ -347,8 +371,6 @@ private fun MarkdownToolbar(
                 .horizontalScroll(toolbarScroll)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            ToolbarButton(Icons.AutoMirrored.Filled.Undo, Res.string.note_undo, canUndo, onUndo)
-            ToolbarButton(Icons.AutoMirrored.Filled.Redo, Res.string.note_redo, canRedo, onRedo)
             ToolbarButton(Icons.Filled.FormatBold, Res.string.note_bold, enabled) {
                 onAction(MarkdownAction.Wrap("**"))
             }
