@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -227,8 +228,9 @@ fun NoteEditorScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 12.dp, top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         ToolbarButton(
                             Icons.AutoMirrored.Filled.Undo,
@@ -242,6 +244,42 @@ fun NoteEditorScreen(
                             redoStack.isNotEmpty(),
                             redo
                         )
+                        Spacer(modifier = Modifier.weight(1f))
+                        val canSave = body.text.isNotBlank() && !state.saving
+                        val liquidGlass = LocalLiquidGlass.current
+                        val backdrop = LocalGlassMenuBackdrop.current
+                        val glassFab = liquidGlass && backdrop != null
+                        FloatingActionButton(
+                            onClick = {
+                                if (canSave) {
+                                    if (hasChanges) showSaveDialog = true else viewModel.save()
+                                }
+                            },
+                            modifier = Modifier
+                                .colorOsSpringPress(0.94f)
+                                .then(
+                                    if (liquidGlass && backdrop != null) {
+                                        Modifier.liquidGlass(backdrop, GlassStyles.toolbarButton())
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
+                            containerColor = when {
+                                glassFab -> Color.Transparent
+                                canSave -> MaterialTheme.colorScheme.primaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                            },
+                            contentColor = when {
+                                glassFab && canSave -> MaterialTheme.colorScheme.primary
+                                canSave -> MaterialTheme.colorScheme.onPrimaryContainer
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DISABLED_ALPHA)
+                            }
+                        ) {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = stringResource(Res.string.note_save)
+                            )
+                        }
                     }
                     MarkdownToolbar(
                         enabled = !state.saving,
@@ -250,45 +288,6 @@ fun NoteEditorScreen(
                             body = body.apply(action, linkText, linkUrl)
                             viewModel.setBody(body.text)
                         }
-                    )
-                }
-            }
-        },
-        floatingActionButton = {
-            if (!state.loading) {
-                val canSave = body.text.isNotBlank() && !state.saving
-                val liquidGlass = LocalLiquidGlass.current
-                val backdrop = LocalGlassMenuBackdrop.current
-                val glassFab = liquidGlass && backdrop != null
-                FloatingActionButton(
-                    onClick = {
-                        if (canSave) {
-                            if (hasChanges) showSaveDialog = true else viewModel.save()
-                        }
-                    },
-                    modifier = Modifier
-                        .colorOsSpringPress(0.94f)
-                        .then(
-                            if (liquidGlass && backdrop != null) {
-                                Modifier.liquidGlass(backdrop, GlassStyles.toolbarButton())
-                            } else {
-                                Modifier
-                            }
-                        ),
-                    containerColor = when {
-                        glassFab -> Color.Transparent
-                        canSave -> MaterialTheme.colorScheme.primaryContainer
-                        else -> MaterialTheme.colorScheme.surfaceContainerHighest
-                    },
-                    contentColor = when {
-                        glassFab && canSave -> MaterialTheme.colorScheme.primary
-                        canSave -> MaterialTheme.colorScheme.onPrimaryContainer
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DISABLED_ALPHA)
-                    }
-                ) {
-                    Icon(
-                        Icons.Filled.Check,
-                        contentDescription = stringResource(Res.string.note_save)
                     )
                 }
             }
@@ -333,7 +332,6 @@ fun NoteEditorScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(bottom = SAVE_BUTTON_CLEARANCE)
             )
         }
         }
@@ -469,4 +467,3 @@ private class TimestampVisualTransformation(
 
 private const val DISABLED_ALPHA = 0.38f
 private const val UNDO_LIMIT = 100
-private val SAVE_BUTTON_CLEARANCE = 88.dp
