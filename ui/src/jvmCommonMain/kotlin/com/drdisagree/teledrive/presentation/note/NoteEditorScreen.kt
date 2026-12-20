@@ -2,6 +2,7 @@ package com.drdisagree.teledrive.presentation.note
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -46,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -340,6 +343,7 @@ private fun MarkdownToolbar(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
                 .horizontalScroll(toolbarScroll)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
@@ -388,10 +392,26 @@ private fun ToolbarButton(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val liquidGlass = LocalLiquidGlass.current
+    val backdrop = LocalGlassMenuBackdrop.current
+    val glass = liquidGlass && backdrop != null
     FilledTonalIconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.colorOsSpringPress(0.94f, enabled = enabled)
+        colors = if (glass) {
+            IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = Color.Transparent,
+                disabledContainerColor = Color.Transparent
+            )
+        } else {
+            IconButtonDefaults.filledTonalIconButtonColors()
+        },
+        modifier = Modifier
+            .colorOsSpringPress(0.94f)
+            .then(
+                if (glass) Modifier.liquidGlass(backdrop, GlassStyles.toolbarButton())
+                else Modifier
+            )
     ) {
         Icon(icon, contentDescription = stringResource(labelRes))
     }
