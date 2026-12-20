@@ -46,7 +46,7 @@ Explore your full Google Photos & Teledrive library and back up privately in one
 - **Trash:** delete forever in Trash.
 - **Appearance:** accent / Material You / Pure Black options, plus DPI & UI size presets, and icons on every settings row.
 - **About:** GitHub repo link, Telegram support, issues feedback, credits.
-- **And many more:** countless small touches across the app - explore it and see for yourself.
+- **And many more:** countless small touches across the app - explore it and see yourself.
 
 ## Screenshots
 
