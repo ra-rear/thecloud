@@ -46,12 +46,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drdisagree.teledrive.presentation.components.ConfirmDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -272,9 +272,9 @@ fun CloudAboutSection(
     val appName = LocalFlowCustomization.current.resolvedAppName("The Cloud")
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    val prefs by settingsRepository.preferences.collectAsState(initial = UserPreferences())
+    val prefs by settingsRepository.preferences.collectAsStateWithLifecycle(initialValue = UserPreferences())
     val updater = LocalAppUpdater.current
-    val updaterState = updater?.state?.collectAsState()?.value
+    val updaterState = updater?.state?.collectAsStateWithLifecycle()?.value
     var updateState by remember { mutableStateOf<CloudUpdateState>(CloudUpdateState.Idle) }
     var popupUpdate by remember { mutableStateOf<CloudUpdateState.UpdateAvailable?>(null) }
 

@@ -24,6 +24,7 @@ import com.drdisagree.teledrive.resources.files_sort_name
 import com.drdisagree.teledrive.resources.files_sort_size
 import com.drdisagree.teledrive.resources.files_sort_type
 import org.jetbrains.compose.resources.stringResource
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 
 @Composable
 internal fun SortMenu(
@@ -40,6 +41,7 @@ internal fun SortMenu(
                 val selected = field == current
                 val ascending = direction == SortDirection.ASCENDING
                 DropdownMenuItem(
+                    modifier = Modifier.colorOsSpringPress(),
                     text = {
                         Text(
                             stringResource(

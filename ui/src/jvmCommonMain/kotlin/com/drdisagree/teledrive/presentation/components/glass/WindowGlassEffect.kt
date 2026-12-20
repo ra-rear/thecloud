@@ -25,7 +25,8 @@ expect fun WindowGlassBackdrop(
     cornerRadius: Dp = 28.dp,
     topCornersOnly: Boolean = false,
     showSheen: Boolean = true,
-    tintOverride: Color = Color.Unspecified
+    tintOverride: Color = Color.Unspecified,
+    capturePage: Boolean = true
 )
 
 @Composable
@@ -35,6 +36,7 @@ fun GlassModalCard(
     topCornersOnly: Boolean = false,
     showSheen: Boolean = true,
     tintOverride: Color = Color.Unspecified,
+    capturePage: Boolean = true,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -50,7 +52,8 @@ fun GlassModalCard(
                 cornerRadius = cornerRadius,
                 topCornersOnly = topCornersOnly,
                 showSheen = showSheen,
-                tintOverride = tintOverride
+                tintOverride = tintOverride,
+                capturePage = capturePage
             )
             content()
         }

@@ -44,13 +44,13 @@ enum class GPhotosVideoQuality(
     val formatSuffix: String
 ) {
     AUTO("Auto", "Balanced speed & clarity (recommended)", "=m22"),
-    P144("144p", "Lowest resolution · most data saved", "=m17"),
-    P240("240p", "Very low resolution", "=m36"),
+    P144("144p", "Lowest available stream · most data saved", "=m18"),
+    P240("240p", "Low data use", "=m18"),
     SD_360("360p", "Data saver", "=m18"),
-    SD_480("480p", "SD", "=m59"),
+    SD_480("480p", "SD", "=m18"),
     HD_720("720p", "HD · fast start", "=m22"),
     HD_1080("1080p", "Full HD", "=m37"),
-    ORIGINAL("Original", "Original quality upload", "=dv");
+    ORIGINAL("Original", "Best quality available", "=m37");
 
     companion object {
         fun fromLabel(value: String?): GPhotosVideoQuality =
@@ -942,9 +942,18 @@ class GooglePhotosWebClient(context: Context) {
         visiblePoint1: List<Int>,
         visiblePoint2: List<Int>,
         scale: Int,
-        googlePlaceId: String
+        googlePlaceId: String,
+        placeNameHint: String = ""
     ) {
         if (dedupKeys.isEmpty()) return
+        // The web RPC wants a consistent Google place: id, center point and viewport.
+        // Resolve them from the picked place name when the search source could not provide them.
+        val mapsPlace = placeNameHint.takeIf { it.isNotBlank() }
+            ?.let { resolveMapsPlace(account, it) }
+        val effectivePlaceId = googlePlaceId.takeIf { it.isNotBlank() } ?: mapsPlace?.placeId
+        val effectiveCenter = mapsPlace?.center ?: centerPoint
+        val effectiveVisible1 = mapsPlace?.visiblePoint1 ?: visiblePoint1
+        val effectiveVisible2 = mapsPlace?.visiblePoint2 ?: visiblePoint2
         val keys = JSONArray().apply {
             dedupKeys.forEach { key ->
                 put(JSONArray().apply {
@@ -953,25 +962,95 @@ class GooglePhotosWebClient(context: Context) {
                 })
             }
         }
-        val payload = JSONArray().apply {
-            put(keys)
-            put(JSONArray().apply {
-                put(2)
-                put(JSONArray(centerPoint))
+        // The exact scale Google accepts is not documented. Try the known-valid values,
+        // starting with the reference implementation's scale=1.
+        val variants = buildList {
+            add(1 to effectivePlaceId)
+            add(scale to effectivePlaceId)
+            if (effectivePlaceId == null) {
+                add(scale to null)
+                add(1 to null)
+            }
+        }.distinct()
+        var lastError: IOException? = null
+        var deepestError: IOException? = null
+        for ((variantScale, placeId) in variants) {
+            val payload = JSONArray().apply {
+                put(keys)
                 put(JSONArray().apply {
-                    put(JSONArray(visiblePoint1))
-                    put(JSONArray(visiblePoint2))
+                    put(2)
+                    put(JSONArray(effectiveCenter))
+                    put(JSONArray().apply {
+                        put(JSONArray(effectiveVisible1))
+                        put(JSONArray(effectiveVisible2))
+                    })
+                    put(JSONArray().apply {
+                        put(JSONObject.NULL)
+                        put(JSONObject.NULL)
+                        put(variantScale)
+                    })
+                    put(placeId ?: JSONObject.NULL)
                 })
-                put(JSONArray().apply {
-                    put(JSONObject.NULL)
-                    put(JSONObject.NULL)
-                    put(scale)
-                })
-                put(googlePlaceId)
-            })
+            }
+            try {
+                executeRpc(account, "EtUHOe", payload)
+                LumenLogger.i(TAG) {
+                    "Location update accepted with scale=$variantScale placeId=${placeId != null}"
+                }
+                return
+            } catch (e: IOException) {
+                LumenLogger.w(TAG) {
+                    "Location update failed with scale=$variantScale placeId=${placeId != null}: ${e.message}"
+                }
+                lastError = e
+                // A non "invalid argument" answer means the request got further; keep it so the
+                // user sees the most meaningful error.
+                if (!e.message.orEmpty().contains("error 3")) deepestError = e
+            }
         }
-        executeRpc(account, "EtUHOe", payload)
+        throw deepestError ?: lastError ?: IOException("Google Photos rejected the location update")
     }
+
+    private data class MapsPlace(
+        val placeId: String,
+        val center: List<Int>,
+        val visiblePoint1: List<Int>,
+        val visiblePoint2: List<Int>
+    )
+
+    /**
+     * Google's place id, center and viewport for a place name, read from the public Maps embed
+     * page. The Photos geo RPC rejects requests whose place id and coordinates disagree.
+     */
+    private suspend fun resolveMapsPlace(account: GoogleAccount, placeName: String): MapsPlace? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val encoded = URLEncoder.encode(placeName, "UTF-8")
+                val request = Request.Builder()
+                    .url("https://maps.google.com/maps?q=$encoded&output=embed")
+                    .header("User-Agent", WEB_USER_AGENT)
+                    .build()
+                httpClientFor(account.email).newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@runCatching null
+                    val body = response.body?.string().orEmpty()
+                    val placeId = Regex("ChIJ[A-Za-z0-9_-]{10,}").find(body)?.value
+                        ?: return@runCatching null
+                    val points = Regex("""\[(\d{7,10}),(\d{7,10})\]""").findAll(body)
+                        .map { it.groupValues[1].toInt() to it.groupValues[2].toInt() }
+                        .filter { (lat, lng) ->
+                            lat in -900_000_000..900_000_000 && lng in -1_800_000_000..1_800_000_000
+                        }
+                        .toList()
+                    if (points.size < 3) return@runCatching null
+                    MapsPlace(
+                        placeId = placeId,
+                        center = listOf(points[0].first, points[0].second),
+                        visiblePoint1 = listOf(points[1].first, points[1].second),
+                        visiblePoint2 = listOf(points[2].first, points[2].second)
+                    )
+                }
+            }.getOrNull()
+        }
 
     suspend fun moveToTrash(account: GoogleAccount, dedupKeys: List<String>) {        if (dedupKeys.isEmpty()) return
         val payload = JSONArray().apply {
@@ -1252,15 +1331,18 @@ class GooglePhotosWebClient(context: Context) {
             quality: GPhotosVideoQuality
         ): List<String> {
             if (item.thumbUrl.isBlank()) return emptyList()
+            // Only the progressive H.264 MP4 streams play in ExoPlayer: m18 (360p),
+            // m22 (720p) and m37 (1080p). The legacy 3GP formats (m17/m36) never render
+            // video, and m59/dv are not reliably served for web-CDN video URLs.
             val orderedSuffixes = when (quality) {
-                GPhotosVideoQuality.AUTO -> listOf("=m22", "=m18", "=m37", "=dv")
-                GPhotosVideoQuality.P144 -> listOf("=m17", "=m18", "=m36", "=m22", "=dv")
-                GPhotosVideoQuality.P240 -> listOf("=m36", "=m18", "=m17", "=m22", "=dv")
-                GPhotosVideoQuality.SD_360 -> listOf("=m18", "=m36", "=m22", "=m17", "=dv")
-                GPhotosVideoQuality.SD_480 -> listOf("=m59", "=m22", "=m18", "=m36", "=dv")
-                GPhotosVideoQuality.HD_720 -> listOf("=m22", "=m18", "=m37", "=dv")
-                GPhotosVideoQuality.HD_1080 -> listOf("=m37", "=m22", "=m18", "=dv")
-                GPhotosVideoQuality.ORIGINAL -> listOf("=dv", "=m37", "=m22", "=m18")
+                GPhotosVideoQuality.AUTO -> listOf("=m22", "=m18", "=m37")
+                GPhotosVideoQuality.P144 -> listOf("=m18", "=m22")
+                GPhotosVideoQuality.P240 -> listOf("=m18", "=m22")
+                GPhotosVideoQuality.SD_360 -> listOf("=m18", "=m22")
+                GPhotosVideoQuality.SD_480 -> listOf("=m18", "=m22")
+                GPhotosVideoQuality.HD_720 -> listOf("=m22", "=m18")
+                GPhotosVideoQuality.HD_1080 -> listOf("=m37", "=m22", "=m18")
+                GPhotosVideoQuality.ORIGINAL -> listOf("=m37", "=m22", "=m18")
             }
             return orderedSuffixes.map { suffix -> "${item.thumbUrl}$suffix" }
         }

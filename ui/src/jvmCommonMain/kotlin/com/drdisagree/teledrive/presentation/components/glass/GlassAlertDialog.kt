@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -35,6 +36,8 @@ fun GlassAlertDialog(
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
     cornerRadius: Dp = 28.dp,
+    tintOverride: Color = Color.Unspecified,
+    capturePage: Boolean = true,
     properties: DialogProperties = DialogProperties()
 ) {
     Dialog(
@@ -62,7 +65,9 @@ fun GlassAlertDialog(
                     .widthIn(min = 280.dp, max = 480.dp)
                     .pointerInput(Unit) { detectTapGestures { } },
                 cornerRadius = cornerRadius,
-                showSheen = true
+                showSheen = true,
+                tintOverride = tintOverride,
+                capturePage = capturePage
             ) {
                 Column(modifier = Modifier.padding(24.dp)) {
                     icon?.let {

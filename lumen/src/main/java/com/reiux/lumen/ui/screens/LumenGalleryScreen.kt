@@ -118,7 +118,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -209,6 +208,7 @@ import com.reiux.lumen.ui.GPhotosExploreSection
 import com.reiux.lumen.ui.GPhotosGalleryTab
 import com.reiux.lumen.ui.LumenGalleryViewModel
 import com.reiux.lumen.ui.components.AccountAvatar
+import com.reiux.lumen.ui.components.PredictiveBackDialogState
 import com.reiux.lumen.ui.components.GooglePhotosWebSessionDialog
 import java.text.DateFormat
 import java.util.Date
@@ -383,6 +383,7 @@ fun LumenGalleryScreen(
                                         ) {
                                             if (!state.inTrash && selectedItems.isNotEmpty()) {
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     leadingIcon = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
                                                     text = { Text("Add to album") },
                                                     onClick = {
@@ -393,6 +394,7 @@ fun LumenGalleryScreen(
                                                 )
                                             }
                                             DropdownMenuItem(
+                                                modifier = Modifier.colorOsSpringPress(),
                                                 leadingIcon = { Icon(Icons.Outlined.FavoriteBorder, contentDescription = null) },
                                                 text = { Text("Favorite") },
                                                 onClick = {
@@ -401,6 +403,7 @@ fun LumenGalleryScreen(
                                                 }
                                             )
                                             DropdownMenuItem(
+                                                modifier = Modifier.colorOsSpringPress(),
                                                 leadingIcon = { Icon(Icons.Outlined.Archive, contentDescription = null) },
                                                 text = {
                                                     Text(if (state.explore == GPhotosExploreSection.ARCHIVE) "Unarchive" else "Archive")
@@ -415,6 +418,7 @@ fun LumenGalleryScreen(
                                             )
                                             if (selectedItems.isNotEmpty()) {
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
                                                     text = { Text("Download") },
                                                     onClick = {
@@ -423,6 +427,7 @@ fun LumenGalleryScreen(
                                                     }
                                                 )
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
                                                     text = { Text("Share") },
                                                     onClick = {
@@ -432,6 +437,7 @@ fun LumenGalleryScreen(
                                                 )
                                                 if (onCopyToTeleDrive != null) {
                                                     DropdownMenuItem(
+                                                        modifier = Modifier.colorOsSpringPress(),
                                                         leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null) },
                                                         text = { Text("Copy to TeleDrive") },
                                                         onClick = {
@@ -443,6 +449,7 @@ fun LumenGalleryScreen(
                                             }
                                             if (state.inTrash) {
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     leadingIcon = { Icon(Icons.Rounded.RestoreFromTrash, contentDescription = null) },
                                                     text = { Text("Restore") },
                                                     onClick = {
@@ -451,6 +458,7 @@ fun LumenGalleryScreen(
                                                     }
                                                 )
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     leadingIcon = {
                                                         Icon(
                                                             Icons.Outlined.DeleteForever,
@@ -468,6 +476,7 @@ fun LumenGalleryScreen(
                                                 )
                                             } else {
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
                                                     text = { Text("Move to trash") },
                                                     onClick = {
@@ -540,6 +549,7 @@ fun LumenGalleryScreen(
                                                     val display = acc.displayName?.takeIf { it.isNotBlank() && it != "null" }
                                                         ?: acc.email.substringBefore("@")
                                                     DropdownMenuItem(
+                                                        modifier = Modifier.colorOsSpringPress(),
                                                         leadingIcon = { AccountAvatar(account = acc, size = 28.dp) },
                                                         text = {
                                                             Column {
@@ -569,6 +579,7 @@ fun LumenGalleryScreen(
                                                 }
                                                 HorizontalDivider()
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     leadingIcon = { Icon(Icons.Rounded.AccountCircle, contentDescription = null) },
                                                     text = { Text("Manage accounts") },
                                                     onClick = {
@@ -593,6 +604,7 @@ fun LumenGalleryScreen(
                                             if (state.isAlbumDrilldown) {
                                                 state.activeAlbum?.let { album ->
                                                     DropdownMenuItem(
+                                                        modifier = Modifier.colorOsSpringPress(),
                                                         leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
                                                         text = { Text("Download album") },
                                                         onClick = {
@@ -605,6 +617,7 @@ fun LumenGalleryScreen(
                                             val albumToCopy = state.activeAlbum
                                             if (albumToCopy != null && onCopyToTeleDrive != null) {
                                                 DropdownMenuItem(
+                                                    modifier = Modifier.colorOsSpringPress(),
                                                     leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null) },
                                                     text = { Text("Copy album to TeleDrive") },
                                                     onClick = {
@@ -614,6 +627,7 @@ fun LumenGalleryScreen(
                                                 )
                                             }
                                             DropdownMenuItem(
+                                                modifier = Modifier.colorOsSpringPress(),
                                                 leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
                                                 text = { Text("Refresh") },
                                                 onClick = {
@@ -622,6 +636,7 @@ fun LumenGalleryScreen(
                                                 }
                                             )
                                             DropdownMenuItem(
+                                                modifier = Modifier.colorOsSpringPress(),
                                                 leadingIcon = { Icon(Icons.Rounded.CloudDone, contentDescription = null) },
                                                 text = { Text("Storage quota") },
                                                 onClick = {
@@ -630,6 +645,7 @@ fun LumenGalleryScreen(
                                                 }
                                             )
                                             DropdownMenuItem(
+                                                modifier = Modifier.colorOsSpringPress(),
                                                 text = { Text("Grid size: ${state.gridColumns} columns") },
                                                 onClick = {
                                                     showOverflowMenu = false
@@ -638,6 +654,7 @@ fun LumenGalleryScreen(
                                                 }
                                             )
                                             DropdownMenuItem(
+                                                modifier = Modifier.colorOsSpringPress(),
                                                 text = { Text("Reconnect Google Photos session") },
                                                 onClick = {
                                                     showOverflowMenu = false
@@ -1467,11 +1484,16 @@ private fun GPhotosFullscreenViewer(
         var dateTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
         var locationTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
 
+        // Android predictive back: the viewer scales down with the gesture, revealing the
+        // gallery behind it, and only dismisses when the gesture commits.
+        val backState = remember { PredictiveBackDialogState(onDismiss = onDismiss, initialScale = 1f) }
+
         // Back closes the info card first, like the TeleDrive info sheet.
         BackHandler(enabled = showInfoSheet) {
             showInfoSheet = false
             onDismissDetails()
         }
+        backState.BackHandler(enabled = !showInfoSheet)
 
         LaunchedEffect(pagerState.currentPage) {
             isCurrentPageZoomed = false
@@ -1492,6 +1514,7 @@ private fun GPhotosFullscreenViewer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(backState.modifier)
                     .background(Color.Black)
             ) {
                 HorizontalPager(
@@ -1656,6 +1679,7 @@ private fun GPhotosFullscreenViewer(
                                 onDismissRequest = { showOverflow = false }
                             ) {
                                 DropdownMenuItem(
+                                    modifier = Modifier.colorOsSpringPress(),
                                     leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
                                     text = { Text("Download") },
                                     onClick = {
@@ -1665,6 +1689,7 @@ private fun GPhotosFullscreenViewer(
                                 )
                                 if (onCopyToTeleDrive != null) {
                                     DropdownMenuItem(
+                                        modifier = Modifier.colorOsSpringPress(),
                                         leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null) },
                                         text = { Text("Copy to TeleDrive") },
                                         onClick = {
@@ -1675,6 +1700,7 @@ private fun GPhotosFullscreenViewer(
                                 }
                                 if (currentItem.isVideo) {
                                     DropdownMenuItem(
+                                        modifier = Modifier.colorOsSpringPress(),
                                         leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
                                         text = { Text("Share") },
                                         onClick = {
@@ -1684,6 +1710,7 @@ private fun GPhotosFullscreenViewer(
                                     )
                                 }
                                 DropdownMenuItem(
+                                    modifier = Modifier.colorOsSpringPress(),
                                     leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
                                     text = { Text("Details") },
                                     onClick = {
@@ -1692,6 +1719,7 @@ private fun GPhotosFullscreenViewer(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    modifier = Modifier.colorOsSpringPress(),
                                     leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
                                     text = { Text("Edit caption") },
                                     onClick = {
@@ -1701,6 +1729,7 @@ private fun GPhotosFullscreenViewer(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    modifier = Modifier.colorOsSpringPress(),
                                     leadingIcon = { Icon(Icons.Outlined.DateRange, contentDescription = null) },
                                     text = { Text("Edit date & time") },
                                     onClick = {
@@ -1710,6 +1739,7 @@ private fun GPhotosFullscreenViewer(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    modifier = Modifier.colorOsSpringPress(),
                                     leadingIcon = { Icon(Icons.Outlined.Place, contentDescription = null) },
                                     text = { Text("Edit location") },
                                     onClick = {
@@ -1719,6 +1749,7 @@ private fun GPhotosFullscreenViewer(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    modifier = Modifier.colorOsSpringPress(),
                                     leadingIcon = {
                                         Icon(
                                             if (currentItem.isArchived) Icons.Rounded.Unarchive else Icons.Outlined.Archive,
@@ -1733,6 +1764,7 @@ private fun GPhotosFullscreenViewer(
                                 )
                                 if (inTrash) {
                                     DropdownMenuItem(
+                                        modifier = Modifier.colorOsSpringPress(),
                                         leadingIcon = { Icon(Icons.Rounded.RestoreFromTrash, contentDescription = null) },
                                         text = { Text("Restore") },
                                         onClick = {
@@ -1741,6 +1773,7 @@ private fun GPhotosFullscreenViewer(
                                         }
                                     )
                                     DropdownMenuItem(
+                                        modifier = Modifier.colorOsSpringPress(),
                                         leadingIcon = {
                                             Icon(
                                                 Icons.Outlined.DeleteForever,
@@ -1758,6 +1791,7 @@ private fun GPhotosFullscreenViewer(
                                     )
                                 } else if (currentItem.isVideo) {
                                     DropdownMenuItem(
+                                        modifier = Modifier.colorOsSpringPress(),
                                         leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
                                         text = { Text("Move to trash") },
                                         onClick = {
@@ -2065,6 +2099,8 @@ private fun GPhotosFullscreenViewer(
             }
             GlassAlertDialog(
                 onDismissRequest = { captionTarget = null },
+                capturePage = false,
+                tintOverride = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
                 title = { Text("Edit caption") },
                 text = {
                     OutlinedTextField(
@@ -2095,6 +2131,8 @@ private fun GPhotosFullscreenViewer(
             val dateContext = LocalContext.current
             GlassAlertDialog(
                 onDismissRequest = { dateTarget = null },
+                capturePage = false,
+                tintOverride = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
                 title = { Text("Edit date & time") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2141,13 +2179,32 @@ private fun GPhotosFullscreenViewer(
             val locationScope = rememberCoroutineScope()
             var query by remember(target.mediaKey) { mutableStateOf("") }
             var searching by remember(target.mediaKey) { mutableStateOf(false) }
+            var searchFailed by remember(target.mediaKey) { mutableStateOf(false) }
             var found by remember(target.mediaKey) { mutableStateOf<Pair<Double, Double>?>(null) }
             var foundName by remember(target.mediaKey) { mutableStateOf<String?>(null) }
+            var suggestions by remember(target.mediaKey) { mutableStateOf<List<ResolvedPlace>>(emptyList()) }
+            var suppressSuggestions by remember(target.mediaKey) { mutableStateOf(false) }
+            LaunchedEffect(query) {
+                if (suppressSuggestions) {
+                    suppressSuggestions = false
+                    return@LaunchedEffect
+                }
+                val trimmed = query.trim()
+                if (trimmed.length < 3) {
+                    suggestions = emptyList()
+                    return@LaunchedEffect
+                }
+                // Debounce keystrokes; Nominatim also asks clients to stay around 1 request/s.
+                delay(450)
+                suggestions = resolvePlaceQuery(locationContext, trimmed, limit = 6)
+            }
             val currentName = itemDetails?.locationName ?: target.geoLocationName
             val currentLat = itemDetails?.latitude
             val currentLng = itemDetails?.longitude
             GlassAlertDialog(
                 onDismissRequest = { locationTarget = null },
+                capturePage = false,
+                tintOverride = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
                 title = { Text("Location") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2167,6 +2224,49 @@ private fun GPhotosFullscreenViewer(
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
+                        if (suggestions.isNotEmpty() && !searching) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                suggestions.forEach { place ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .colorOsSpringPress(0.98f)
+                                            .clickable {
+                                                found = place.latitude to place.longitude
+                                                foundName = place.name
+                                                query = place.name.orEmpty()
+                                                suppressSuggestions = true
+                                                suggestions = emptyList()
+                                                searchFailed = false
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Place,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Column {
+                                            Text(
+                                                text = place.name.orEmpty(),
+                                                style = MaterialTheme.typography.bodyMedium
+                                            )
+                                            place.subtitle?.let {
+                                                Text(
+                                                    text = it,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if (searching) {
                             LiquidGlassProgressBar(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2178,6 +2278,13 @@ private fun GPhotosFullscreenViewer(
                                 text = "Found: " + (foundName ?: String.format(java.util.Locale.US, "%.5f, %.5f", latitude, longitude)),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (searchFailed && !searching) {
+                            Text(
+                                text = "No place found for \"$query\"",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
                             )
                         }
                     }
@@ -2204,19 +2311,17 @@ private fun GPhotosFullscreenViewer(
                         TextButton(onClick = {
                             if (query.isNotBlank() && !searching) {
                                 searching = true
+                                searchFailed = false
+                                found = null
                                 locationScope.launch {
-                                    val result = withContext(Dispatchers.IO) {
-                                        runCatching {
-                                            @Suppress("DEPRECATION")
-                                            android.location.Geocoder(locationContext, java.util.Locale.getDefault())
-                                                .getFromLocationName(query, 1)
-                                                ?.firstOrNull()
-                                        }.getOrNull()
-                                    }
+                                    val result = resolvePlaceQuery(locationContext, query, limit = 1).firstOrNull()
                                     searching = false
                                     if (result != null) {
                                         found = result.latitude to result.longitude
-                                        foundName = result.locality ?: result.featureName ?: query
+                                        foundName = result.name
+                                        suggestions = emptyList()
+                                    } else {
+                                        searchFailed = true
                                     }
                                 }
                             }
@@ -2227,6 +2332,83 @@ private fun GPhotosFullscreenViewer(
             )
         }
     }
+}
+
+private data class ResolvedPlace(
+    val latitude: Double,
+    val longitude: Double,
+    val name: String?,
+    val subtitle: String? = null
+)
+
+/**
+ * Resolves a free-text place name to coordinates. Uses the platform geocoder when it is
+ * available and falls back to OpenStreetMap's Nominatim, which works on devices where the
+ * geocoder service is missing or returns nothing.
+ */
+private suspend fun resolvePlaceQuery(
+    context: android.content.Context,
+    query: String,
+    limit: Int = 1
+): List<ResolvedPlace> = withContext(Dispatchers.IO) {
+    val fromGeocoder = runCatching {
+        @Suppress("DEPRECATION")
+        android.location.Geocoder(context, java.util.Locale.getDefault())
+            .getFromLocationName(query, limit)
+            .orEmpty()
+            .map { address ->
+                ResolvedPlace(
+                    latitude = address.latitude,
+                    longitude = address.longitude,
+                    name = address.locality ?: address.featureName,
+                    subtitle = listOfNotNull(address.adminArea, address.countryName)
+                        .joinToString(", ")
+                        .takeIf { it.isNotBlank() }
+                )
+            }
+    }.getOrDefault(emptyList())
+    if (fromGeocoder.isNotEmpty()) return@withContext fromGeocoder
+
+    runCatching {
+        val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+        val connection = (java.net.URL(
+            "https://nominatim.openstreetmap.org/search?format=json&limit=$limit&q=$encoded"
+        ).openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty(
+                "User-Agent",
+                "TheCloud-Android (https://github.com/ra-rear/thecloud)"
+            )
+        }
+        val body = try {
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+        val array = org.json.JSONArray(body)
+        buildList {
+            for (i in 0 until array.length()) {
+                val entry = array.optJSONObject(i) ?: continue
+                val latitude = entry.optString("lat").toDoubleOrNull() ?: continue
+                val longitude = entry.optString("lon").toDoubleOrNull() ?: continue
+                val display = entry.optString("display_name")
+                val name = entry.optString("name")
+                    .takeIf { it.isNotBlank() && it != "null" }
+                    ?: display.substringBefore(",").takeIf { it.isNotBlank() }
+                add(
+                    ResolvedPlace(
+                        latitude = latitude,
+                        longitude = longitude,
+                        name = name,
+                        subtitle = display
+                            .removePrefix((name ?: "") + ", ")
+                            .takeIf { it.isNotBlank() }
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
 }
 
 private fun formatTimezoneOffset(seconds: Int): String {

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.clickable
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -205,6 +206,7 @@ fun EditFolderDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .colorOsSpringPress()
                             .clickable { toggleSubfolders(!includeSubfolders) }
                             .padding(14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -242,6 +244,7 @@ fun EditFolderDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .colorOsSpringPress()
                             .clickable { toggleDeleteAfterBackup(!deleteAfterBackup) }
                             .padding(14.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),

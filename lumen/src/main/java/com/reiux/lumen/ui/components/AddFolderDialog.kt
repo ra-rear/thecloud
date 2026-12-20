@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -522,6 +523,7 @@ private fun DeleteAfterBackupOptionRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .colorOsSpringPress()
                 .clickable { toggle(!checked) }
                 .padding(14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
