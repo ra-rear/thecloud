@@ -946,10 +946,14 @@ class GooglePhotosWebClient(context: Context) {
         placeNameHint: String = ""
     ) {
         if (dedupKeys.isEmpty()) return
-        // The web RPC expects a real Google Maps place id; resolve one from the picked place
-        // name when the search source (OpenStreetMap) could not provide it.
-        val effectivePlaceId = googlePlaceId.takeIf { it.isNotBlank() }
-            ?: placeNameHint.takeIf { it.isNotBlank() }?.let { resolveMapsPlaceId(account, it) }
+        // The web RPC wants a consistent Google place: id, center point and viewport.
+        // Resolve them from the picked place name when the search source could not provide them.
+        val mapsPlace = placeNameHint.takeIf { it.isNotBlank() }
+            ?.let { resolveMapsPlace(account, it) }
+        val effectivePlaceId = googlePlaceId.takeIf { it.isNotBlank() } ?: mapsPlace?.placeId
+        val effectiveCenter = mapsPlace?.center ?: centerPoint
+        val effectiveVisible1 = mapsPlace?.visiblePoint1 ?: visiblePoint1
+        val effectiveVisible2 = mapsPlace?.visiblePoint2 ?: visiblePoint2
         val keys = JSONArray().apply {
             dedupKeys.forEach { key ->
                 put(JSONArray().apply {
@@ -958,24 +962,27 @@ class GooglePhotosWebClient(context: Context) {
                 })
             }
         }
-        // The combination of scale / place id Google accepts is not documented and varies.
-        // Try the known-valid shapes in order and keep the first one that is accepted.
-        val variants = listOf(
-            scale to effectivePlaceId,
-            scale to null,
-            1 to effectivePlaceId,
-            1 to null
-        ).distinct()
+        // The exact scale Google accepts is not documented. Try the known-valid values,
+        // starting with the reference implementation's scale=1.
+        val variants = buildList {
+            add(1 to effectivePlaceId)
+            add(scale to effectivePlaceId)
+            if (effectivePlaceId == null) {
+                add(scale to null)
+                add(1 to null)
+            }
+        }.distinct()
         var lastError: IOException? = null
+        var deepestError: IOException? = null
         for ((variantScale, placeId) in variants) {
             val payload = JSONArray().apply {
                 put(keys)
                 put(JSONArray().apply {
                     put(2)
-                    put(JSONArray(centerPoint))
+                    put(JSONArray(effectiveCenter))
                     put(JSONArray().apply {
-                        put(JSONArray(visiblePoint1))
-                        put(JSONArray(visiblePoint2))
+                        put(JSONArray(effectiveVisible1))
+                        put(JSONArray(effectiveVisible2))
                     })
                     put(JSONArray().apply {
                         put(JSONObject.NULL)
@@ -992,18 +999,30 @@ class GooglePhotosWebClient(context: Context) {
                 }
                 return
             } catch (e: IOException) {
-                if (!e.message.orEmpty().contains("error 3")) throw e
+                LumenLogger.w(TAG) {
+                    "Location update failed with scale=$variantScale placeId=${placeId != null}: ${e.message}"
+                }
                 lastError = e
+                // A non "invalid argument" answer means the request got further; keep it so the
+                // user sees the most meaningful error.
+                if (!e.message.orEmpty().contains("error 3")) deepestError = e
             }
         }
-        throw lastError ?: IOException("Google Photos rejected the location update")
+        throw deepestError ?: lastError ?: IOException("Google Photos rejected the location update")
     }
 
+    private data class MapsPlace(
+        val placeId: String,
+        val center: List<Int>,
+        val visiblePoint1: List<Int>,
+        val visiblePoint2: List<Int>
+    )
+
     /**
-     * Google's own place id for a place name, read from the public Maps embed page. The Photos
-     * geo RPC rejects requests without a valid id.
+     * Google's place id, center and viewport for a place name, read from the public Maps embed
+     * page. The Photos geo RPC rejects requests whose place id and coordinates disagree.
      */
-    private suspend fun resolveMapsPlaceId(account: GoogleAccount, placeName: String): String? =
+    private suspend fun resolveMapsPlace(account: GoogleAccount, placeName: String): MapsPlace? =
         withContext(Dispatchers.IO) {
             runCatching {
                 val encoded = URLEncoder.encode(placeName, "UTF-8")
@@ -1014,7 +1033,21 @@ class GooglePhotosWebClient(context: Context) {
                 httpClientFor(account.email).newCall(request).execute().use { response ->
                     if (!response.isSuccessful) return@runCatching null
                     val body = response.body?.string().orEmpty()
-                    Regex("ChIJ[A-Za-z0-9_-]{10,}").find(body)?.value
+                    val placeId = Regex("ChIJ[A-Za-z0-9_-]{10,}").find(body)?.value
+                        ?: return@runCatching null
+                    val points = Regex("""\[(\d{7,10}),(\d{7,10})\]""").findAll(body)
+                        .map { it.groupValues[1].toInt() to it.groupValues[2].toInt() }
+                        .filter { (lat, lng) ->
+                            lat in -900_000_000..900_000_000 && lng in -1_800_000_000..1_800_000_000
+                        }
+                        .toList()
+                    if (points.size < 3) return@runCatching null
+                    MapsPlace(
+                        placeId = placeId,
+                        center = listOf(points[0].first, points[0].second),
+                        visiblePoint1 = listOf(points[1].first, points[1].second),
+                        visiblePoint2 = listOf(points[2].first, points[2].second)
+                    )
                 }
             }.getOrNull()
         }
