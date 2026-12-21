@@ -55,68 +55,54 @@ Explore your full Google Photos & Teledrive library and back up privately in one
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src=".github/screenshots/01_teledrive_home.jpg" width="100%" alt="TeleDrive Home" /><br/>
-      <sub><b>TeleDrive Home</b></sub>
+      <img src=".github/screenshots/01_teledrive_home.jpg" width="100%" alt="RustySend screenshot 1" />
     </td>
     <td align="center" width="33%">
-      <img src=".github/screenshots/02_appearance_theme.jpg" width="100%" alt="Theme &amp; App Icon Presets" /><br/>
-      <sub><b>Theme &amp; App Icon Presets</b></sub>
+      <img src=".github/screenshots/02_appearance_theme.jpg" width="100%" alt="RustySend screenshot 2" />
     </td>
     <td align="center" width="33%">
-      <img src=".github/screenshots/03_appearance_glass.jpg" width="100%" alt="Liquid Glass &amp; Motion Settings" /><br/>
-      <sub><b>Liquid Glass &amp; Motion Settings</b></sub>
+      <img src=".github/screenshots/03_appearance_glass.jpg" width="100%" alt="RustySend screenshot 3" />
     </td>
   </tr>
   <tr>
     <td align="center" width="33%">
-      <img src=".github/screenshots/04_gallery_sort_menu.jpg" width="100%" alt="Gallery &amp; Sort Menu" /><br/>
-      <sub><b>Gallery &amp; Sort Menu</b></sub>
+      <img src=".github/screenshots/04_gallery_sort_menu.jpg" width="100%" alt="RustySend screenshot 4" />
     </td>
     <td align="center" width="33%">
-      <img src=".github/screenshots/05_media_viewer.jpg" width="100%" alt="Fullscreen Media Viewer" /><br/>
-      <sub><b>Fullscreen Media Viewer</b></sub>
+      <img src=".github/screenshots/05_media_viewer.jpg" width="100%" alt="RustySend screenshot 5" />
     </td>
     <td align="center" width="33%">
-      <img src=".github/screenshots/06_file_info_sheet.jpg" width="100%" alt="Blurred File Info Sheet" /><br/>
-      <sub><b>Blurred File Info Sheet</b></sub>
+      <img src=".github/screenshots/06_file_info_sheet.jpg" width="100%" alt="RustySend screenshot 6" />
     </td>
   </tr>
   <tr>
     <td align="center" width="33%">
-      <img src=".github/screenshots/07_rename_glass_dialog.jpg" width="100%" alt="Blurred Rename Dialog" /><br/>
-      <sub><b>Blurred Rename Dialog</b></sub>
+      <img src=".github/screenshots/07_rename_glass_dialog.jpg" width="100%" alt="RustySend screenshot 7" />
     </td>
     <td align="center" width="33%">
-      <img src=".github/screenshots/08_gphotos_workspace.jpg" width="100%" alt="G-photos Workspace" /><br/>
-      <sub><b>G-photos Workspace</b></sub>
+      <img src=".github/screenshots/08_gphotos_workspace.jpg" width="100%" alt="RustySend screenshot 8" />
     </td>
     <td align="center" width="33%">
-      <img src=".github/screenshots/09_gphotos_settings.jpg" width="100%" alt="G-photos Settings" /><br/>
-      <sub><b>G-photos Settings</b></sub>
+      <img src=".github/screenshots/09_gphotos_settings.jpg" width="100%" alt="RustySend screenshot 9" />
     </td>
   </tr>
   <tr>
     <td align="center" width="33%">
-      <img src=".github/screenshots/10_live_island_gphotos.jpg" width="100%" alt="Live Island · G-photos Active" /><br/>
-      <sub><b>Live Island · G-photos Active</b></sub>
+      <img src=".github/screenshots/10_live_island_gphotos.jpg" width="100%" alt="RustySend screenshot 10" />
     </td>
     <td align="center" width="33%">
-      <img src=".github/screenshots/11_gphotos_uploading.jpg" width="100%" alt="G-photos Active Upload &amp; Queue" /><br/>
-      <sub><b>G-photos Active Upload &amp; Queue</b></sub>
+      <img src=".github/screenshots/11_gphotos_uploading.jpg" width="100%" alt="RustySend screenshot 11" />
     </td>
     <td align="center" width="33%">
-      <img src=".github/screenshots/12_live_island_dual_upload.jpg" width="100%" alt="Parallel Dual Upload Live Island" /><br/>
-      <sub><b>Parallel Dual Upload Live Island</b></sub>
+      <img src=".github/screenshots/12_live_island_dual_upload.jpg" width="100%" alt="RustySend screenshot 12" />
     </td>
   </tr>
   <tr>
     <td align="center" width="33%">
-      <img src=".github/screenshots/13_live_alert_notification.jpg" width="100%" alt="Live Alert Notification" /><br/>
-      <sub><b>Live Alert Notification</b></sub>
+      <img src=".github/screenshots/13_live_alert_notification.jpg" width="100%" alt="RustySend screenshot 13" />
     </td>
     <td align="center" width="33%">
-      <img src=".github/screenshots/14_gphotos_gallery.jpg" width="100%" alt="G-photos Gallery Explorer" /><br/>
-      <sub><b>G-photos Gallery Explorer</b></sub>
+      <img src=".github/screenshots/14_gphotos_gallery.jpg" width="100%" alt="RustySend screenshot 14" />
     </td>
     <td width="33%"></td>
   </tr>
