@@ -54,73 +54,75 @@ Explore your full Google Photos & Teledrive library and back up privately in one
 
 <table>
   <tr>
-    <td align="center" width="25%">
-      <img src=".github/screenshots/01_teledrive_home.jpg" alt="TeleDrive Home" /><br/>
-      <sub><b>1. TeleDrive Home</b></sub>
+    <td align="center" width="33%">
+      <img src=".github/screenshots/01_teledrive_home.jpg" width="100%" alt="TeleDrive Home" /><br/>
+      <sub><b>TeleDrive Home</b></sub>
     </td>
-    <td align="center" width="25%">
-      <img src=".github/screenshots/02_appearance_theme.jpg" alt="Theme & App Icon Presets" /><br/>
-       <sub><b>2. both live upload </b></sub>
+    <td align="center" width="33%">
+      <img src=".github/screenshots/02_appearance_theme.jpg" width="100%" alt="Theme &amp; App Icon Presets" /><br/>
+      <sub><b>Theme &amp; App Icon Presets</b></sub>
     </td>
-    <td align="center" width="25%">
-      <img src=".github/screenshots/03_appearance_glass.jpg" alt="Liquid Glass & Motion Settings" /><br/>
-      <sub><b>3. Effects &amp; Glass</b></sub>
-    </td>
-    <td align="center" width="25%">
-      <img src=".github/screenshots/04_gallery_sort_menu.jpg" alt="Gallery & Sort Menu" /><br/>
-      <sub><b>4. Gallery &amp; Sort Menu</b></sub>
+    <td align="center" width="33%">
+      <img src=".github/screenshots/03_appearance_glass.jpg" width="100%" alt="Liquid Glass &amp; Motion Settings" /><br/>
+      <sub><b>Liquid Glass &amp; Motion Settings</b></sub>
     </td>
   </tr>
   <tr>
-    <td align="center" width="25%">
-      <img src=".github/screenshots/05_media_viewer.jpg" alt="Fullscreen Media Viewer" /><br/>
-      <sub><b>5. Media Viewer &amp; Menu</b></sub>
+    <td align="center" width="33%">
+      <img src=".github/screenshots/04_gallery_sort_menu.jpg" width="100%" alt="Gallery &amp; Sort Menu" /><br/>
+      <sub><b>Gallery &amp; Sort Menu</b></sub>
     </td>
-    <td align="center" width="25%">
-      <img src=".github/screenshots/06_file_info_sheet.jpg" alt="Blurred File Info Sheet" /><br/>
-      <sub><b>6. File Info Sheet</b></sub>
+    <td align="center" width="33%">
+      <img src=".github/screenshots/05_media_viewer.jpg" width="100%" alt="Fullscreen Media Viewer" /><br/>
+      <sub><b>Fullscreen Media Viewer</b></sub>
     </td>
-    <td align="center" width="25%">
-      <img src=".github/screenshots/07_rename_glass_dialog.jpg" alt="Blurred Rename Dialog" /><br/>
-      <sub><b>7. look and theme </b></sub>
-    </td>
-    <td align="center" width="25%">
-      <img src=".github/screenshots/08_gphotos_workspace.jpg" alt="G-photos Workspace" /><br/>
-      <sub><b>8. G-photos home </b></sub>
+    <td align="center" width="33%">
+      <img src=".github/screenshots/06_file_info_sheet.jpg" width="100%" alt="Blurred File Info Sheet" /><br/>
+      <sub><b>Blurred File Info Sheet</b></sub>
     </td>
   </tr>
   <tr>
-    <td align="center" width="25%">
-      <img src=".github/screenshots/09_gphotos_settings.jpg" alt="G-photos Settings" /><br/>
-      <sub><b>9. G-photos Settings</b></sub>
+    <td align="center" width="33%">
+      <img src=".github/screenshots/07_rename_glass_dialog.jpg" width="100%" alt="Blurred Rename Dialog" /><br/>
+      <sub><b>Blurred Rename Dialog</b></sub>
     </td>
-    <td align="center" width="25%">
-      <img src=".github/screenshots/10_live_island_gphotos.jpg" alt="Live Island G-photos Active" /><br/>
-      <sub><b>10. Live upload status </b></sub>
+    <td align="center" width="33%">
+      <img src=".github/screenshots/08_gphotos_workspace.jpg" width="100%" alt="G-photos Workspace" /><br/>
+      <sub><b>G-photos Workspace</b></sub>
     </td>
-    <td align="center" width="25%">
-      <img src=".github/screenshots/11_gphotos_uploading.jpg" alt="G-photos Active Upload & Queue" /><br/>
-      <sub><b>11. Active Backup &amp; Queue</b></sub>
-    </td>
-    <td align="center" width="25%">
-      <img src=".github/screenshots/12_live_island_dual_upload.jpg" alt="Parallel Dual Upload Live Island" /><br/>
-      <sub><b>12. Rename window </b></sub>
+    <td align="center" width="33%">
+      <img src=".github/screenshots/09_gphotos_settings.jpg" width="100%" alt="G-photos Settings" /><br/>
+      <sub><b>G-photos Settings</b></sub>
     </td>
   </tr>
   <tr>
-    <td align="center" colspan="2">
-      <img src=".github/screenshots/13_live_alert_notification.jpg" width="48%" alt="Live Alert Notification" /><br/>
-      <sub><b>13. System Live Alert Notification</b></sub>
+    <td align="center" width="33%">
+      <img src=".github/screenshots/10_live_island_gphotos.jpg" width="100%" alt="Live Island · G-photos Active" /><br/>
+      <sub><b>Live Island · G-photos Active</b></sub>
     </td>
-    <td align="center" colspan="2">
-      <img src=".github/screenshots/14_gphotos_gallery.jpg" width="48%" alt="G-photos Gallery Explorer" /><br/>
-      <sub><b>14. G-photos Gallery</b></sub>
+    <td align="center" width="33%">
+      <img src=".github/screenshots/11_gphotos_uploading.jpg" width="100%" alt="G-photos Active Upload &amp; Queue" /><br/>
+      <sub><b>G-photos Active Upload &amp; Queue</b></sub>
     </td>
+    <td align="center" width="33%">
+      <img src=".github/screenshots/12_live_island_dual_upload.jpg" width="100%" alt="Parallel Dual Upload Live Island" /><br/>
+      <sub><b>Parallel Dual Upload Live Island</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src=".github/screenshots/13_live_alert_notification.jpg" width="100%" alt="Live Alert Notification" /><br/>
+      <sub><b>Live Alert Notification</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src=".github/screenshots/14_gphotos_gallery.jpg" width="100%" alt="G-photos Gallery Explorer" /><br/>
+      <sub><b>G-photos Gallery Explorer</b></sub>
+    </td>
+    <td width="33%"></td>
   </tr>
 </table>
 
 </div>
-
 ## Community
 https://t.me/thecloudofficial
 ## License & Credits
