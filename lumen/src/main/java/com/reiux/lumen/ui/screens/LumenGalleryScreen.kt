@@ -1102,7 +1102,12 @@ fun LumenGalleryScreen(
                                                 selected = row.item.mediaKey in state.selection,
                                                 selectionMode = state.selectionMode,
                                                 imageLoader = imageLoader,
-                                                thumbPx = state.thumbnailQuality.thumbPx,
+                                                thumbPx = when {
+                                                    state.gridColumns >= 5 -> minOf(state.thumbnailQuality.thumbPx, 240)
+                                                    state.gridColumns == 4 -> minOf(state.thumbnailQuality.thumbPx, 360)
+                                                    state.gridColumns == 3 -> minOf(state.thumbnailQuality.thumbPx, 480)
+                                                    else -> state.thumbnailQuality.thumbPx
+                                                },
                                                 onClick = {
                                                     if (state.selectionMode) {
                                                         galleryViewModel.toggleSelection(row.item.mediaKey)

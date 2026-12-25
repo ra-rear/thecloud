@@ -9,6 +9,8 @@ import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
 import coil3.memory.MemoryCache
 import coil3.request.Options
+import coil3.request.allowHardware
+import coil3.request.crossfade
 import com.reiux.lumen.data.network.GooglePhotosWebClient
 import java.io.File
 import java.security.MessageDigest
@@ -174,9 +176,11 @@ internal fun buildGPhotosImageLoader(
     return ImageLoader.Builder(context)
         .memoryCache {
             MemoryCache.Builder()
-                .maxSizePercent(context, 0.12)
+                .maxSizePercent(context, 0.09)
                 .build()
         }
+        .allowHardware(true)
+        .crossfade(120)
         .components {
             add(AuthenticatedPhotosFetcher.Factory(webClient, emailProvider, cache))
         }

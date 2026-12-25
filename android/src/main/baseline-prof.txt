@@ -1,0 +1,21 @@
+# Startup & hot-path ART Baseline Profile for The Cloud (TeleDrive + G-photos)
+# Compiled automatically by AGP into assets/dexopt/baseline.prof in release/review builds.
+# Class-level rules avoid brittle descriptor mismatches across Compose compiler versions.
+Lcom/drdisagree/teledrive/TeleDriveApplication;
+Lcom/drdisagree/teledrive/presentation/MainActivity;
+Lcom/drdisagree/teledrive/presentation/TeleDriveAppKt;
+Lcom/drdisagree/teledrive/presentation/home/HomeScreenKt;
+Lcom/drdisagree/teledrive/presentation/files/FilesScreenKt;
+Lcom/drdisagree/teledrive/presentation/gallery/GalleryScreenKt;
+Lcom/drdisagree/teledrive/presentation/components/FastScrollerKt;
+Lcom/drdisagree/teledrive/presentation/components/ColorOsMotionKt;
+Lcom/drdisagree/teledrive/presentation/components/glass/LiquidGlassNode;
+Lcom/drdisagree/teledrive/presentation/components/glass/GlassFadeNode;
+Lcom/drdisagree/teledrive/presentation/components/glass/FloatingGlassNavBarKt;
+Lcom/reiux/lumen/LumenWorkspaceHostKt;
+Lcom/reiux/lumen/ui/screens/BackupScreenKt;
+Lcom/reiux/lumen/ui/screens/LumenGalleryScreenKt;
+Lcom/reiux/lumen/ui/GPhotosImageLoaderKt;
+Landroidx/compose/foundation/lazy/grid/LazyGridKt;
+Landroidx/compose/foundation/lazy/LazyListKt;
+Landroidx/compose/runtime/ComposerImpl;

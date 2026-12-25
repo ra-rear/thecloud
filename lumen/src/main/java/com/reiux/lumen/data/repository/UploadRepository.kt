@@ -2383,16 +2383,15 @@ class UploadRepository(
     }
 
     private fun updateItemProgress(id: String, bytesUploaded: Long) {
+        // Fast-path throttle BEFORE acquiring the lock or scanning the queue (called per 32KB chunk).
+        val now = System.currentTimeMillis()
+        val last = lastProgressEmitAt[id] ?: 0L
+        if (now - last < 250L) return
         synchronized(_queue) {
-            // Called once per 32KB chunk by the upload client. Rebuilding the whole queue
-            // (O(N) .map + active-item scan + StateFlow re-emit) per chunk made the UI jank
-            // on large batches, so throttle to one emission per item per ~250ms. Status
-            // transitions still go through updateItemStatus(), which emits immediately.
             val current = _queue.value.firstOrNull { it.id == id } ?: return
             if (current.status == UploadStatus.FAILED || current.status == UploadStatus.STOPPED) return
-            val now = System.currentTimeMillis()
-            val last = lastProgressEmitAt[id] ?: 0L
-            if (now - last < 250L) return
+            val lockedLast = lastProgressEmitAt[id] ?: 0L
+            if (now - lockedLast < 250L) return
             lastProgressEmitAt[id] = now
             _queue.value = _queue.value.map {
                 if (it.id == id && it.status != UploadStatus.FAILED && it.status != UploadStatus.STOPPED) {
