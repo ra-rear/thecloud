@@ -18,8 +18,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -393,17 +391,18 @@ fun LumenWorkspaceHost(
                         } else {
                             val isForward = NavDestination.entries.indexOf(targetState) >
                                 NavDestination.entries.indexOf(initialState)
-                            (fadeIn(animationSpec = tween(260)) +
-                                slideInHorizontally(animationSpec = tween(260)) { w ->
+                            // No scale: scaling a full-screen page forces a transform-raster
+                            // of the entire screen every animation frame (visible jitter on
+                            // lower-end GPUs). Fade + short slide presents at panel rate.
+                            (fadeIn(animationSpec = tween(220)) +
+                                slideInHorizontally(animationSpec = tween(220)) { w ->
                                     val o = (w * 0.14f).toInt().coerceAtLeast(24); if (isForward) o else -o
-                                } +
-                                scaleIn(initialScale = 0.965f, animationSpec = tween(260)))
+                                })
                                 .togetherWith(
-                                    fadeOut(animationSpec = tween(180)) +
-                                        slideOutHorizontally(animationSpec = tween(180)) { w ->
+                                    fadeOut(animationSpec = tween(160)) +
+                                        slideOutHorizontally(animationSpec = tween(160)) { w ->
                                             val o = (w * 0.12f).toInt().coerceAtLeast(20); if (isForward) -o else o
-                                        } +
-                                        scaleOut(targetScale = 0.965f, animationSpec = tween(180))
+                                        }
                                 )
                         }
                     }

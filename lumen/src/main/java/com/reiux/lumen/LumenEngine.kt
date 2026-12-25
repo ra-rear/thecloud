@@ -19,7 +19,6 @@ import com.reiux.lumen.service.MediaContentJobService
 import com.reiux.lumen.service.UploadForegroundService
 import com.reiux.lumen.util.FolderWatcherManager
 import com.reiux.lumen.util.LumenLogger
-import com.reiux.lumen.util.MediaFileReader
 import com.reiux.lumen.util.MediaPermissionState
 import com.reiux.lumen.util.mediaPermissionState
 import kotlinx.coroutines.CancellationException
@@ -61,11 +60,12 @@ class LumenEngine private constructor(private val appContext: Context) {
     val uploadRepository: UploadRepository
     val downloadRepository: GPhotosDownloadRepository
     val photosWebClient: GooglePhotosWebClient = GooglePhotosWebClient(appContext)
-    val gphotosImageLoader: coil3.ImageLoader by lazy {
+    private val gphotosImageLoaderDelegate = lazy {
         com.reiux.lumen.ui.buildGPhotosImageLoader(appContext, photosWebClient) {
             accountRepository.selectedAccount.value?.email
         }
     }
+    val gphotosImageLoader: coil3.ImageLoader by gphotosImageLoaderDelegate
     val folderWatcher: FolderWatcherManager
     val mediaScanMutex = Mutex()
 
@@ -84,6 +84,16 @@ class LumenEngine private constructor(private val appContext: Context) {
     fun registerCacheClearHook(hook: () -> Unit): () -> Unit {
         cacheClearHooks.add(hook)
         return { cacheClearHooks.remove(hook) }
+    }
+
+    /**
+     * Clears the G-photos image memory cache on system memory pressure, without forcing
+     * the lazy loader into existence when the gallery was never opened.
+     */
+    fun trimGPhotosImageCache() {
+        if (gphotosImageLoaderDelegate.isInitialized()) {
+            gphotosImageLoader.memoryCache?.clear()
+        }
     }
 
     fun measureCachesBytes(): Long {
@@ -149,12 +159,9 @@ class LumenEngine private constructor(private val appContext: Context) {
         val validAccountEmails = accountRepository.accounts.value.map { it.email }.toSet()
         settingsRepository.cleanStaleAccountBlocks(validAccountEmails)
 
-        val appStartMillis = System.currentTimeMillis()
-        appScope.launch {
-            runCatching {
-                MediaFileReader.cleanupStaleStagingOnStartup(appContext, appStartMillis - 5_000L)
-            }
-        }
+        // The startup staging sweep runs from UploadRepository.restoreQueue once the
+        // persisted queue is known, so staged sources still needed by queued uploads
+        // are not deleted out from under them.
 
         folderWatcher = FolderWatcherManager(
             context = appContext,

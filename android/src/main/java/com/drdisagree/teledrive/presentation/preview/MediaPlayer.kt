@@ -38,7 +38,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -48,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.KeyEventType
@@ -91,7 +94,6 @@ import com.drdisagree.teledrive.core.media.PipController
 import com.drdisagree.teledrive.core.media.TelegramDataSourceFactory
 import com.drdisagree.teledrive.core.media.ThumbnailModel
 import com.drdisagree.teledrive.presentation.platform.rememberIsTv
-import com.reiux.lumen.data.network.GPhotosVideoQuality
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.common_retry
 import com.drdisagree.teledrive.resources.player_codec_unsupported
@@ -111,7 +113,9 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -584,11 +588,20 @@ private fun AudioStage(player: Player, fallbackTitle: String, modifier: Modifier
         onDispose { player.removeListener(listener) }
     }
 
-    val artwork = remember(metadata) {
-        metadata.artworkData?.let { bytes ->
-            runCatching {
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-            }.getOrNull()
+    // Decode off the main thread with sampling: remember{} ran this during composition
+    // at full resolution, which janked the first frame of every track with cover art.
+    val artwork by produceState<ImageBitmap?>(initialValue = null, key1 = metadata) {
+        value = metadata.artworkData?.let { bytes ->
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    val longest = maxOf(bounds.outWidth, bounds.outHeight)
+                    val sample = if (longest > 0) maxOf(1, longest / 1024) else 1
+                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+                }.getOrNull()
+            }
         }
     }
 
@@ -602,9 +615,10 @@ private fun AudioStage(player: Player, fallbackTitle: String, modifier: Modifier
             tonalElevation = 3.dp,
             modifier = Modifier.size(ARTWORK_SIZE)
         ) {
-            if (artwork != null) {
+            val artworkBitmap = artwork
+            if (artworkBitmap != null) {
                 Image(
-                    bitmap = artwork,
+                    bitmap = artworkBitmap,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -658,6 +672,7 @@ private fun VideoSize.toRational(): Rational? =
     if (width > 0 && height > 0) Rational(width, height) else null
 
 private const val TAG = "MediaPlayer"
+private const val FAST_START_RESCUE_DELAY_MS = 2_500L
 private const val CONTROLLER_TIMEOUT_MS = 3_000L
 private const val SEEK_STEP_MS = 10_000L
 private const val MAX_BUFFER_BYTES = 20 * 1024 * 1024
@@ -861,6 +876,7 @@ fun GPhotosExoVideoPlayer(
     var lockHintVisible by remember { mutableStateOf(false) }
     var interactionTick by remember { mutableIntStateOf(0) }
     var savedPositionMs by remember { mutableStateOf(0L) }
+    var prepareStartedAtMs by remember { mutableLongStateOf(0L) }
     val session = remember { PlayerSession() }
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
 
@@ -896,21 +912,32 @@ fun GPhotosExoVideoPlayer(
         builder.build()
     }
 
-    // Proactively resolve direct CDN stream URL in parallel as soon as the video page opens
+    // Proactively resolve direct CDN stream URL in parallel as soon as the video page opens.
+    // The resolved candidates are appended as error fallback only: previously, if they
+    // arrived before the first frame, candidateIndex jumped to them and threw away the
+    // fast URL's in-flight prepare — deep resolve (details RPCs + probes) routinely took
+    // longer than ExoPlayer needed to start, so most videos paid resolve time PLUS a
+    // restarted prepare. A timed rescue below covers the case where the fast URL stalls.
     LaunchedEffect(isActivePage, streamUrls, onResolveFallbackUrls) {
         if (!isActivePage || onResolveFallbackUrls == null || deepAttempted) return@LaunchedEffect
         val resolved = runCatching { onResolveFallbackUrls() }.getOrDefault(emptyList())
             .filter { it.isNotBlank() && it !in effectiveList }
         if (resolved.isNotEmpty()) {
             deepAttempted = true
-            val beforeCount = effectiveList.size
             deepCandidates = resolved
-            // If video hasn't rendered first frame yet, switch immediately to the verified CDN URL.
-            // Original keeps the known-playable 1080p stream first - the true original can be
-            // huge and would sit buffering forever; it stays available later in the chain.
-            if (!sized && selectedQuality != GPhotosVideoQuality.ORIGINAL.label) {
-                candidateIndex = beforeCount
-            }
+        }
+    }
+
+    // Rescue switch: if the fast URL still has not produced frame 1 well past a normal
+    // prepare, restart once from the verified resolved URL instead of waiting forever.
+    LaunchedEffect(deepCandidates, sized, candidateIndex) {
+        if (deepCandidates.isEmpty() || sized || candidateIndex != 0) return@LaunchedEffect
+        delay(FAST_START_RESCUE_DELAY_MS)
+        if (sized || candidateIndex != 0) return@LaunchedEffect
+        val target = effectiveList.indexOf(deepCandidates.firstOrNull())
+        if (target > 0) {
+            SafeLog.d(TAG, "Fast stream produced no frame in ${FAST_START_RESCUE_DELAY_MS}ms; switching to resolved URL")
+            candidateIndex = target
         }
     }
 
@@ -921,6 +948,7 @@ fun GPhotosExoVideoPlayer(
         errorMessage = null
         isBuffering = true
         sized = false
+        prepareStartedAtMs = System.currentTimeMillis()
         player.setMediaItem(MediaItem.fromUri(activeUrl))
         if (resumeAt > 0L) {
             player.seekTo(resumeAt)
@@ -942,9 +970,13 @@ fun GPhotosExoVideoPlayer(
             override fun onRenderedFirstFrame() {
                 sized = true
                 isBuffering = false
-                if (savedPositionMs > 0L && kotlin.math.abs(player.currentPosition - savedPositionMs) > 1_200L) {
-                    player.seekTo(savedPositionMs)
+                if (prepareStartedAtMs > 0L) {
+                    SafeLog.d(TAG, "G-photos video first frame in ${System.currentTimeMillis() - prepareStartedAtMs}ms")
+                    prepareStartedAtMs = 0L
                 }
+                // No re-seek here: the pre-prepare seekTo(resumeAt) is queued by ExoPlayer.
+                // The old drift-check re-seek after frame 1 caused a second buffering
+                // stall on resume/quality-switch that read as extra start delay.
                 savedPositionMs = 0L
             }
 

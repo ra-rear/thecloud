@@ -38,6 +38,21 @@ class DebugLogRecorderTest {
     }
 
     @Test
+    fun `export includes G-photos lumen logs from the shared cache logs dir`() {
+        val lumenDir = File(root, "cache/logs").apply { mkdirs() }
+        File(lumenDir, "lumen_0.log").writeText("LUMEN-INFO upload ok\n")
+        File(lumenDir, "lumen_crash.log").writeText("LUMEN-CRASH stack here\n")
+        File(lumenDir, "unrelated.txt").writeText("SHOULD-NOT-APPEAR")
+
+        val text = recorder.export()!!.readText()
+
+        assertTrue(text.contains("G-PHOTOS (LUMEN) LOG"))
+        assertTrue(text.contains("LUMEN-INFO upload ok"))
+        assertTrue(text.contains("LUMEN-CRASH stack here"))
+        assertTrue(!text.contains("SHOULD-NOT-APPEAR"))
+    }
+
+    @Test
     fun `a long log rolls over and keeps the newest lines`() {
         val line = "x".repeat(1_000)
         repeat(2_500) { recorder.write('D', "Tag", "$it $line", null) }

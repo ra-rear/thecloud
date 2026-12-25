@@ -195,15 +195,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Track queue state transitions as before -> after
         viewModelScope.launch {
             uploadRepo.queue.collect { q ->
-                val pending = q.count { it.status == UploadStatus.QUEUED }
-                val active = q.count {
-                    it.status == UploadStatus.HASHING ||
-                    it.status == UploadStatus.CHECKING ||
-                    it.status == UploadStatus.UPLOADING ||
-                    it.status == UploadStatus.COMMITTING
+                // Single pass: this collector runs on every queue emission (incl. the
+                // ~250 ms progress ticks), so four full count{} scans were wasted work.
+                var pending = 0
+                var active = 0
+                var completed = 0
+                var failed = 0
+                for (item in q) {
+                    when (item.status) {
+                        UploadStatus.QUEUED -> pending++
+                        UploadStatus.HASHING, UploadStatus.CHECKING,
+                        UploadStatus.UPLOADING, UploadStatus.COMMITTING -> active++
+                        UploadStatus.COMPLETED, UploadStatus.SKIPPED -> completed++
+                        UploadStatus.FAILED -> failed++
+                        else -> Unit
+                    }
                 }
-                val completed = q.count { it.status == UploadStatus.COMPLETED || it.status == UploadStatus.SKIPPED }
-                val failed = q.count { it.status == UploadStatus.FAILED }
                 val counts = "pending=$pending active=$active completed=$completed failed=$failed"
                 if (previousQueueCounts.isNotEmpty() && previousQueueCounts != counts) {
                     LumenLogger.d("UploadState") {

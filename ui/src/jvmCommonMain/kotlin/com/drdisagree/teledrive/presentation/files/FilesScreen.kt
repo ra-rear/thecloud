@@ -605,6 +605,7 @@ fun FilesScreen(
             )
             GlassScaffold(
                 snackbarHost = {},
+                backdropScrollActive = { gridState.isScrollInProgress },
                 topBar = {
                     Column {
                         if (state.selectionMode && !plainClick) {

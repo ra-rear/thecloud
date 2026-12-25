@@ -24,7 +24,10 @@ import com.drdisagree.teledrive.domain.repository.TrashRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.android.ext.koin.androidContext
@@ -67,16 +70,22 @@ class TeleDriveApplication : Application(), SingletonImageLoader.Factory {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             imageLoader.memoryCache?.clear()
+            // The G-photos loader has its own memory cache; clear it on the same signal.
+            runCatching { com.reiux.lumen.LumenEngine.get(this).trimGPhotosImageCache() }
         }
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
         imageLoader.memoryCache?.clear()
+        runCatching { com.reiux.lumen.LumenEngine.get(this).trimGPhotosImageCache() }
     }
 
     override fun onCreate() {
         super.onCreate()
+        // First thing: a crash here (before LumenEngine/LumenLogger init) must still
+        // leave a report file the user can copy/share on the next launch.
+        runCatching { com.reiux.lumen.util.CrashLogManager.install(this) }
         if (BuildConfig.DEBUG) {
             StrictMode.setThreadPolicy(
                 StrictMode.ThreadPolicy.Builder()
@@ -112,6 +121,32 @@ class TeleDriveApplication : Application(), SingletonImageLoader.Factory {
             reconnect = telegramClient::reconnect
         ).register(this)
         debugLogController.start(applicationScope, alwaysVerbose = BuildConfig.DEBUG)
+        // Bridge TeleDrive's "Debug logging" toggle to the G-photos side: while it is on,
+        // LumenLogger captures verbosely to file too (previously the toggle only affected
+        // TeleDrive's own SafeLog). When it is off, Lumen falls back to its own
+        // "Save logs" setting. Both settings feed one combined collector so neither
+        // toggle fight can leave file logging in the wrong state.
+        applicationScope.launch(Dispatchers.IO) {
+            runCatching {
+                val lumenEngine = com.reiux.lumen.LumenEngine.get(this@TeleDriveApplication)
+                combine(
+                    settingsRepository.preferences
+                        .map { it.debugLogging }
+                        .distinctUntilChanged(),
+                    lumenEngine.settingsRepository.settings
+                        .map { it.saveLogsEnabled }
+                        .distinctUntilChanged()
+                ) { teleDriveDebug, lumenSaveLogs -> teleDriveDebug to lumenSaveLogs }
+                    .collect { (teleDriveDebug, lumenSaveLogs) ->
+                        com.reiux.lumen.util.LumenLogger.setDevDiagnostics(
+                            teleDriveDebug, this@TeleDriveApplication
+                        )
+                        com.reiux.lumen.util.LumenLogger.setFileLogging(
+                            teleDriveDebug || lumenSaveLogs, this@TeleDriveApplication
+                        )
+                    }
+            }
+        }
         applicationScope.launch(Dispatchers.IO) {
             runCatching { com.reiux.lumen.LumenEngine.get(this@TeleDriveApplication) }
         }

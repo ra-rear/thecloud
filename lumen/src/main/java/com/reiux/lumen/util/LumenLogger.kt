@@ -113,18 +113,17 @@ data class LogEntry(
 }
 
 object LumenLogger {
-    private const val MAX_IN_MEMORY_LOGS = 3000
+    private const val MAX_IN_MEMORY_LOGS = 1000
     private const val ROTATING_FILE_COUNT = 5
     private const val MAX_FILE_SIZE_BYTES = 2L * 1024L * 1024L // 2 MB
     private const val MAX_CRASH_LOG_BYTES = 512L * 1024L // 512 KB cap per crash log file
-    private const val BATCH_EMIT_DELAY_MS = 250L
 
     private var nextId = 0L
     private val droppedCounter = AtomicLong(0L)
 
+    // Note: no StateFlow mirror of the ring buffer — nothing consumes it, and copying the
+    // buffer into a fresh List on every log line (plus every 250 ms) was pure GC churn.
     private val memoryLogBuffer = ArrayDeque<LogEntry>()
-    private val _logs = MutableStateFlow<List<LogEntry>>(emptyList())
-    val logs: StateFlow<List<LogEntry>> = _logs.asStateFlow()
 
     private val _droppedEvents = MutableStateFlow(0L)
     val droppedEvents: StateFlow<Long> = _droppedEvents.asStateFlow()
@@ -146,7 +145,6 @@ object LumenLogger {
     private val fileLogLock = Any()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var snapshotJob: Job? = null
-    private var batchEmitJob: Job? = null
     private var appContext: Context? = null
 
     private var lastSnapshotMemMb = -1L
@@ -208,7 +206,6 @@ object LumenLogger {
 
         installCrashHandler()
         startPeriodicSnapshot()
-        startBatchEmitter()
 
         // Append Session Start Marker to file log only when file logging is active
         writeSessionStartMarker()
@@ -229,22 +226,6 @@ object LumenLogger {
                     writer.appendLine("=== SESSION STARTED: $dateStr ===")
                 }
             } catch (_: Exception) {}
-        }
-    }
-
-    private fun startBatchEmitter() {
-        batchEmitJob?.cancel()
-        batchEmitJob = scope.launch {
-            while (isActive) {
-                delay(BATCH_EMIT_DELAY_MS)
-                flushMemoryBufferToStateFlow()
-            }
-        }
-    }
-
-    private fun flushMemoryBufferToStateFlow() {
-        synchronized(memoryLogBuffer) {
-            _logs.value = memoryLogBuffer.toList()
         }
     }
 
@@ -445,7 +426,6 @@ object LumenLogger {
                 )
                 memoryLogBuffer.removeLast()
                 memoryLogBuffer.addLast(updatedLast)
-                _logs.value = memoryLogBuffer.toList()
                 return
             }
 
@@ -489,7 +469,6 @@ object LumenLogger {
                 _droppedEvents.value = droppedCounter.incrementAndGet()
             }
             memoryLogBuffer.addLast(entry)
-            _logs.value = memoryLogBuffer.toList()
 
             // File logging (exclude mock entries from real disk files)
             if (isFileLoggingEnabled && logDir != null && !isMock) {
@@ -751,7 +730,14 @@ object LumenLogger {
         if (isCrashHandlerInstalled.compareAndSet(false, true)) {
             val originalHandler = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+                // If CrashLogManager.install() ran first, its handler is our "previous"
+                // handler and will write the report when we chain to it below — writing
+                // here too would duplicate the file. Otherwise write it directly.
+                val chainedWritesReport = CrashLogManager.isOwnHandler(originalHandler)
                 try {
+                    if (!chainedWritesReport) {
+                        appContext?.let { CrashLogManager.writeCrashReport(it, thread, throwable) }
+                    }
                     val tid = threadIdCompat(thread)
                     e("Crash", opId = "CRASH", tr = throwable) {
                         "FATAL UNCAUGHT EXCEPTION on thread '${thread.name}' (id=$tid): ${throwable.message}"
@@ -847,7 +833,6 @@ object LumenLogger {
     fun clearLogs(context: Context? = null) {
         synchronized(memoryLogBuffer) {
             memoryLogBuffer.clear()
-            _logs.value = emptyList()
         }
         synchronized(fileLogLock) {
             logDir?.listFiles()?.forEach { it.delete() }

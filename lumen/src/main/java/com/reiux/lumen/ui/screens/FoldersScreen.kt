@@ -1052,7 +1052,7 @@ private fun AccountFilterChips(
                 label = { Text(stringResource(R.string.filter_all, folders.size), fontWeight = FontWeight.SemiBold) }
             )
         }
-        items(accounts) { acc ->
+        items(accounts, key = { it.email }) { acc ->
             val name = acc.displayName?.takeIf { it.isNotBlank() && it != "null" } ?: acc.email.substringBefore("@")
             val count = folders.count { it.accountEmail.equals(acc.email, ignoreCase = true) }
             val isSelected = selectedFilter.equals(acc.email, ignoreCase = true)
