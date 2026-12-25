@@ -70,6 +70,7 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.VpnLock
 import androidx.compose.material.icons.outlined.Wifi
@@ -330,6 +331,7 @@ fun SettingsSectionScreen(
 
     GlassScaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        backdropScrollActive = { scrollState.isScrollInProgress },
         topBar = {
             TopAppBar(
                 colors = liftedTopAppBarColors(lifted),
@@ -1064,6 +1066,48 @@ private fun SecuritySection(state: SettingsUiState, viewModel: SettingsViewModel
                     "${prefs.autoLockTimeoutMinutes} min"
                 },
                 onClick = { showLockTimeout = true }
+            )
+        }
+        if (capabilities.supportsAppLock) add {
+            SettingsSwitchRow(
+                 icon = Icons.Outlined.VisibilityOff,
+                title = "Lock Hidden library",
+                subtitle = "Require fingerprint or screen lock to open Hidden",
+                checked = prefs.lockHiddenEnabled,
+                onChange = { value ->
+                    if (value) {
+                        viewModel.update { it.copy(lockHiddenEnabled = true) }
+                    } else {
+                        deviceOwnerGate.require(
+                            title = "Unlock Hidden library",
+                            subtitle = lockPromptSubtitle,
+                            onDenied = {}
+                        ) {
+                            viewModel.update { it.copy(lockHiddenEnabled = false) }
+                        }
+                    }
+                }
+            )
+        }
+        if (capabilities.supportsAppLock) add {
+            SettingsSwitchRow(
+                 icon = Icons.Outlined.Archive,
+                title = "Lock Archive library",
+                subtitle = "Require fingerprint or screen lock to open Archive",
+                checked = prefs.lockArchiveEnabled,
+                onChange = { value ->
+                    if (value) {
+                        viewModel.update { it.copy(lockArchiveEnabled = true) }
+                    } else {
+                        deviceOwnerGate.require(
+                            title = "Unlock Archive library",
+                            subtitle = lockPromptSubtitle,
+                            onDenied = {}
+                        ) {
+                            viewModel.update { it.copy(lockArchiveEnabled = false) }
+                        }
+                    }
+                }
             )
         }
         if (capabilities.supportsScreenCaptureBlocking) add {

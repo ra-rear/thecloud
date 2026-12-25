@@ -112,6 +112,9 @@ data class GPhotosGalleryUiState(
     val gridColumns: Int = 3,
     val selection: Set<String> = emptySet(),
     val quota: GooglePhotosQuota? = null,
+    val cachedPhotosCount: Int = 0,
+    val cachedVideosCount: Int = 0,
+    val cachedHasMoreItems: Boolean = false,
     val showQuotaDialog: Boolean = false,
     val viewerIndex: Int? = null,
     val itemDetails: GooglePhotosItemDetails? = null,
@@ -260,6 +263,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                     } else if (lastLoadedKey != acc.email) {
                         lastLoadedKey = acc.email
                         val cachedQuota = readCachedQuota(acc.email)
+                        val cachedCounts = readCachedCounts(acc.email)
                         _uiState.update {
                             it.copy(
                                 activeAlbum = null,
@@ -270,7 +274,10 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                                 selection = emptySet(),
                                 viewerIndex = null,
                                 itemDetails = null,
-                                quota = cachedQuota
+                                quota = cachedQuota,
+                                cachedPhotosCount = cachedCounts.first,
+                                cachedVideosCount = cachedCounts.second,
+                                cachedHasMoreItems = cachedCounts.third
                             )
                         }
                         viewModelScope.launch {
@@ -344,6 +351,23 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             .putLong("quota_used_$key", quota.totalUsedBytes)
             .putLong("quota_avail_$key", quota.totalAvailableBytes)
             .putLong("quota_photos_$key", quota.usedByPhotosBytes)
+            .apply()
+    }
+
+    private fun readCachedCounts(email: String): Triple<Int, Int, Boolean> {
+        val key = email.lowercase()
+        val photos = galleryPrefs.getInt("count_photos_$key", 0)
+        val videos = galleryPrefs.getInt("count_videos_$key", 0)
+        val hasMore = galleryPrefs.getBoolean("count_more_$key", false)
+        return Triple(photos, videos, hasMore)
+    }
+
+    private fun writeCachedCounts(email: String, photos: Int, videos: Int, hasMore: Boolean) {
+        val key = email.lowercase()
+        galleryPrefs.edit()
+            .putInt("count_photos_$key", photos)
+            .putInt("count_videos_$key", videos)
+            .putBoolean("count_more_$key", hasMore)
             .apply()
     }
 
@@ -514,8 +538,20 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             }.onSuccess { page ->
                 _uiState.update { cur ->
                     val items = page.items.distinctBy { it.mediaKey }
+                    val isLibraryRoot = cur.explore == GPhotosExploreSection.LIBRARY &&
+                        cur.submittedQuery == null &&
+                        cur.activeAlbum == null
+                    val photos = if (isLibraryRoot) items.count { !it.isVideo } else cur.cachedPhotosCount
+                    val videos = if (isLibraryRoot) items.count { it.isVideo } else cur.cachedVideosCount
+                    val hasMore = if (isLibraryRoot) page.nextPageId != null else cur.cachedHasMoreItems
+                    if (isLibraryRoot) {
+                        writeCachedCounts(account.email, photos, videos, hasMore)
+                    }
                     cur.copy(
                         rawItems = items,
+                        cachedPhotosCount = photos,
+                        cachedVideosCount = videos,
+                        cachedHasMoreItems = hasMore,
                         viewerIndex = cur.viewerIndex?.takeIf { it in items.indices },
                         itemDetails = null,
                         nextPageId = page.nextPageId,

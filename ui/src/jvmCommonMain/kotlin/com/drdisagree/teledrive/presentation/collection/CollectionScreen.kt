@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
+import com.drdisagree.teledrive.presentation.applock.LockScreen
 import com.drdisagree.teledrive.presentation.common.AppBackHandler
 import com.drdisagree.teledrive.presentation.common.isInitialLoad
 import com.drdisagree.teledrive.presentation.components.CollectionShortcuts
@@ -123,11 +124,24 @@ fun CollectionScreen(
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val missingCount by viewModel.missingCount.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
+    val lockRequired by viewModel.lockRequired.collectAsStateWithLifecycle()
+    var unlocked by remember(viewModel.type) { mutableStateOf(false) }
     val previewSequence by viewModel.previewSequence.collectAsStateWithLifecycle()
     val offline = viewModel.type == CollectionType.AVAILABLE_OFFLINE
     var mediaMode by remember { mutableStateOf(false) }
     var mediaFilter by remember { mutableStateOf(CollectionMediaFilter.ALL) }
     var confirmTrash by remember { mutableStateOf(false) }
+
+    if (lockRequired && !unlocked) {
+        val label = stringResource(viewModel.type.titleRes)
+        LockScreen(
+            onUnlocked = { unlocked = true },
+            title = "$label is locked",
+            promptTitle = "Unlock $label",
+            onCancel = onBack
+        )
+        return
+    }
 
     AppBackHandler(enabled = selectionMode) { viewModel.clearSelection() }
 
@@ -149,6 +163,7 @@ fun CollectionScreen(
     val lifted by rememberToolbarLift(listState)
 
     GlassScaffold(
+        backdropScrollActive = { listState.isScrollInProgress },
         topBar = {
             TopAppBar(
                 colors = liftedTopAppBarColors(lifted),

@@ -86,6 +86,17 @@ class CollectionViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, spec.sortField to spec.sortDirection)
 
+    val lockRequired: StateFlow<Boolean> = settingsRepository.preferences
+        .map { prefs ->
+            when (type) {
+                CollectionType.HIDDEN -> prefs.lockHiddenEnabled
+                CollectionType.ARCHIVED -> prefs.lockArchiveEnabled
+                else -> false
+            }
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val previewSequence: StateFlow<PreviewSequence> = sort
         .map { (field, direction) ->
             PreviewSequence(

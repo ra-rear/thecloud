@@ -1236,15 +1236,19 @@ private fun GPhotosStorageBubblesCard(
     onOpenVideos: () -> Unit,
     onOpenMore: () -> Unit
 ) {
-    val showExactCounts = !hasMoreItems && (photosCount + videosCount) > 0
+    val totalLoaded = photosCount + videosCount
+    val suffix = if (hasMoreItems && totalLoaded > 0) "+" else ""
+    val countLabel = if (totalLoaded > 0) "$totalLoaded$suffix files" else null
     val headerTitle = if (quota != null) {
         "Storage · ${Formatters.bytes(quota.usedByPhotosBytes)}"
     } else {
         "Storage"
     }
     val headerSub = when {
+        quota != null && countLabel != null ->
+            "$countLabel · ${Formatters.bytes(quota.totalUsedBytes)} / ${Formatters.bytes(quota.totalAvailableBytes)}"
         quota != null -> "${Formatters.bytes(quota.totalUsedBytes)} / ${Formatters.bytes(quota.totalAvailableBytes)}"
-        showExactCounts -> "${photosCount + videosCount} items"
+        countLabel != null -> countLabel
         else -> "Quota details"
     }
 
@@ -1252,7 +1256,7 @@ private fun GPhotosStorageBubblesCard(
         GPhotosBubbleSlot(
             0.25f, 0.44f, 118.dp,
             "Photos",
-            if (showExactCounts) "$photosCount" else "Browse",
+            if (totalLoaded > 0) "$photosCount$suffix" else "Browse",
             Icons.Rounded.Photo,
             Color(0xFF7CC5FF), Color(0xFF2563EB),
             onClick = onOpenPhotos
@@ -1260,7 +1264,7 @@ private fun GPhotosStorageBubblesCard(
         GPhotosBubbleSlot(
             0.74f, 0.36f, 104.dp,
             "Videos",
-            if (showExactCounts) "$videosCount" else "Browse",
+            if (totalLoaded > 0) "$videosCount$suffix" else "Browse",
             Icons.Rounded.Videocam,
             Color(0xFFC4B0FF), Color(0xFF7C3AED),
             onClick = onOpenVideos
@@ -1294,12 +1298,17 @@ private fun GPhotosStorageBubblesCard(
                 Text(
                     text = headerTitle,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = headerSub,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.height(10.dp))

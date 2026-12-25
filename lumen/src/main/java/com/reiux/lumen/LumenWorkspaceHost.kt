@@ -337,10 +337,22 @@ fun LumenWorkspaceHost(
                             onClearAddAccountError = { viewModel.clearAddAccountError() },
                             onClearBlock = { viewModel.clearAccountBlock() },
                             galleryQuota = galleryState.quota,
-                            loadedPhotosCount = galleryState.rawItems.count { !it.isVideo },
-                            loadedVideosCount = galleryState.rawItems.count { it.isVideo },
+                            loadedPhotosCount = if (galleryState.rawItems.isNotEmpty()) {
+                                galleryState.rawItems.count { !it.isVideo }
+                            } else {
+                                galleryState.cachedPhotosCount
+                            },
+                            loadedVideosCount = if (galleryState.rawItems.isNotEmpty()) {
+                                galleryState.rawItems.count { it.isVideo }
+                            } else {
+                                galleryState.cachedVideosCount
+                            },
                             loadedAlbumsCount = galleryState.albums.size,
-                            hasMoreGalleryItems = galleryState.nextPageId != null,
+                            hasMoreGalleryItems = if (galleryState.rawItems.isNotEmpty()) {
+                                galleryState.nextPageId != null
+                            } else {
+                                galleryState.cachedHasMoreItems
+                            },
                             onRequestQuotaRefresh = { galleryViewModel.refreshQuotaIfNeeded() },
                             onOpenFolders = { showDeviceFoldersScreen = true },
                             onOpenGalleryTab = { tab ->

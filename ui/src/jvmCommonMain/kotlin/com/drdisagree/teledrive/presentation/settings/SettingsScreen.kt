@@ -55,6 +55,7 @@ fun SettingsScreen(
     val lifted by rememberToolbarLift(scrollState)
 
     GlassScaffold(
+        backdropScrollActive = { scrollState.isScrollInProgress },
         topBar = {
             TopAppBar(
                 colors = liftedTopAppBarColors(lifted),

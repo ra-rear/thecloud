@@ -307,6 +307,7 @@ fun SearchScreen(
         )
         GlassScaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
+            backdropScrollActive = { listState.isScrollInProgress },
             topBar = {
                 Column {
                 if (state.selectionMode && !plainClick) {
