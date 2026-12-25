@@ -70,15 +70,15 @@ actual fun WindowGlassBackdrop(
         tintOverride != Color.Unspecified -> tintOverride.toArgb()
         !enabled -> fallback.toArgb()
         pureBlack && dark -> {
-            val alpha = ((0.88f - 0.23f * intensity).coerceIn(0.60f, 0.90f) * 255f).roundToInt()
+            val alpha = ((0.94f - 0.56f * intensity).coerceIn(0.36f, 0.94f) * 255f).roundToInt()
             android.graphics.Color.argb(alpha, 0, 0, 0)
         }
         dark -> {
-            val alpha = ((0.84f - 0.25f * intensity).coerceIn(0.52f, 0.86f) * 255f).roundToInt()
+            val alpha = ((0.92f - 0.54f * intensity).coerceIn(0.36f, 0.92f) * 255f).roundToInt()
             android.graphics.Color.argb(alpha, 0, 0, 0)
         }
         else -> {
-            val alpha = ((0.94f - 0.16f * intensity).coerceIn(0.70f, 0.95f) * 255f).roundToInt()
+            val alpha = ((0.96f - 0.48f * intensity).coerceIn(0.46f, 0.96f) * 255f).roundToInt()
             android.graphics.Color.argb(alpha, 255, 255, 255)
         }
     }
@@ -105,13 +105,12 @@ actual fun WindowGlassBackdrop(
 private fun applyBehindBlur(view: View, active: Boolean, blurFraction: Float) {
     try {
         val density = view.resources.displayMetrics.density
-        val blurPx = if (active) (10f * density * blurFraction).roundToInt().coerceAtLeast(1) else 0
+        val blurPx = if (active) (18f * density * blurFraction).roundToInt().coerceAtLeast(1) else 0
+        val cacheKey = if (active) blurPx else -1
+        if (view.getTag(TAG_LAST_BLUR_PX) == cacheKey) return
+        view.setTag(TAG_LAST_BLUR_PX, cacheKey)
 
-        val dialogWindow = (view.parent as? DialogWindowProvider)?.window
-            ?: (view.context as? DialogWindowProvider)?.window
-            ?: (generateSequence(view.parent) { (it as? View)?.parent }
-                .mapNotNull { it as? DialogWindowProvider }
-                .firstOrNull()?.window)
+        val dialogWindow = findDialogWindow(view)
 
         if (dialogWindow != null) {
             if (active) {
@@ -143,6 +142,15 @@ private fun applyBehindBlur(view: View, active: Boolean, blurFraction: Float) {
     } catch (_: Throwable) {
     }
 }
+
+private const val TAG_LAST_BLUR_PX = 0x5444424C
+
+private fun findDialogWindow(view: View): Window? =
+    (view.parent as? DialogWindowProvider)?.window
+        ?: (view.context as? DialogWindowProvider)?.window
+        ?: generateSequence(view.parent) { (it as? View)?.parent }
+            .mapNotNull { it as? DialogWindowProvider }
+            .firstOrNull()?.window
 
 private class SheetGlassBackdropView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
@@ -185,9 +193,11 @@ private class SheetGlassBackdropView(context: Context) : View(context) {
     private var blurEffectBlurPx = -1f
 
     private val preDrawListener = android.view.ViewTreeObserver.OnPreDrawListener {
-        getLocationOnScreen(loc)
-        if (loc[0] != drawnX || loc[1] != drawnY) {
-            invalidate()
+        if (glassEnabled && capturePage && pageShader != null) {
+            getLocationOnScreen(loc)
+            if (loc[0] != drawnX || loc[1] != drawnY) {
+                invalidate()
+            }
         }
         true
     }
@@ -237,7 +247,7 @@ private class SheetGlassBackdropView(context: Context) : View(context) {
             }
             updateShaders(width, height)
         }
-        if (blurChanged && glassEnabled && capturePage && !copyRequested) {
+        if (glassEnabled && capturePage && pageShader == null && !copyRequested) {
             requestPageCopy()
         }
         if (blurChanged) {

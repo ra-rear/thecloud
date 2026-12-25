@@ -88,11 +88,14 @@ fun DialogBlurEffect(
     val glassOn = LocalColorOsMode.current
     val blurFraction = ColorOsStyle.glassBlurFraction()
     val effectiveRadius = if (glassOn) {
-        (radiusPx * blurFraction.coerceAtLeast(0.15f)).roundToInt()
+        if (blurFraction <= 0.005f) 0 else (radiusPx * blurFraction).roundToInt().coerceAtLeast(1)
     } else {
         radiusPx
     }
+    val cacheKey = if (enabled) effectiveRadius else -1
     SideEffect {
+        if (view.getTag(TAG_DIALOG_BLUR_PX) == cacheKey) return@SideEffect
+        view.setTag(TAG_DIALOG_BLUR_PX, cacheKey)
         try {
             val dialogWindow = (view.parent as? DialogWindowProvider)?.window
                 ?: (view.context as? DialogWindowProvider)?.window
@@ -131,6 +134,8 @@ fun DialogBlurEffect(
         } catch (_: Throwable) {}
     }
 }
+
+private const val TAG_DIALOG_BLUR_PX = 0x4C55424C
 
 /**
  * Wraps full-screen overlay screens (such as Album Manager and About screen) to provide

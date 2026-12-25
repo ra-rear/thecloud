@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -77,6 +78,7 @@ import com.drdisagree.teledrive.domain.model.TransferTask
 import com.drdisagree.teledrive.presentation.copy.CopyRunUi
 import com.drdisagree.teledrive.presentation.copy.CopyStage
 import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
+import com.drdisagree.teledrive.presentation.components.glass.GlassModalCard
 import com.drdisagree.teledrive.presentation.components.glass.GlassStyles
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassBackdrop
 import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
@@ -442,15 +444,26 @@ fun UnifiedLiveIsland(
                 onDismissRequest = { expanded = false },
                 properties = PopupProperties(focusable = true, dismissOnClickOutside = true)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = islandColor,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = ColorOsStyle.glassBorder(emphasized = true),
-                    shadowElevation = 12.dp,
+                val popupScale = remember { androidx.compose.animation.core.Animatable(0.92f) }
+                val popupAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(Unit) {
+                    popupAlpha.animateTo(1f, tween(150))
+                }
+                LaunchedEffect(Unit) {
+                    popupScale.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = 460f))
+                }
+                GlassModalCard(
+                    cornerRadius = 24.dp,
+                    showSheen = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
+                        .graphicsLayer {
+                            scaleX = popupScale.value
+                            scaleY = popupScale.value
+                            alpha = popupAlpha.value
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                        }
                         .animateContentSize(spring(dampingRatio = 0.72f, stiffness = 420f))
                 ) {
                     Column(

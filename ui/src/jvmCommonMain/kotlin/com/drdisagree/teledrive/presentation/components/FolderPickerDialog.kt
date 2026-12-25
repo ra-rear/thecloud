@@ -18,9 +18,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,7 +67,7 @@ fun FolderPickerDialog(
     var naming by remember { mutableStateOf(false) }
     val children = childrenOf(currentId).filterNot { it.id in excludedFolderIds }
 
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.backspaceUp(currentId?.let { id -> { currentId = parentOf(id) } }),
         title = {
@@ -179,7 +179,7 @@ fun FolderPickerDialog(
 
     if (naming && onCreateFolder != null) {
         var name by remember { mutableStateOf("") }
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { naming = false },
             title = { Text(stringResource(Res.string.files_new_folder)) },
             text = {

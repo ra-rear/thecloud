@@ -33,6 +33,10 @@ internal class GlassFadeNode(
     private var positionOnScreen = Offset.Zero
     private var blurSigma = -1f
     private var blurEffect: RenderEffect? = null
+    private var cachedMaskKey: Any? = null
+    private var cachedMaskBrush: Brush? = null
+    private var cachedOverlayKey: Any? = null
+    private var cachedOverlayBrush: Brush? = null
 
     override fun onAttach() {
         val context = requireGraphicsContext()
@@ -51,6 +55,10 @@ internal class GlassFadeNode(
     }
 
     fun update(backdrop: GlassBackdrop, background: Color) {
+        if (this.background != background) {
+            cachedMaskKey = null
+            cachedOverlayKey = null
+        }
         this.backdrop = backdrop
         this.background = background
         invalidateDraw()
@@ -87,14 +95,29 @@ internal class GlassFadeNode(
             }
         }
         val height = size.height
-        val mask = fadeBrush(1f, height, MASK_FADE.toPx())
+        val maskFadePx = MASK_FADE.toPx()
+        val maskKey = Triple(height, background, maskFadePx)
+        val mask = if (maskKey == cachedMaskKey && cachedMaskBrush != null) {
+            cachedMaskBrush!!
+        } else {
+            cachedMaskKey = maskKey
+            fadeBrush(1f, height, maskFadePx).also { cachedMaskBrush = it }
+        }
         fade.record {
             drawRect(background.copy(alpha = 1f))
             scale(scale, pivot = Offset.Zero) { drawLayer(blur) }
             drawRect(mask, blendMode = BlendMode.DstIn)
         }
         drawLayer(fade)
-        drawRect(fadeBrush(OVERLAY_ALPHA, height, OVERLAY_FADE.toPx()))
+        val overlayFadePx = OVERLAY_FADE.toPx()
+        val overlayKey = Triple(height, background, overlayFadePx)
+        val overlay = if (overlayKey == cachedOverlayKey && cachedOverlayBrush != null) {
+            cachedOverlayBrush!!
+        } else {
+            cachedOverlayKey = overlayKey
+            fadeBrush(OVERLAY_ALPHA, height, overlayFadePx).also { cachedOverlayBrush = it }
+        }
+        drawRect(overlay)
         drawContent()
     }
 

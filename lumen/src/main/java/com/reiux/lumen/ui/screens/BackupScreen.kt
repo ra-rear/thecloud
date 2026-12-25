@@ -85,6 +85,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -168,6 +169,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.drdisagree.teledrive.presentation.common.Formatters
+import com.drdisagree.teledrive.presentation.components.auroraBackground
+import com.drdisagree.teledrive.presentation.components.auroraBorder
+import com.drdisagree.teledrive.presentation.components.auroraCardColor
 import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
 import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
@@ -639,38 +643,12 @@ fun BackupScreen(
         else -> null
     }
 
-    val pureBlack = LocalPureBlack.current
-    val liquidGlass = LocalColorOsMode.current
-    val isDark = ColorOsStyle.isDark()
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val tertiaryColor = MaterialTheme.colorScheme.tertiary
-
     GlassScaffold(
+        backdropScrollActive = { listState.isScrollInProgress },
         modifier = modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection)
-            .drawWithCache {
-                if (!liquidGlass) {
-                    return@drawWithCache onDrawBehind {}
-                }
-                val a1 = if (pureBlack && isDark) 0.16f else if (isDark) 0.22f else 0.14f
-                val a2 = if (pureBlack && isDark) 0.12f else if (isDark) 0.18f else 0.11f
-                val a3 = if (pureBlack && isDark) 0.09f else if (isDark) 0.12f else 0.09f
-                val c1 = Offset(size.width * 0.14f, size.height * 0.12f)
-                val r1 = size.width * 0.78f
-                val b1 = Brush.radialGradient(listOf(primaryColor.copy(alpha = a1), Color.Transparent), c1, r1)
-                val c2 = Offset(size.width * 0.92f, size.height * 0.44f)
-                val r2 = size.width * 0.72f
-                val b2 = Brush.radialGradient(listOf(tertiaryColor.copy(alpha = a2), Color.Transparent), c2, r2)
-                val c3 = Offset(size.width * 0.10f, size.height * 0.80f)
-                val r3 = size.width * 0.65f
-                val b3 = Brush.radialGradient(listOf(Color(0xFF00BFA6).copy(alpha = a3), Color.Transparent), c3, r3)
-                onDrawBehind {
-                    drawCircle(brush = b1, radius = r1, center = c1)
-                    drawCircle(brush = b2, radius = r2, center = c2)
-                    drawCircle(brush = b3, radius = r3, center = c3)
-                }
-            },
+            .auroraBackground(),
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text("G-photos") },
@@ -810,20 +788,10 @@ fun BackupScreen(
 }
 
 @Composable
-private fun gphotosAuroraCardColor(): Color {
-    val pureBlack = LocalPureBlack.current
-    val dark = ColorOsStyle.isDark()
-    return when {
-        pureBlack && dark -> Color(0xFF0A0A0F).copy(alpha = 0.80f)
-        dark -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.78f)
-        else -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.84f)
-    }
-}
+private fun gphotosAuroraCardColor(): Color = auroraCardColor()
 
 @Composable
-private fun gphotosAuroraBorder(): BorderStroke =
-    ColorOsStyle.glassBorder(emphasized = false)
-        ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+private fun gphotosAuroraBorder(): BorderStroke = auroraBorder()
 
 /**
  * Matches TeleDrive's DriveAvatarSwitcher gesture & animation:
@@ -1252,6 +1220,7 @@ private data class GPhotosBubbleSlot(
     val diameter: Dp,
     val label: String,
     val sub: String,
+    val icon: ImageVector,
     val colorTop: Color,
     val colorBottom: Color,
     val onClick: () -> Unit
@@ -1284,6 +1253,7 @@ private fun GPhotosStorageBubblesCard(
             0.25f, 0.44f, 118.dp,
             "Photos",
             if (showExactCounts) "$photosCount" else "Browse",
+            Icons.Rounded.Photo,
             Color(0xFF7CC5FF), Color(0xFF2563EB),
             onClick = onOpenPhotos
         ),
@@ -1291,13 +1261,15 @@ private fun GPhotosStorageBubblesCard(
             0.74f, 0.36f, 104.dp,
             "Videos",
             if (showExactCounts) "$videosCount" else "Browse",
+            Icons.Rounded.Videocam,
             Color(0xFFC4B0FF), Color(0xFF7C3AED),
             onClick = onOpenVideos
         ),
         GPhotosBubbleSlot(
-            0.55f, 0.78f, 64.dp,
+            0.55f, 0.78f, 68.dp,
             "More",
             "All",
+            Icons.Rounded.Apps,
             Color(0xFFA5B4FC), Color(0xFF4F46E5),
             onClick = onOpenMore
         )
@@ -1358,16 +1330,23 @@ private fun GPhotosStorageBubblesCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = b.icon,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.94f),
+                                modifier = Modifier.size(if (b.diameter >= 100.dp) 22.dp else 15.dp)
+                            )
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 text = b.sub,
-                                fontSize = if (b.diameter >= 100.dp) 14.sp else 10.sp,
+                                fontSize = if (b.diameter >= 100.dp) 13.sp else 9.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
                                 maxLines = 1
                             )
                             Text(
                                 text = b.label,
-                                fontSize = if (b.diameter >= 100.dp) 11.sp else 8.5.sp,
+                                fontSize = if (b.diameter >= 100.dp) 10.5.sp else 8.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White.copy(alpha = 0.90f),
                                 maxLines = 1
@@ -2071,913 +2050,7 @@ private fun RecentActivityPane(
     }
 }
 
-private var hasPlayedBootAnimation = false
 
-@Composable
-private fun BackupTopHeader(
-    storageSaverQuality: Boolean,
-    useQuota: Boolean
-) {
-    val haptic = LocalHapticFeedback.current
-    val coroutineScope = rememberCoroutineScope()
-    val motionScheme = MaterialTheme.motionScheme
-
-    var tapSpinAngle by remember { mutableFloatStateOf(0f) }
-    val animatedTapSpin by animateFloatAsState(
-        targetValue = tapSpinAngle,
-        animationSpec = motionScheme.defaultSpatialSpec(),
-        label = "iconTapSpin"
-    )
-    val wordmarkStretchX = remember { Animatable(1.0f) }
-
-    LaunchedEffect(Unit) {
-        if (!hasPlayedBootAnimation) {
-            hasPlayedBootAnimation = true
-            delay(250L)
-            tapSpinAngle += 360f
-            wordmarkStretchX.animateTo(1.35f, motionScheme.fastSpatialSpec())
-            wordmarkStretchX.animateTo(1.0f, motionScheme.defaultSpatialSpec())
-        }
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .padding(end = 8.dp)
-        ) {
-            DynamicLumenIcon(
-                size = 38.dp,
-                rotationAngle = animatedTapSpin
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = "G-photos",
-                style = MaterialTheme.typography.titleLargeEmphasized,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                modifier = Modifier.graphicsLayer {
-                    scaleX = wordmarkStretchX.value
-                    transformOrigin = TransformOrigin(0f, 0.5f)
-                }
-            )
-        }
-
-        val statusLabel = "Ready"
-        val statusColor = MaterialTheme.colorScheme.primary
-        val statusContainer = ColorOsStyle.cardContainerColor(MaterialTheme.colorScheme.surfaceContainer)
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = statusContainer,
-                border = ColorOsStyle.glassBorder()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(statusColor)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = statusLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = statusColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AccountStatusCard(
-    selectedAccount: GoogleAccount?,
-    accounts: List<GoogleAccount> = emptyList(),
-    shouldShowSwipeNudge: Boolean = false,
-    nudgeReplayNonce: Int = 0,
-    onSwipeNudgeShown: () -> Unit = {},
-    onSelectAccount: (GoogleAccount) -> Unit = {},
-    onNavigateToAccounts: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
-    val motionScheme = MaterialTheme.motionScheme
-    var offsetX by remember { mutableFloatStateOf(0f) }
-    val animatedOffsetX by animateFloatAsState(
-        targetValue = offsetX,
-        animationSpec = motionScheme.fastSpatialSpec(),
-        label = "accountCardSwipeOffset"
-    )
-    val nudgeOffsetX = remember { Animatable(0f) }
-
-    LaunchedEffect(accounts.size > 1, shouldShowSwipeNudge, nudgeReplayNonce) {
-        if (accounts.size > 1 && shouldShowSwipeNudge) {
-            val animScale = try {
-                android.provider.Settings.Global.getFloat(
-                    context.contentResolver,
-                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
-                    1f
-                )
-            } catch (_: Exception) {
-                1f
-            }
-            if (animScale > 0f) {
-                val nudgePx = with(density) { 24.dp.toPx() }
-                try {
-                    // Wait slightly so any tab transition or scroll-into-view settles first,
-                    // and mark shown only after the animation finishes so flipping the state
-                    // key doesn't cancel this coroutine mid-flight.
-                    delay(500L)
-                    nudgeOffsetX.snapTo(0f)
-                    nudgeOffsetX.animateTo(
-                        targetValue = nudgePx,
-                        animationSpec = motionScheme.defaultSpatialSpec()
-                    )
-                    delay(150L)
-                    nudgeOffsetX.animateTo(
-                        targetValue = 0f,
-                        animationSpec = motionScheme.defaultSpatialSpec()
-                    )
-                    onSwipeNudgeShown()
-                } catch (e: CancellationException) {
-                    withContext(NonCancellable) {
-                        nudgeOffsetX.snapTo(0f)
-                    }
-                    throw e
-                }
-            } else {
-                onSwipeNudgeShown()
-            }
-        }
-    }
-
-    val currentIdx = remember(selectedAccount, accounts) {
-        accounts.indexOfFirst { it.email.equals(selectedAccount?.email, ignoreCase = true) }
-    }
-
-    val swipeThresholdPx = with(density) { 56.dp.toPx() }
-    val maxDragPx = with(density) { 84.dp.toPx() }
-
-    val swipeModifier = if (accounts.size > 1 && currentIdx >= 0) {
-        Modifier.pointerInput(accounts, currentIdx, swipeThresholdPx, maxDragPx) {
-            detectHorizontalDragGestures(
-                onDragEnd = {
-                    if (offsetX < -swipeThresholdPx) {
-                        val nextIdx = (currentIdx + 1) % accounts.size
-                        try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                        onSelectAccount(accounts[nextIdx])
-                    } else if (offsetX > swipeThresholdPx) {
-                        val prevIdx = (currentIdx - 1 + accounts.size) % accounts.size
-                        try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                        onSelectAccount(accounts[prevIdx])
-                    }
-                    offsetX = 0f
-                },
-                onDragCancel = {
-                    offsetX = 0f
-                },
-                onHorizontalDrag = { _, dragAmount ->
-                    offsetX = (offsetX + dragAmount * 0.4f).coerceIn(-maxDragPx, maxDragPx)
-                }
-            )
-        }
-    } else Modifier
-
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by rememberExpressivePressed(interactionSource)
-    val cardCorner by animateDpAsState(
-        targetValue = if (isPressed) 14.dp else 24.dp,
-        animationSpec = motionScheme.fastSpatialSpec(),
-        label = "accountCardCorner"
-    )
-    val cardShape = RoundedCornerShape(cardCorner)
-
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                translationX = animatedOffsetX + nudgeOffsetX.value
-            }
-            .clip(cardShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = LocalIndication.current,
-                onClick = onNavigateToAccounts
-            )
-            .then(swipeModifier),
-        shape = cardShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val avatarFile = selectedAccount?.avatarPath?.let { File(it) }
-            if (avatarFile != null && avatarFile.exists()) {
-                AsyncImage(
-                    model = avatarFile,
-                    contentDescription = "Avatar",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = selectedAccount?.email?.take(1)?.uppercase() ?: "?",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(16.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = selectedAccount?.displayName ?: selectedAccount?.email ?: stringResource(R.string.account_no_selected),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (selectedAccount?.displayName != null) {
-                    Text(
-                        text = selectedAccount.email,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            if (selectedAccount == null) {
-                ExpressiveTonalButton(
-                    onClick = onNavigateToAccounts,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Text(stringResource(R.string.btn_connect))
-                }
-            } else {
-                Spacer(modifier = Modifier.width(10.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (accounts.size > 1) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            accounts.forEachIndexed { index, _ ->
-                                val isActive = index == currentIdx
-                                val dotWidth by animateDpAsState(
-                                    targetValue = if (isActive) 18.dp else 6.dp,
-                                    animationSpec = motionScheme.fastSpatialSpec(),
-                                    label = "accountDotWidth"
-                                )
-                                val dotColor by animateColorAsState(
-                                    targetValue = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                    animationSpec = motionScheme.fastEffectsSpec(),
-                                    label = "accountDotColor"
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .height(6.dp)
-                                        .width(dotWidth)
-                                        .clip(CircleShape)
-                                        .background(dotColor)
-                                )
-                            }
-                        }
-                    }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = stringResource(R.string.nav_accounts),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroBackupCard(
-    isUploading: Boolean,
-    isPaused: Boolean = false,
-    uploadSpeed: String?,
-    currentUploadingItem: UploadItem?,
-    queue: List<UploadItem>,
-    completedCount: Int,
-    skippedCount: Int = 0,
-    conditionNotice: String?,
-    hasMissingAlbum: Boolean = false,
-    missingAlbum: com.reiux.lumen.data.network.GoogleAlbum? = null,
-    isOffline: Boolean = false,
-    onOpenAlbums: () -> Unit = {},
-    scanState: ScanState = ScanState.Idle,
-    accountBlock: AccountBlock? = null,
-    selectedAccount: GoogleAccount?,
-    onStartBackup: () -> Unit,
-    onPauseBackup: () -> Unit = {},
-    onResumeBackup: () -> Unit = {},
-    onCancelBackup: () -> Unit,
-    onCancelScan: () -> Unit = {},
-    onSignInAgain: () -> Unit = {},
-    onRemoveRestrictedAccount: () -> Unit = {},
-    onClearBlock: () -> Unit = {},
-    onPickPhotos: () -> Unit,
-    onPickFiles: () -> Unit = {}
-) {
-    val context = LocalContext.current
-    var confirmCancelBackup by remember { mutableStateOf(false) }
-    var confirmCancelScan by remember { mutableStateOf(false) }
-
-    if (confirmCancelScan) {
-        com.reiux.lumen.ui.components.ExpressiveAlertDialog(
-            onDismissRequest = { confirmCancelScan = false },
-            icon = Icons.Rounded.Close,
-            title = stringResource(R.string.dialog_cancel_scan_title),
-            tone = com.reiux.lumen.ui.components.ExpressiveDialogTone.ERROR,
-            confirmText = stringResource(R.string.btn_cancel_scan),
-            onConfirm = {
-                confirmCancelScan = false
-                onCancelScan()
-            },
-            dismissText = stringResource(R.string.btn_keep_going),
-            onDismissAction = { confirmCancelScan = false }
-        ) {
-            Text(
-                text = stringResource(R.string.dialog_cancel_scan_message),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-
-    if (confirmCancelBackup) {
-        com.reiux.lumen.ui.components.ExpressiveAlertDialog(
-            onDismissRequest = { confirmCancelBackup = false },
-            icon = Icons.Rounded.Close,
-            title = stringResource(R.string.dialog_cancel_backup_title),
-            tone = com.reiux.lumen.ui.components.ExpressiveDialogTone.ERROR,
-            confirmText = stringResource(R.string.btn_cancel_backup),
-            onConfirm = {
-                confirmCancelBackup = false
-                onCancelBackup()
-            },
-            dismissText = stringResource(R.string.btn_keep_going),
-            onDismissAction = { confirmCancelBackup = false }
-        ) {
-            Text(
-                text = stringResource(R.string.dialog_cancel_backup_message),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-
-    if (accountBlock != null) {
-        com.reiux.lumen.ui.components.AccountBlockCard(
-            block = accountBlock,
-            onSignInAgain = onSignInAgain,
-            onRemoveAccount = onRemoveRestrictedAccount,
-            onClearBlock = onClearBlock
-        )
-        return
-    }
-
-    if (scanState is ScanState.Scanning) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                ExpressiveLoadingIndicator(
-                    size = 52.dp,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = stringResource(R.string.title_indexing_folders),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                val countText = if (scanState.filesFound > 0) {
-                    stringResource(R.string.backup_scan_files_found, scanState.filesFound, scanState.currentFolderName)
-                } else {
-                    stringResource(R.string.backup_scanning_folders)
-                }
-                Text(
-                    text = countText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                ExpressiveTonalButton(
-                    onClick = { confirmCancelScan = true },
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-                ) {
-                    Text(stringResource(R.string.btn_cancel_scan), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-        return
-    }
-
-    val totalInQueue = queue.size
-    val remainingCount = queue.count {
-        it.status == UploadStatus.QUEUED ||
-            it.status == UploadStatus.UPLOADING ||
-            it.status == UploadStatus.HASHING ||
-            it.status == UploadStatus.CHECKING ||
-            it.status == UploadStatus.COMMITTING
-    }
-    val isDone = totalInQueue == 0 || queue.all { it.status == UploadStatus.COMPLETED || it.status == UploadStatus.SKIPPED }
-    val completedRecently = !isOffline && !hasMissingAlbum && isDone && queue.isNotEmpty() && (completedCount > 0 || skippedCount > 0) && !isUploading && !isPaused && conditionNotice == null
-
-    if (completedRecently) {
-        PlayfulCompletionCelebration(
-            completedCount = completedCount,
-            skippedCount = skippedCount,
-            enabledButtons = selectedAccount != null && !isOffline,
-            onStartBackup = onStartBackup,
-            onPickPhotos = onPickPhotos,
-            onPickFiles = onPickFiles
-        )
-        return
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = when {
-                    isOffline -> MaterialTheme.colorScheme.tertiaryContainer
-                    hasMissingAlbum -> MaterialTheme.colorScheme.errorContainer
-                    isPaused -> MaterialTheme.colorScheme.secondaryContainer
-                    conditionNotice != null -> MaterialTheme.colorScheme.tertiaryContainer
-                    isUploading -> MaterialTheme.colorScheme.primaryContainer
-                    else -> MaterialTheme.colorScheme.surfaceContainer
-                }
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(22.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = when {
-                                isOffline -> Icons.Rounded.CloudOff
-                                hasMissingAlbum -> Icons.Rounded.Warning
-                                isPaused -> Icons.Rounded.Pause
-                                conditionNotice != null -> Icons.Rounded.HourglassEmpty
-                                isUploading -> Icons.Rounded.CloudUpload
-                                else -> Icons.Rounded.CloudDone
-                            },
-                            contentDescription = null,
-                            tint = when {
-                                isOffline -> MaterialTheme.colorScheme.onTertiaryContainer
-                                hasMissingAlbum -> MaterialTheme.colorScheme.onErrorContainer
-                                isPaused -> MaterialTheme.colorScheme.onSecondaryContainer
-                                conditionNotice != null -> MaterialTheme.colorScheme.onTertiaryContainer
-                                isUploading -> MaterialTheme.colorScheme.onPrimaryContainer
-                                else -> MaterialTheme.colorScheme.secondary
-                            },
-                            modifier = Modifier.size(32.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = when {
-                                isOffline -> stringResource(R.string.backup_paused_no_internet)
-                                hasMissingAlbum -> stringResource(R.string.title_album_not_found)
-                                isPaused -> stringResource(R.string.backup_paused_title)
-                                conditionNotice != null -> conditionNotice
-                                isUploading -> stringResource(R.string.backup_status_uploading)
-                                isDone -> stringResource(R.string.backup_status_ready)
-                                else -> stringResource(R.string.backup_status_ready)
-                            },
-                            style = MaterialTheme.typography.headlineSmallEmphasized,
-                            color = when {
-                                isOffline -> MaterialTheme.colorScheme.onTertiaryContainer
-                                hasMissingAlbum -> MaterialTheme.colorScheme.onErrorContainer
-                                isPaused -> MaterialTheme.colorScheme.onSecondaryContainer
-                                conditionNotice != null -> MaterialTheme.colorScheme.onTertiaryContainer
-                                isUploading -> MaterialTheme.colorScheme.onPrimaryContainer
-                                else -> MaterialTheme.colorScheme.onSurface
-                            }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                if (isOffline) {
-                    Text(
-                        text = stringResource(R.string.backup_offline_desc),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
-                } else if (hasMissingAlbum) {
-                    val albumNickname = missingAlbum?.title ?: stringResource(R.string.backup_target_album_fallback)
-                    val accountName = selectedAccount?.displayName ?: selectedAccount?.email ?: stringResource(R.string.accounts_active_fallback)
-                    val hasCompletedFiles = completedCount > 0 || queue.any { it.status == UploadStatus.COMPLETED }
-                    val bodyText = if (!hasCompletedFiles) {
-                        stringResource(R.string.backup_missing_album_desc_uncompleted, albumNickname, accountName)
-                    } else {
-                        stringResource(R.string.backup_missing_album_desc_completed, albumNickname, accountName)
-                    }
-                    Text(
-                        text = bodyText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                } else if ((isPaused || (conditionNotice == null && isUploading)) && currentUploadingItem != null) {
-                val contentColor = if (isPaused) {
-                    MaterialTheme.colorScheme.onSecondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                }
-                Text(
-                    text = currentUploadingItem.fileName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                val progress = if (currentUploadingItem.fileSize > 0) {
-                    currentUploadingItem.bytesUploaded.toFloat() / currentUploadingItem.fileSize.toFloat()
-                } else 0f
-
-                val progressValue = progress.coerceIn(0f, 1f)
-                LiquidGlassProgressBar(
-                    progress = { progressValue },
-                    color = contentColor,
-                    trackColor = contentColor.copy(alpha = 0.22f),
-                    height = 6.dp,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "${formatBytes(currentUploadingItem.bytesUploaded)} / ${formatBytes(currentUploadingItem.fileSize)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = contentColor.copy(alpha = 0.85f)
-                    )
-
-                    if (isPaused) {
-                        Text(
-                            text = stringResource(R.string.backup_paused_subtitle, remainingCount),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = contentColor.copy(alpha = 0.85f)
-                        )
-                    } else if (!uploadSpeed.isNullOrEmpty()) {
-                        val remainingBytes = remember(queue, currentUploadingItem) {
-                            queue.filter { it.status == UploadStatus.QUEUED || it.status == UploadStatus.UPLOADING }
-                                .sumOf { (it.fileSize - it.bytesUploaded).coerceAtLeast(0L) }
-                        }
-                        val eta = calculateRemainingTimeText(context, remainingBytes, uploadSpeed)
-                        val speedLabel = if (!eta.isNullOrBlank()) "$uploadSpeed • $eta" else uploadSpeed
-
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                        ) {
-                            Text(
-                                text = speedLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = contentColor,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-                }
-            } else if (isPaused) {
-                Text(
-                    text = stringResource(R.string.backup_paused_subtitle, remainingCount),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-                )
-            } else if (conditionNotice != null) {
-                Text(
-                    text = stringResource(R.string.backup_paused_condition, conditionNotice),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer
-                )
-            } else {
-                Text(
-                    text = if (isDone) stringResource(R.string.backup_idle_subtitle) else stringResource(R.string.backup_queue_count, totalInQueue),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            if (hasMissingAlbum) {
-                // Missing album state: single Open Album Manager button replacing the 3 action buttons
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ExpressiveButton(
-                        onClick = onOpenAlbums,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Refresh Google Photos Albums")
-                    }
-                }
-            } else if (isPaused) {
-                // Paused state: Prominent primary Resume + side-by-side Cancel + paired Pick Photos & Choose from Files
-                val buttonsEnabled = selectedAccount != null && !isOffline
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ExpressiveButton(
-                            onClick = onResumeBackup,
-                            enabled = buttonsEnabled,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.btn_resume_backup),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        ExpressiveTonalButton(
-                            onClick = { confirmCancelBackup = true },
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f),
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.btn_cancel_backup),
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FilledTonalButton(
-                            onClick = onPickPhotos,
-                            shapes = ButtonDefaults.shapes(),
-                            enabled = buttonsEnabled,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.pick_photos_button),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        FilledTonalButton(
-                            onClick = onPickFiles,
-                            shapes = ButtonDefaults.shapes(),
-                            enabled = buttonsEnabled,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.FolderCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.pick_files_button),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            } else if (isUploading || conditionNotice != null) {
-                // When actively uploading or waiting on a condition, provide Pause and Cancel Backup actions
-                val buttonsEnabled = selectedAccount != null && !isOffline
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ExpressiveTonalButton(
-                            onClick = onPauseBackup,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.btn_pause_backup),
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        ExpressiveTonalButton(
-                            onClick = { confirmCancelBackup = true },
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f),
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.btn_cancel_backup),
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FilledTonalButton(
-                            onClick = onPickPhotos,
-                            shapes = ButtonDefaults.shapes(),
-                            enabled = buttonsEnabled,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.pick_photos_button),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        FilledTonalButton(
-                            onClick = onPickFiles,
-                            shapes = ButtonDefaults.shapes(),
-                            enabled = buttonsEnabled,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.FolderCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.pick_files_button),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            } else {
-                // Idle state: Prominent primary Sync Folders + paired secondary Pick Photos & Choose from Files
-                val buttonsEnabled = selectedAccount != null && !isOffline
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ExpressiveButton(
-                        onClick = onStartBackup,
-                        enabled = buttonsEnabled,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.btn_sync_folders))
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FilledTonalButton(
-                            onClick = onPickPhotos,
-                            shapes = ButtonDefaults.shapes(),
-                            enabled = buttonsEnabled,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.pick_photos_button),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        FilledTonalButton(
-                            onClick = onPickFiles,
-                            shapes = ButtonDefaults.shapes(),
-                            enabled = buttonsEnabled,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.FolderCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.pick_files_button),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 fun UploadItemRow(

@@ -1,6 +1,8 @@
 package com.drdisagree.teledrive.presentation.home
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,14 +30,19 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoAlbum
@@ -43,6 +50,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.Button
@@ -109,6 +117,9 @@ import com.drdisagree.teledrive.presentation.components.DriveAvatarSwitcher
 import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.drdisagree.teledrive.presentation.components.PermissionWarningCard
 import com.drdisagree.teledrive.presentation.components.VerticalScrollbar
+import com.drdisagree.teledrive.presentation.components.auroraBackground
+import com.drdisagree.teledrive.presentation.components.auroraBorder
+import com.drdisagree.teledrive.presentation.components.auroraCardColor
 import com.drdisagree.teledrive.presentation.components.chartColor
 import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
@@ -253,37 +264,13 @@ fun HomeScreen(
     )
     CollectSnackbarMessages(viewModel.messages, snackbarHostState)
 
-    val pureBlack = LocalPureBlack.current
-    val liquidGlass = LocalColorOsMode.current
-    val isDark = ColorOsStyle.isDark()
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+    val listState = rememberLazyListState()
 
     GlassScaffold(
+        backdropScrollActive = { listState.isScrollInProgress },
         modifier = Modifier
             .nestedScroll(scrollBehavior.nestedScrollConnection)
-            .drawWithCache {
-                if (!liquidGlass) {
-                    return@drawWithCache onDrawBehind {}
-                }
-                val a1 = if (pureBlack && isDark) 0.16f else if (isDark) 0.22f else 0.14f
-                val a2 = if (pureBlack && isDark) 0.12f else if (isDark) 0.18f else 0.11f
-                val a3 = if (pureBlack && isDark) 0.09f else if (isDark) 0.12f else 0.09f
-                val c1 = Offset(size.width * 0.14f, size.height * 0.12f)
-                val r1 = size.width * 0.78f
-                val b1 = Brush.radialGradient(listOf(primaryColor.copy(alpha = a1), Color.Transparent), c1, r1)
-                val c2 = Offset(size.width * 0.92f, size.height * 0.44f)
-                val r2 = size.width * 0.72f
-                val b2 = Brush.radialGradient(listOf(tertiaryColor.copy(alpha = a2), Color.Transparent), c2, r2)
-                val c3 = Offset(size.width * 0.10f, size.height * 0.80f)
-                val r3 = size.width * 0.65f
-                val b3 = Brush.radialGradient(listOf(Color(0xFF00BFA6).copy(alpha = a3), Color.Transparent), c3, r3)
-                onDrawBehind {
-                    drawCircle(brush = b1, radius = r1, center = c1)
-                    drawCircle(brush = b2, radius = r2, center = c2)
-                    drawCircle(brush = b3, radius = r3, center = c3)
-                }
-            },
+            .auroraBackground(),
         snackbarHost = { BottomBarSnackbarHost(snackbarHostState) },
         topBar = {
             LargeFlexibleTopAppBar(
@@ -344,7 +331,6 @@ fun HomeScreen(
         }
 
         Box {
-            val listState = rememberLazyListState()
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -370,7 +356,8 @@ fun HomeScreen(
 
                 // ① Hero Action Card: Running/Paused Transfer (Pause/Cancel) OR Idle (Scan Now)
                 item(key = "hero-action") {
-                    HomeHeroActionCard(
+                    Box(modifier = Modifier.animateContentSize(spring(dampingRatio = 0.80f, stiffness = 440f))) {
+                        HomeHeroActionCard(
                         activeTransfers = activeTransfers,
                         pausedTransfers = pausedTransfers,
                         activeBackup = state.activeBackup,
@@ -390,7 +377,8 @@ fun HomeScreen(
                         onPauseBackup = viewModel::pauseBackup,
                         onResumeBackup = viewModel::resumeBackup,
                         onCancelBackup = { confirmCancelBackup = it }
-                    )
+                        )
+                    }
                 }
 
                 item(key = "copy-status") {
@@ -449,22 +437,6 @@ fun HomeScreen(
         }
     }
 }
-
-@Composable
-private fun auroraCardColor(): Color {
-    val pureBlack = LocalPureBlack.current
-    val dark = ColorOsStyle.isDark()
-    return when {
-        pureBlack && dark -> Color(0xFF0A0A0F).copy(alpha = 0.80f)
-        dark -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.78f)
-        else -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.84f)
-    }
-}
-
-@Composable
-private fun auroraBorder(): BorderStroke =
-    ColorOsStyle.glassBorder(emphasized = false)
-        ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
 @Composable
 private fun HomeHeroActionCard(
@@ -785,6 +757,7 @@ private data class BubbleSlot(
     val diameter: Dp,
     val label: String,
     val sub: String,
+    val icon: ImageVector,
     val colorTop: Color,
     val colorBottom: Color,
     val onClick: () -> Unit
@@ -808,34 +781,40 @@ private fun StorageBubblesCard(
 
     val bubbles = listOf(
         BubbleSlot(
-            0.20f, 0.28f, 108.dp,
+            0.20f, 0.28f, 110.dp,
             "Photos", Formatters.bytes(photos?.totalBytes ?: 0L),
+            Icons.Filled.Image,
             Color(0xFF7CC5FF), Color(0xFF2563EB)
         ) { onOpenCategory(FileCategory.IMAGE) },
         BubbleSlot(
-            0.80f, 0.27f, 96.dp,
+            0.80f, 0.27f, 98.dp,
             "Videos", Formatters.bytes(videos?.totalBytes ?: 0L),
+            Icons.Filled.Videocam,
             Color(0xFFC4B0FF), Color(0xFF7C3AED)
         ) { onOpenCategory(FileCategory.VIDEO) },
         BubbleSlot(
-            0.50f, 0.22f, 52.dp,
+            0.50f, 0.21f, 56.dp,
             "More", "All",
+            Icons.Filled.Apps,
             Color(0xFFA5B4FC), Color(0xFF4F46E5),
             onClick = onOpenMore
         ),
         BubbleSlot(
-            0.18f, 0.77f, 68.dp,
+            0.18f, 0.77f, 72.dp,
             "Docs", Formatters.bytes(docs?.totalBytes ?: 0L),
+            Icons.Filled.Description,
             Color(0xFFFDE68A), Color(0xFFD97706)
         ) { onOpenCategory(FileCategory.DOCUMENT) },
         BubbleSlot(
-            0.51f, 0.71f, 74.dp,
+            0.51f, 0.71f, 78.dp,
             "Audio", Formatters.bytes(audio?.totalBytes ?: 0L),
+            Icons.Filled.AudioFile,
             Color(0xFF5EEAD4), Color(0xFF0D9488)
         ) { onOpenCategory(FileCategory.AUDIO) },
         BubbleSlot(
-            0.82f, 0.74f, 62.dp,
+            0.82f, 0.74f, 66.dp,
             "Zip", Formatters.bytes(zip?.totalBytes ?: 0L),
+            Icons.Filled.FolderZip,
             Color(0xFFFDA4AF), Color(0xFFE11D48)
         ) { onOpenCategory(FileCategory.ARCHIVE) }
     )
@@ -895,16 +874,25 @@ private fun StorageBubblesCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = b.icon,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.94f),
+                                modifier = Modifier.size(
+                                    if (b.diameter >= 100.dp) 22.dp else if (b.diameter >= 72.dp) 16.dp else 13.dp
+                                )
+                            )
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 text = b.sub,
-                                fontSize = if (b.diameter >= 100.dp) 14.sp else if (b.diameter >= 70.dp) 11.sp else 9.sp,
+                                fontSize = if (b.diameter >= 100.dp) 13.sp else if (b.diameter >= 72.dp) 10.5.sp else 9.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
                                 maxLines = 1
                             )
                             Text(
                                 text = b.label,
-                                fontSize = if (b.diameter >= 100.dp) 11.sp else if (b.diameter >= 70.dp) 9.5.sp else 8.sp,
+                                fontSize = if (b.diameter >= 100.dp) 10.5.sp else if (b.diameter >= 72.dp) 9.sp else 8.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White.copy(alpha = 0.90f),
                                 maxLines = 1

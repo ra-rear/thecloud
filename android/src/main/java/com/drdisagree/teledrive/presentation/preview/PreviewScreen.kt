@@ -8,6 +8,7 @@ import com.drdisagree.teledrive.presentation.components.glass.glassSource
 import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassMenuBackdrop
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassBackdrop
+import com.drdisagree.teledrive.presentation.components.glass.LocalGlassCapturePage
 import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarTitle
 import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarItem
 import com.drdisagree.teledrive.presentation.components.glass.GlassDropdownMenu
@@ -465,7 +466,8 @@ fun PreviewScreen(
             ) {
                 CompositionLocalProvider(
                     LocalGlassBackdrop provides previewBackdrop,
-                    LocalGlassMenuBackdrop provides previewBackdrop
+                    LocalGlassMenuBackdrop provides previewBackdrop,
+                    LocalGlassCapturePage provides false
                 ) {
                     val isMediaFile = currentFile.category == FileCategory.IMAGE ||
                             currentFile.category == FileCategory.VIDEO

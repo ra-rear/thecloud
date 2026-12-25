@@ -181,6 +181,7 @@ import com.drdisagree.teledrive.presentation.components.glass.GlassStyles
 import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarItem
 import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarTitle
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassBackdrop
+import com.drdisagree.teledrive.presentation.components.glass.LocalGlassCapturePage
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassMenuBackdrop
 import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
 import com.drdisagree.teledrive.presentation.components.glass.SlidingGlassSegmentBar
@@ -2603,7 +2604,8 @@ private fun CompositionLocalProviderHost(
 ) {
     androidx.compose.runtime.CompositionLocalProvider(
         LocalGlassBackdrop provides backdrop,
-        LocalGlassMenuBackdrop provides backdrop
+        LocalGlassMenuBackdrop provides backdrop,
+        LocalGlassCapturePage provides false
     ) {
         content()
     }

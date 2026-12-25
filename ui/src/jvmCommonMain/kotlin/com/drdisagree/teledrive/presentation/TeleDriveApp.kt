@@ -695,7 +695,9 @@ private fun WorkspaceTopSwitcherBar(
     val liquidGlass = LocalColorOsMode.current
     val barBg = ColorOsStyle.cardContainerColor(MaterialTheme.colorScheme.surfaceContainerHigh)
     Surface(
-        color = MaterialTheme.colorScheme.background,
+        color = Color.Transparent,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxWidth()
     ) {

@@ -65,7 +65,7 @@ object GlassStyles {
 
         // At 0% slider -> 0dp blur; default 65% -> ~11.7dp (crisp 8..12dp); 100% -> 20dp
         val blur = if (b <= 0.005f) 0.dp else (b * 20f).dp
-        val refract = if (b <= 0.005f) 0.45f + 0.55f * t else (0.55f + 0.60f * t)
+        val refract = if (b <= 0.005f) 0.20f * t else (0.35f + 0.65f * t) * b.coerceAtLeast(0.25f)
         return if (dark) {
             // Night bar glass tint: #66000000 (0.40 alpha at default t=0.75)
             val tintAlpha = (0.64f - 0.32f * t).coerceIn(0.24f, 0.72f)
@@ -162,13 +162,26 @@ object GlassStyles {
     @Composable
     @ReadOnlyComposable
     fun menu(cornerRadius: Dp): GlassStyle {
+        val t = intensity()
         val b = blurFraction()
         val dark = isDark()
+        val tintAlpha = if (dark) {
+            (0.90f - 0.56f * t).coerceIn(0.26f, 0.92f)
+        } else {
+            (0.95f - 0.48f * t).coerceIn(0.38f, 0.96f)
+        }
+        val fallbackAlpha = if (dark) {
+            (0.94f - 0.34f * t).coerceIn(0.56f, 0.96f)
+        } else {
+            (0.97f - 0.26f * t).coerceIn(0.68f, 0.98f)
+        }
         return toolbarButton().copy(
             cornerRadius = cornerRadius,
             blurRadius = if (b <= 0.005f) 0.dp else (b * 28f).dp,
-            tint = if (dark) Color.Black.copy(alpha = 0.62f) else Color(0xFFD6FFFFFF),
-            sheenAlpha = if (dark) 0.10f else 0.28f
+            refractIntensity = if (b <= 0.005f) 0f else (0.35f + 0.55f * t) * b.coerceAtLeast(0.25f),
+            tint = if (dark) Color.Black.copy(alpha = tintAlpha) else Color(0xFFF6F7FA).copy(alpha = tintAlpha),
+            fallbackTint = if (dark) Color(0xFF0B0C10).copy(alpha = fallbackAlpha) else Color(0xFFF6F7FA).copy(alpha = fallbackAlpha),
+            sheenAlpha = if (dark) 0.10f * t.coerceAtLeast(0.3f) else 0.28f * t.coerceAtLeast(0.3f)
         )
     }
 
