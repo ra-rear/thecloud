@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridPrefetchStrategy
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -545,7 +546,8 @@ fun FilesScreen(
         ) { onNewNote(state.folderId) }
     )
 
-    val gridState = rememberLazyGridState()
+    val gridPrefetch = remember { LazyGridPrefetchStrategy(nestedPrefetchItemCount = 6) }
+    val gridState = rememberLazyGridState(prefetchStrategy = gridPrefetch)
     gridState.rememberPosition(viewModel.listPosition, state.folders.size + files.itemCount)
     var fabVisible by remember { mutableStateOf(true) }
     val listScrolls by remember {

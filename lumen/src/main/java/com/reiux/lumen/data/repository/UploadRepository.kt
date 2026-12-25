@@ -1429,7 +1429,7 @@ class UploadRepository(
                         }
                     }
 
-                    val activeErr = lastError ?: e
+                    val activeErr = lastError
                     if (activeErr is com.reiux.lumen.util.AuthFailureException) {
                         if (activeErr.kind == AuthFailureKind.TOKEN_EXPIRED) {
                             LumenLogger.w("UploadEngine", opId = opId) { "Token expired. Invalidating cache and retrying..." }
@@ -2016,7 +2016,7 @@ class UploadRepository(
                 val fallback = matchedFolderDisplayName?.ifBlank { "Uploads" } ?: "Uploads"
                 customName?.ifBlank { fallback } ?: fallback
             }
-            else -> return
+            com.reiux.lumen.data.model.AlbumTargetMode.NONE -> return
         }
 
         var albumTitleOrKey = photosClient.resolveAlbumInput(rawTitle)
@@ -2200,7 +2200,7 @@ class UploadRepository(
         if (!albumMediaKey.isNullOrEmpty()) {
             LumenLogger.i("UploadEngine", opId = opId) { "Adding mediaKey=$mediaKey to existing album '$albumTitleOrKey' albumMediaKey=$albumMediaKey..." }
             try {
-                photosClient.addMediaToAlbum(token, albumMediaKey!!, listOf(mediaKey), opId = opId)
+                photosClient.addMediaToAlbum(token, albumMediaKey, listOf(mediaKey), opId = opId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

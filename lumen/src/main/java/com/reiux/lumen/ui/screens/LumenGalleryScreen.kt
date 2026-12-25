@@ -56,6 +56,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridPrefetchStrategy
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -255,7 +256,7 @@ private sealed interface WebGalleryRow {
     }
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun LumenGalleryScreen(
     onOpenAccounts: () -> Unit,
@@ -268,7 +269,8 @@ fun LumenGalleryScreen(
     val selectedAccount by galleryViewModel.selectedAccount.collectAsStateWithLifecycle()
     val imageLoader = galleryViewModel.authenticatedImageLoader
 
-    val gridState = rememberLazyGridState()
+    val gridPrefetch = remember { LazyGridPrefetchStrategy(nestedPrefetchItemCount = 6) }
+    val gridState = rememberLazyGridState(prefetchStrategy = gridPrefetch)
     val albumsGridState = rememberLazyGridState()
     // Pause backdrop recording (this screen's scaffold backdrop via GlassScaffold param,
     // and the host nav backdrop via the flag below) while either grid scrolls: recording

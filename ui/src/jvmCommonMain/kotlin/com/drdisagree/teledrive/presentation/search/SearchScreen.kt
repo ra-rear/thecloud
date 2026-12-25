@@ -576,14 +576,14 @@ private fun searchSelectionActions(
     val selectedFile = state.selectedFiles.singleOrNull()
     val folderId = selectedFile?.folderId
     return buildList {
-        if (folderId != null && selectedFile?.isArchived != true) {
+        if (folderId != null && selectedFile.isArchived != true) {
             add(
                 MenuAction(
                     label = stringResource(Res.string.search_open_folder),
                     icon = Icons.Filled.FolderOpen
                 ) {
                     viewModel.clearSelection()
-                    onOpenFolder(folderId, selectedFile?.id)
+                    onOpenFolder(folderId, selectedFile.id)
                 }
             )
         }

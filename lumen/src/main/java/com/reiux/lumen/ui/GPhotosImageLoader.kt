@@ -34,8 +34,21 @@ internal class GPhotosImageCache(
 ) {
     private var knownBytes = -1L
 
-    fun cachedFile(url: String): File? =
-        fileFor(url).takeIf { it.isFile && it.length() > 0 }
+    fun cachedFile(url: String): File? {
+        fileFor(url).takeIf { it.isFile && it.length() > 0 }?.let { return it }
+        // Reuse an already-cached larger thumbnail bucket when zooming out (e.g. 2→3→4→5 cols)
+        // so switching grid density never triggers redundant network re-downloads.
+        val match = THUMB_SUFFIX_REGEX.find(url) ?: return null
+        val requestedPx = match.groupValues[1].toIntOrNull() ?: return null
+        val base = url.substring(0, match.range.first)
+        for (bucket in THUMB_BUCKETS) {
+            if (bucket > requestedPx) {
+                val larger = fileFor("$base=w$bucket-h$bucket-c-no")
+                if (larger.isFile && larger.length() > 0) return larger
+            }
+        }
+        return null
+    }
 
     @Synchronized
     fun store(url: String, bytes: ByteArray) {
@@ -102,9 +115,17 @@ internal class GPhotosImageCache(
     }
 
     private fun fileFor(url: String): File {
-        val digest = MessageDigest.getInstance("MD5").digest(url.toByteArray())
+        val digest = md5.get()!!.digest(url.toByteArray()).also { md5.get()!!.reset() }
         val name = digest.joinToString("") { "%02x".format(it) }
         return File(dir, name)
+    }
+
+    private companion object {
+        val THUMB_SUFFIX_REGEX = Regex("=w(\\d+)-h\\1-c-no$")
+        val THUMB_BUCKETS = intArrayOf(360, 480, 720)
+        val md5 = object : ThreadLocal<MessageDigest>() {
+            override fun initialValue(): MessageDigest = MessageDigest.getInstance("MD5")
+        }
     }
 
     private fun trim() {

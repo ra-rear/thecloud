@@ -102,6 +102,7 @@ import com.reiux.lumen.ui.theme.LumenTheme
 import com.reiux.lumen.util.LumenLogger
 import com.reiux.lumen.util.mediaPermissionState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -151,6 +152,7 @@ fun LumenWorkspaceHost(
     }
 
     LaunchedEffect(Unit) {
+        delay(400L)
         viewModel.loadAlbums()
     }
 
