@@ -730,7 +730,14 @@ object LumenLogger {
         if (isCrashHandlerInstalled.compareAndSet(false, true)) {
             val originalHandler = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+                // If CrashLogManager.install() ran first, its handler is our "previous"
+                // handler and will write the report when we chain to it below — writing
+                // here too would duplicate the file. Otherwise write it directly.
+                val chainedWritesReport = CrashLogManager.isOwnHandler(originalHandler)
                 try {
+                    if (!chainedWritesReport) {
+                        appContext?.let { CrashLogManager.writeCrashReport(it, thread, throwable) }
+                    }
                     val tid = threadIdCompat(thread)
                     e("Crash", opId = "CRASH", tr = throwable) {
                         "FATAL UNCAUGHT EXCEPTION on thread '${thread.name}' (id=$tid): ${throwable.message}"

@@ -386,6 +386,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
             val copyUi by gphotosCopy.state.collectAsStateWithLifecycle()
 
+            // Crash report from a previous run, if any: shown once (Copy / Share file /
+            // Dismiss) from overlayContent below and consumed by whichever action is taken.
+            var pendingCrashFile by remember {
+                mutableStateOf(
+                    com.reiux.lumen.util.CrashLogManager.pendingCrashFile(applicationContext)
+                )
+            }
+
             ProvideTvFocus {
                 ProvidePlatformActions {
                     CompositionLocalProvider(
@@ -522,6 +530,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             }
                         },
                         overlayContent = {
+                            pendingCrashFile?.let { crashFile ->
+                                CrashReportDialog(
+                                    file = crashFile,
+                                    onConsumed = { pendingCrashFile = null }
+                                )
+                            }
                             copyRequest?.let { request ->
                                 FolderPickerHost(
                                     title = "Copy to TeleDrive",

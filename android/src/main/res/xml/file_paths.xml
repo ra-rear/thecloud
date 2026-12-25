@@ -4,6 +4,7 @@
     <files-path name="imports" path="imports/" />
     <files-path name="notes" path="notes/" />
     <files-path name="updates" path="updates/" />
+    <files-path name="crash_logs" path="crash_logs/" />
     <external-files-path name="external_files" path="." />
     <external-path name="external" path="." />
 </paths>
