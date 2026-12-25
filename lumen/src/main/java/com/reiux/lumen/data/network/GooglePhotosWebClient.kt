@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.reiux.lumen.data.model.GoogleAccount
 import com.reiux.lumen.util.LumenLogger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -742,17 +745,26 @@ class GooglePhotosWebClient(context: Context) {
             put(JSONObject.NULL)
             put(albumMediaKey ?: JSONObject.NULL)
         }
-        val basic = executeRpc(account, "VrseUb", basicPayload) as? JSONArray
-        val ext = runCatching {
-            val extPayload = JSONArray().apply {
-                put(mediaKey)
-                put(1)
-                put(authKey ?: JSONObject.NULL)
-                put(JSONObject.NULL)
-                put(1)
+        // The two RPCs are independent; run them concurrently instead of serially
+        // (this pair sits on the video-start path, so its latency is user-visible).
+        val (basic, ext) = coroutineScope {
+            val basicDeferred = async {
+                executeRpc(account, "VrseUb", basicPayload) as? JSONArray
             }
-            executeRpc(account, "fDcn4b", extPayload) as? JSONArray
-        }.getOrNull()
+            val extDeferred = async {
+                runCatching {
+                    val extPayload = JSONArray().apply {
+                        put(mediaKey)
+                        put(1)
+                        put(authKey ?: JSONObject.NULL)
+                        put(JSONObject.NULL)
+                        put(1)
+                    }
+                    executeRpc(account, "fDcn4b", extPayload) as? JSONArray
+                }.getOrNull()
+            }
+            basicDeferred.await() to extDeferred.await()
+        }
 
         val row = basic?.optJSONArray(0)
         val extRow = ext?.optJSONArray(0)
@@ -1139,12 +1151,48 @@ class GooglePhotosWebClient(context: Context) {
         quality: GPhotosVideoQuality
     ): List<String> = buildFastStreamUrls(item, quality)
 
+    private val videoResolveInFlight = ConcurrentHashMap<String, CompletableDeferred<List<String>>>()
+    private val videoResolveLock = Any()
+
     suspend fun prefetchVideoUrls(
         account: GoogleAccount,
         item: GooglePhotosWebItem,
         quality: GPhotosVideoQuality = GPhotosVideoQuality.AUTO
-    ): List<String> = withContext(Dispatchers.IO) {
+    ): List<String> {
         val key = videoCacheKey(account.email, item.mediaKey, quality)
+        resolvedVideoCache[key]?.let { if (it.isNotEmpty()) return it }
+        // The viewer prefetches (current/next/prev) and the player resolves its fallback
+        // at the same time; without in-flight dedup both ran the full details+probe chain
+        // for the same video, competing for bandwidth on the start path.
+        val (deferred, isOwner) = synchronized(videoResolveLock) {
+            val existing = videoResolveInFlight[key]
+            if (existing != null) {
+                existing to false
+            } else {
+                val created = CompletableDeferred<List<String>>()
+                videoResolveInFlight[key] = created
+                created to true
+            }
+        }
+        if (!isOwner) return deferred.await()
+        try {
+            val ordered = computePrefetchVideoUrls(account, item, quality, key)
+            deferred.complete(ordered)
+            return ordered
+        } catch (t: Throwable) {
+            deferred.completeExceptionally(t)
+            throw t
+        } finally {
+            synchronized(videoResolveLock) { videoResolveInFlight.remove(key) }
+        }
+    }
+
+    private suspend fun computePrefetchVideoUrls(
+        account: GoogleAccount,
+        item: GooglePhotosWebItem,
+        quality: GPhotosVideoQuality,
+        key: String
+    ): List<String> = withContext(Dispatchers.IO) {
         resolvedVideoCache[key]?.let { if (it.isNotEmpty()) return@withContext it }
 
         val candidates = resolveFallbackVideoUrls(account, item, quality, forceRefresh = false)
@@ -1168,7 +1216,11 @@ class GooglePhotosWebClient(context: Context) {
         client: OkHttpClient,
         candidates: List<String>
     ): String? {
-        for (url in candidates.take(4)) {
+        // Probe only the first candidate: it is the curated fast URL, and its final
+        // redirect target is what ordering needs. Probing up to four candidates
+        // sequentially added seconds to every cache-miss resolve on the start path;
+        // if the first is broken the player walks the remaining candidates on error.
+        for (url in candidates.take(1)) {
             if (url.isBlank()) continue
             val req = Request.Builder()
                 .url(url)
