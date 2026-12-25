@@ -117,7 +117,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -265,6 +267,17 @@ fun LumenGalleryScreen(
 
     val gridState = rememberLazyGridState()
     val albumsGridState = rememberLazyGridState()
+    // Pause backdrop recording (this screen's scaffold backdrop via GlassScaffold param,
+    // and the host nav backdrop via the flag below) while either grid scrolls: recording
+    // the whole content into a GraphicsLayer every frame double-rasters the grid.
+    val hostGlassBackdrop = LocalGlassBackdrop.current
+    val galleryScrolling = gridState.isScrollInProgress || albumsGridState.isScrollInProgress
+    SideEffect {
+        hostGlassBackdrop?.recordingEnabled = !galleryScrolling
+    }
+    DisposableEffect(hostGlassBackdrop) {
+        onDispose { hostGlassBackdrop?.recordingEnabled = true }
+    }
     val lifted by rememberToolbarLift(
         if (state.tab == GPhotosGalleryTab.ALBUMS && !state.isAlbumDrilldown) albumsGridState else gridState
     )
@@ -330,6 +343,7 @@ fun LumenGalleryScreen(
 
     GlassScaffold(
         modifier = modifier,
+        backdropScrollActive = { galleryScrolling },
         topBar = {
             Column {
                 if (state.selectionMode) {
@@ -1501,6 +1515,12 @@ private fun GPhotosFullscreenViewer(
         val currentItem = items.getOrNull(safePage) ?: return@Dialog
         val backdrop: GlassBackdrop? = if (LocalLiquidGlass.current) rememberGlassBackdrop() else null
         val liquidGlass = LocalLiquidGlass.current
+        // Same pause while swiping between photos/videos: the pager's glassSource would
+        // otherwise re-record the full page every frame of the swipe.
+        val viewerScrolling = pagerState.isScrollInProgress
+        SideEffect {
+            backdrop?.recordingEnabled = !viewerScrolling
+        }
 
         val openInfo: () -> Unit = {
             showInfoSheet = true

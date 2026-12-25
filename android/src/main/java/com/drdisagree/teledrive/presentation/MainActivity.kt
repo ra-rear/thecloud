@@ -98,9 +98,32 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
 
     /**
-     * The launch theme can only name a static color, so the window is repainted with the theme's
-     * color to hide the seam.
+     * Asks the window manager for the highest-refresh display mode at the current
+     * resolution (90/120 Hz on capable panels) so scrolling and transitions present at
+     * panel rate instead of the system default (often 60 Hz). No-op on single-mode
+     * displays; the system may still down-clock when the device decides (battery saver).
      */
+    private fun applyHighestRefreshRate() {
+        runCatching {
+            val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            } ?: return
+            val mode = display.mode ?: return
+            val best = display.supportedModes
+                .filter { it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight }
+                .maxByOrNull { it.refreshRate }
+                ?: return
+            if (best.modeId != mode.modeId && best.refreshRate > mode.refreshRate) {
+                val attrs = window.attributes
+                attrs.preferredDisplayModeId = best.modeId
+                window.attributes = attrs
+            }
+        }
+    }
+
     private fun applyWindowBackground(pureBlack: Boolean = false, appTheme: AppTheme = AppTheme.SYSTEM) {
         val nightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val dark = when (appTheme) {
@@ -268,6 +291,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         applyWindowBackground()
         observeWindowTheme()
         observeScreenshotProtection()
+        applyHighestRefreshRate()
         handleIntent(intent)
         setContent {
             val lumenEngine = remember { LumenEngine.get(applicationContext) }

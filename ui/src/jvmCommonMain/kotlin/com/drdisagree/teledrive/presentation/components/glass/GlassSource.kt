@@ -11,7 +11,11 @@ fun Modifier.glassSource(backdrop: GlassBackdrop?): Modifier {
     return this
         .onGloballyPositioned { backdrop.origin = it.positionOnScreen() }
         .drawWithContent {
-            backdrop.layer.record { this@drawWithContent.drawContent() }
-            drawLayer(backdrop.layer)
+            if (backdrop.recordingEnabled) {
+                backdrop.layer.record { this@drawWithContent.drawContent() }
+                drawLayer(backdrop.layer)
+            } else {
+                drawContent()
+            }
         }
 }

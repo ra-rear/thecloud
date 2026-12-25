@@ -754,6 +754,7 @@ fun GalleryScreen(
         }
 
         GlassScaffold(
+            backdropScrollActive = { mediaGridState.isScrollInProgress || mediaListState.isScrollInProgress },
             snackbarHost = {
                 BottomBarSnackbarHost(
                     hostState = snackbarHostState,

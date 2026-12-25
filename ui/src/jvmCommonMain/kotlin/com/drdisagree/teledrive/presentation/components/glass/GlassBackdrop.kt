@@ -13,6 +13,15 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 @Stable
 class GlassBackdrop internal constructor(internal val layer: GraphicsLayer) {
     internal var origin by mutableStateOf(Offset.Zero)
+
+    /**
+     * When false, [glassSource] skips re-recording its content into [layer] and draws
+     * directly; glass surfaces keep sampling the last recorded frame. Screens set this
+     * while a lazy list/grid is scrolling: recording the full content every frame
+     * double-rasters everything on screen and is a major scroll-jank source, while the
+     * blurred backdrop behind bars is barely noticeable frozen for the scroll duration.
+     */
+    var recordingEnabled by mutableStateOf(true)
 }
 
 @Composable
