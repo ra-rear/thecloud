@@ -11,12 +11,12 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.FolderCopy
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.FolderCopy
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -44,7 +44,7 @@ enum class NavDestination(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    BACKUP("Backup", R.string.nav_backup, Icons.Rounded.CloudUpload, Icons.Outlined.CloudUpload),
+    BACKUP("Home", R.string.nav_backup, Icons.Rounded.Home, Icons.Outlined.Home),
     FOLDERS("Folders", R.string.nav_folders, Icons.Rounded.FolderCopy, Icons.Outlined.FolderCopy),
     GALLERY("Gallery", R.string.nav_gallery, Icons.Rounded.PhotoLibrary, Icons.Outlined.PhotoLibrary),
     SETTINGS("Settings", R.string.nav_settings, Icons.Rounded.Settings, Icons.Outlined.Settings);

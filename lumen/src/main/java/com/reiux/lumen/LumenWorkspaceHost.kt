@@ -15,6 +15,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -415,14 +416,15 @@ fun LumenWorkspaceHost(
                             // No scale: scaling a full-screen page forces a transform-raster
                             // of the entire screen every animation frame (visible jitter on
                             // lower-end GPUs). Fade + short slide presents at panel rate.
-                            (fadeIn(animationSpec = tween(220)) +
-                                slideInHorizontally(animationSpec = tween(220)) { w ->
-                                    val o = (w * 0.14f).toInt().coerceAtLeast(24); if (isForward) o else -o
+                            val fluidEase = CubicBezierEasing(0.20f, 0.90f, 0.25f, 1.0f)
+                            (fadeIn(animationSpec = tween(240, easing = fluidEase)) +
+                                slideInHorizontally(animationSpec = tween(240, easing = fluidEase)) { w ->
+                                    val o = (w * 0.09f).toInt().coerceAtLeast(18); if (isForward) o else -o
                                 })
                                 .togetherWith(
-                                    fadeOut(animationSpec = tween(160)) +
-                                        slideOutHorizontally(animationSpec = tween(160)) { w ->
-                                            val o = (w * 0.12f).toInt().coerceAtLeast(20); if (isForward) -o else o
+                                    fadeOut(animationSpec = tween(160, easing = fluidEase)) +
+                                        slideOutHorizontally(animationSpec = tween(160, easing = fluidEase)) { w ->
+                                            val o = (w * 0.08f).toInt().coerceAtLeast(16); if (isForward) -o else o
                                         }
                                 )
                         }

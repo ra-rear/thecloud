@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
@@ -98,7 +99,6 @@ import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PersonOff
 import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material.icons.rounded.Pause
@@ -106,6 +106,7 @@ import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material.icons.rounded.PhotoAlbum
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.ui.res.stringResource
@@ -135,6 +136,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
@@ -144,8 +146,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -484,7 +485,6 @@ fun BackupScreen(
     var selectedQueueStatusFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var showBackupActionsSheet by rememberSaveable { mutableStateOf(false) }
     var showStorageSheet by rememberSaveable { mutableStateOf(false) }
-    var showLockedDialog by rememberSaveable { mutableStateOf(false) }
     var confirmCancelBackup by remember { mutableStateOf(false) }
     var confirmCancelScan by remember { mutableStateOf(false) }
 
@@ -500,11 +500,21 @@ fun BackupScreen(
         }
     }
 
-    val cycleAccount: (Int) -> Unit = { direction ->
-        if (accounts.size > 1) {
-            val idx = accounts.indexOfFirst { it.email == selectedAccount?.email }.coerceAtLeast(0)
-            val next = (idx + direction + accounts.size) % accounts.size
-            handleSelectAccount(accounts[next])
+    val latestAccounts by rememberUpdatedState(accounts)
+    val latestSelectedAccount by rememberUpdatedState(selectedAccount)
+    val latestHandleSelectAccount by rememberUpdatedState(handleSelectAccount)
+
+    val cycleAccount: (Int) -> Unit = remember {
+        { direction ->
+            val list = latestAccounts
+            if (list.size > 1) {
+                val currentEmail = latestSelectedAccount?.email
+                val idx = list.indexOfFirst { it.email.equals(currentEmail, ignoreCase = true) }
+                    .let { if (it >= 0) it else 0 }
+                val step = if (direction >= 0) 1 else -1
+                val next = (idx + step + list.size) % list.size
+                latestHandleSelectAccount(list[next])
+            }
         }
     }
 
@@ -550,42 +560,6 @@ fun BackupScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-    }
-
-    if (showLockedDialog) {
-        val gphotosIntent = remember(context) {
-            context.packageManager.getLaunchIntentForPackage("com.google.android.apps.photos")
-        }
-        GlassAlertDialog(
-            onDismissRequest = { showLockedDialog = false },
-            title = { Text("Locked Folder") },
-            text = {
-                Text(
-                    text = "Google Photos keeps Locked Folder encrypted and private inside the Google Photos app, so it can't be browsed over web sync.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            dismissButton = if (gphotosIntent != null) {
-                {
-                    ExpressiveTextButton(onClick = { showLockedDialog = false }) {
-                        Text(stringResource(R.string.btn_cancel))
-                    }
-                }
-            } else null,
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showLockedDialog = false
-                        if (gphotosIntent != null) {
-                            runCatching { context.startActivity(gphotosIntent) }
-                        }
-                    }
-                ) {
-                    Text(if (gphotosIntent != null) "Open Photos" else stringResource(R.string.btn_got_it))
-                }
-            }
-        )
     }
 
     if (showBackupActionsSheet) {
@@ -675,38 +649,26 @@ fun BackupScreen(
         modifier = modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection)
-            .drawBehind {
-                if (liquidGlass) {
-                    val a1 = if (pureBlack && isDark) 0.16f else if (isDark) 0.22f else 0.14f
-                    val a2 = if (pureBlack && isDark) 0.12f else if (isDark) 0.18f else 0.11f
-                    val a3 = if (pureBlack && isDark) 0.09f else if (isDark) 0.12f else 0.09f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(primaryColor.copy(alpha = a1), Color.Transparent),
-                            center = Offset(size.width * 0.14f, size.height * 0.12f),
-                            radius = size.width * 0.78f
-                        ),
-                        radius = size.width * 0.78f,
-                        center = Offset(size.width * 0.14f, size.height * 0.12f)
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(tertiaryColor.copy(alpha = a2), Color.Transparent),
-                            center = Offset(size.width * 0.92f, size.height * 0.44f),
-                            radius = size.width * 0.72f
-                        ),
-                        radius = size.width * 0.72f,
-                        center = Offset(size.width * 0.92f, size.height * 0.44f)
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color(0xFF00BFA6).copy(alpha = a3), Color.Transparent),
-                            center = Offset(size.width * 0.10f, size.height * 0.80f),
-                            radius = size.width * 0.65f
-                        ),
-                        radius = size.width * 0.65f,
-                        center = Offset(size.width * 0.10f, size.height * 0.80f)
-                    )
+            .drawWithCache {
+                if (!liquidGlass) {
+                    return@drawWithCache onDrawBehind {}
+                }
+                val a1 = if (pureBlack && isDark) 0.16f else if (isDark) 0.22f else 0.14f
+                val a2 = if (pureBlack && isDark) 0.12f else if (isDark) 0.18f else 0.11f
+                val a3 = if (pureBlack && isDark) 0.09f else if (isDark) 0.12f else 0.09f
+                val c1 = Offset(size.width * 0.14f, size.height * 0.12f)
+                val r1 = size.width * 0.78f
+                val b1 = Brush.radialGradient(listOf(primaryColor.copy(alpha = a1), Color.Transparent), c1, r1)
+                val c2 = Offset(size.width * 0.92f, size.height * 0.44f)
+                val r2 = size.width * 0.72f
+                val b2 = Brush.radialGradient(listOf(tertiaryColor.copy(alpha = a2), Color.Transparent), c2, r2)
+                val c3 = Offset(size.width * 0.10f, size.height * 0.80f)
+                val r3 = size.width * 0.65f
+                val b3 = Brush.radialGradient(listOf(Color(0xFF00BFA6).copy(alpha = a3), Color.Transparent), c3, r3)
+                onDrawBehind {
+                    drawCircle(brush = b1, radius = r1, center = c1)
+                    drawCircle(brush = b2, radius = r2, center = c2)
+                    drawCircle(brush = b3, radius = r3, center = c3)
                 }
             },
         topBar = {
@@ -780,30 +742,32 @@ fun BackupScreen(
 
             // ① Top Hero Action Card (tap expands to Sync Folder / Pick Media / Pick File / Recent Activity)
             item(key = "hero-action") {
-                GPhotosHeroActionCard(
-                    selectedAccount = selectedAccount,
-                    isUploading = isUploading,
-                    isPaused = isPaused,
-                    isOffline = actualIsOffline,
-                    hasMissingAlbum = hasMissingAlbum,
-                    missingAlbum = missingAlbum,
-                    scanState = scanState,
-                    conditionNotice = conditionNotice,
-                    currentUploadingItem = currentUploadingItem,
-                    uploadSpeed = uploadSpeed,
-                    queue = queue,
-                    completedCount = completedCount,
-                    skippedCount = skippedCount,
-                    onExpand = { showBackupActionsSheet = true },
-                    onStartBackup = {
-                        if (selectedAccount == null) onNavigateToAccounts() else onStartBackup()
-                    },
-                    onPauseBackup = onPauseBackup,
-                    onResumeBackup = onResumeBackup,
-                    onCancelBackup = { confirmCancelBackup = true },
-                    onCancelScan = { confirmCancelScan = true },
-                    onRefreshAlbums = onRefreshAlbums
-                )
+                Box(modifier = Modifier.animateContentSize(spring(dampingRatio = 0.80f, stiffness = 440f))) {
+                    GPhotosHeroActionCard(
+                        selectedAccount = selectedAccount,
+                        isUploading = isUploading,
+                        isPaused = isPaused,
+                        isOffline = actualIsOffline,
+                        hasMissingAlbum = hasMissingAlbum,
+                        missingAlbum = missingAlbum,
+                        scanState = scanState,
+                        conditionNotice = conditionNotice,
+                        currentUploadingItem = currentUploadingItem,
+                        uploadSpeed = uploadSpeed,
+                        queue = queue,
+                        completedCount = completedCount,
+                        skippedCount = skippedCount,
+                        onExpand = { showBackupActionsSheet = true },
+                        onStartBackup = {
+                            if (selectedAccount == null) onNavigateToAccounts() else onStartBackup()
+                        },
+                        onPauseBackup = onPauseBackup,
+                        onResumeBackup = onResumeBackup,
+                        onCancelBackup = { confirmCancelBackup = true },
+                        onCancelScan = { confirmCancelScan = true },
+                        onRefreshAlbums = onRefreshAlbums
+                    )
+                }
             }
 
             // ② Storage Bubbles Card (Photos, Videos, More)
@@ -835,7 +799,7 @@ fun BackupScreen(
                     onOpenRecentAdded = { onOpenExploreSection(GPhotosExploreSection.RECENT) },
                     onOpenArchive = { onOpenExploreSection(GPhotosExploreSection.ARCHIVE) },
                     onOpenTrash = { onOpenExploreSection(GPhotosExploreSection.TRASH) },
-                    onOpenLocked = { showLockedDialog = true },
+                    onOpenScreenshots = { onOpenExploreSection(GPhotosExploreSection.SCREENSHOTS) },
                     onOpenVideos = { onOpenGalleryTab(GPhotosGalleryTab.VIDEOS) },
                     onOpenPhotos = { onOpenGalleryTab(GPhotosGalleryTab.PHOTOS) },
                     onOpenAlbums = { onOpenGalleryTab(GPhotosGalleryTab.ALBUMS) }
@@ -873,15 +837,20 @@ private fun AccountAvatarSwitcher(
     size: Dp = 32.dp
 ) {
     val sizePx = with(LocalDensity.current) { size.toPx() }
+    val haptic = LocalHapticFeedback.current
     val offset = remember { Animatable(0f) }
     var incoming by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    val currentCanCycle by rememberUpdatedState(canCycle)
+    val currentOnCycle by rememberUpdatedState(onCycle)
 
     LaunchedEffect(account?.email) {
         if (incoming != 0) {
             offset.snapTo(incoming * sizePx)
             incoming = 0
-            offset.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+            offset.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
+        } else {
+            offset.snapTo(0f)
         }
     }
 
@@ -890,7 +859,7 @@ private fun AccountAvatarSwitcher(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .pointerInput(sizePx, canCycle) {
+            .pointerInput(sizePx) {
                 detectVerticalDragGestures(
                     onVerticalDrag = { change, dragAmount ->
                         change.consume()
@@ -905,19 +874,20 @@ private fun AccountAvatarSwitcher(
                     },
                     onDragEnd = {
                         val travelled = offset.value
-                        if (!canCycle || travelled.absoluteValue < sizePx * 0.35f) {
+                        if (!currentCanCycle || travelled.absoluteValue < sizePx * 0.28f) {
                             scope.launch { offset.animateTo(0f, spring()) }
                             return@detectVerticalDragGestures
                         }
                         val direction = if (travelled < 0) 1 else -1
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         scope.launch {
-                            offset.animateTo(-direction * sizePx, tween(120))
+                            offset.animateTo(-direction * sizePx, tween(110))
                             incoming = direction
-                            onCycle(direction)
-                            delay(4_000L)
+                            currentOnCycle(direction)
+                            delay(2_000L)
                             if (incoming != 0) {
                                 incoming = 0
-                                offset.animateTo(0f)
+                                offset.animateTo(0f, spring())
                             }
                         }
                     }
@@ -1297,7 +1267,7 @@ private fun GPhotosStorageBubblesCard(
     onOpenVideos: () -> Unit,
     onOpenMore: () -> Unit
 ) {
-    val suffix = if (hasMoreItems) "+" else ""
+    val showExactCounts = !hasMoreItems && (photosCount + videosCount) > 0
     val headerTitle = if (quota != null) {
         "Storage · ${Formatters.bytes(quota.usedByPhotosBytes)}"
     } else {
@@ -1305,22 +1275,22 @@ private fun GPhotosStorageBubblesCard(
     }
     val headerSub = when {
         quota != null -> "${Formatters.bytes(quota.totalUsedBytes)} / ${Formatters.bytes(quota.totalAvailableBytes)}"
-        photosCount + videosCount > 0 -> "${photosCount + videosCount}$suffix items"
-        else -> "Details"
+        showExactCounts -> "${photosCount + videosCount} items"
+        else -> "Quota details"
     }
 
     val bubbles = listOf(
         GPhotosBubbleSlot(
             0.25f, 0.44f, 118.dp,
             "Photos",
-            if (photosCount > 0) "$photosCount$suffix" else "View",
+            if (showExactCounts) "$photosCount" else "Browse",
             Color(0xFF7CC5FF), Color(0xFF2563EB),
             onClick = onOpenPhotos
         ),
         GPhotosBubbleSlot(
             0.74f, 0.36f, 104.dp,
             "Videos",
-            if (videosCount > 0) "$videosCount$suffix" else "View",
+            if (showExactCounts) "$videosCount" else "Browse",
             Color(0xFFC4B0FF), Color(0xFF7C3AED),
             onClick = onOpenVideos
         ),
@@ -1373,17 +1343,17 @@ private fun GPhotosStorageBubblesCard(
                         .coerceIn(0.dp, (maxW - b.diameter).coerceAtLeast(0.dp))
                     val dy = (maxH * b.cyFraction - b.diameter / 2)
                         .coerceIn(0.dp, (maxH - b.diameter).coerceAtLeast(0.dp))
+                    val bubbleBrush = remember(b.colorTop, b.colorBottom) {
+                        Brush.radialGradient(colors = listOf(b.colorTop, b.colorBottom))
+                    }
                     Box(
                         modifier = Modifier
                             .offset(x = dx, y = dy)
                             .size(b.diameter)
                             .colorOsSpringPress(0.90f, pullStrength = 1.35f)
-                            .shadow(10.dp, CircleShape, ambientColor = b.colorBottom, spotColor = b.colorBottom)
                             .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(colors = listOf(b.colorTop, b.colorBottom))
-                            )
-                            .border(1.dp, Color.White.copy(alpha = 0.32f), CircleShape)
+                            .background(bubbleBrush)
+                            .border(1.dp, Color.White.copy(alpha = 0.34f), CircleShape)
                             .clickable(role = Role.Button, onClick = b.onClick),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1427,7 +1397,7 @@ private fun GPhotosLibraryDock(
     onOpenRecentAdded: () -> Unit,
     onOpenArchive: () -> Unit,
     onOpenTrash: () -> Unit,
-    onOpenLocked: () -> Unit,
+    onOpenScreenshots: () -> Unit,
     onOpenVideos: () -> Unit,
     onOpenPhotos: () -> Unit,
     onOpenAlbums: () -> Unit
@@ -1444,7 +1414,7 @@ private fun GPhotosLibraryDock(
         GPhotosDockTileData("Added", null, Icons.Rounded.Schedule, Color(0xFF00BFA6), onClick = onOpenRecentAdded),
         GPhotosDockTileData("Archive", null, Icons.Rounded.Archive, Color(0xFF8A93A6), onClick = onOpenArchive),
         GPhotosDockTileData("Trash", null, Icons.Rounded.Delete, Color(0xFFEF4444), onClick = onOpenTrash),
-        GPhotosDockTileData("Locked", null, Icons.Rounded.Lock, Color(0xFFF4A62A), onClick = onOpenLocked),
+        GPhotosDockTileData("Screenshots", null, Icons.Rounded.Screenshot, Color(0xFFF4A62A), onClick = onOpenScreenshots),
         GPhotosDockTileData("Videos", null, Icons.Rounded.Videocam, Color(0xFF7C3AED), onClick = onOpenVideos),
         GPhotosDockTileData("Photos", null, Icons.Rounded.Photo, Color(0xFF2563EB), onClick = onOpenPhotos),
         GPhotosDockTileData(
@@ -1535,7 +1505,7 @@ private fun GPhotosStorageSheet(
     onOpenAlbums: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val suffix = if (hasMoreItems) "+" else ""
+    val showExact = !hasMoreItems && (photosCount + videosCount) > 0
     GlassModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -1558,13 +1528,18 @@ private fun GPhotosStorageSheet(
             Spacer(Modifier.height(14.dp))
             if (quota != null) {
                 val frac = (quota.totalUsedBytes.toFloat() / quota.totalAvailableBytes.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                val otherUsed = (quota.totalUsedBytes - quota.usedByPhotosBytes).coerceAtLeast(0L)
+                val freeBytes = (quota.totalAvailableBytes - quota.totalUsedBytes).coerceAtLeast(0L)
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
                     color = gphotosAuroraCardColor(),
                     border = gphotosAuroraBorder()
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -1580,22 +1555,74 @@ private fun GPhotosStorageSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
                         LiquidGlassProgressBar(progress = { frac }, height = 6.dp)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "Google Photos: ${Formatters.bytes(quota.usedByPhotosBytes)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Google Photos",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = Formatters.bytes(quota.usedByPhotosBytes),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        if (otherUsed > 0L) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Drive & Gmail",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = Formatters.bytes(otherUsed),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Free space",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = Formatters.bytes(freeBytes),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
             }
             val rows = listOf(
-                Triple("Photos", "$photosCount$suffix loaded", Icons.Rounded.Photo to Color(0xFF2563EB)) to onOpenPhotos,
-                Triple("Videos", "$videosCount$suffix loaded", Icons.Rounded.Videocam to Color(0xFF7C3AED)) to onOpenVideos,
-                Triple("Albums", if (albumsCount > 0) "$albumsCount albums" else "Browse albums", Icons.Rounded.PhotoAlbum to Color(0xFF9B5DE5)) to onOpenAlbums
+                Triple(
+                    "Photos",
+                    if (showExact) "$photosCount items" else "Browse all photos",
+                    Icons.Rounded.Photo to Color(0xFF2563EB)
+                ) to onOpenPhotos,
+                Triple(
+                    "Videos",
+                    if (showExact) "$videosCount items" else "Browse all videos",
+                    Icons.Rounded.Videocam to Color(0xFF7C3AED)
+                ) to onOpenVideos,
+                Triple(
+                    "Albums",
+                    if (albumsCount > 0) "$albumsCount albums" else "Browse albums",
+                    Icons.Rounded.PhotoAlbum to Color(0xFF9B5DE5)
+                ) to onOpenAlbums
             )
             rows.forEachIndexed { idx, (meta, action) ->
                 val (label, sub, iconPair) = meta

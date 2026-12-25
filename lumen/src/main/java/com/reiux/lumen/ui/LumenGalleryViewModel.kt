@@ -259,6 +259,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                         lastLoadedKey = null
                     } else if (lastLoadedKey != acc.email) {
                         lastLoadedKey = acc.email
+                        val cachedQuota = readCachedQuota(acc.email)
                         _uiState.update {
                             it.copy(
                                 activeAlbum = null,
@@ -269,11 +270,14 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                                 selection = emptySet(),
                                 viewerIndex = null,
                                 itemDetails = null,
-                                quota = null
+                                quota = cachedQuota
                             )
                         }
                         viewModelScope.launch {
                             webClient.warmupConnection(acc)
+                        }
+                        viewModelScope.launch {
+                            fetchAndCacheQuota(acc)
                         }
                         reload(forceRefresh = false)
                     }
@@ -322,14 +326,40 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    private var quotaFetchJob: Job? = null
+
+    private fun readCachedQuota(email: String): GooglePhotosQuota? {
+        val key = email.lowercase()
+        val used = galleryPrefs.getLong("quota_used_$key", -1L)
+        val avail = galleryPrefs.getLong("quota_avail_$key", -1L)
+        val photos = galleryPrefs.getLong("quota_photos_$key", 0L)
+        return if (used >= 0L && avail > 0L) {
+            GooglePhotosQuota(used, avail, photos)
+        } else null
+    }
+
+    private fun writeCachedQuota(email: String, quota: GooglePhotosQuota) {
+        val key = email.lowercase()
+        galleryPrefs.edit()
+            .putLong("quota_used_$key", quota.totalUsedBytes)
+            .putLong("quota_avail_$key", quota.totalAvailableBytes)
+            .putLong("quota_photos_$key", quota.usedByPhotosBytes)
+            .apply()
+    }
+
+    private suspend fun fetchAndCacheQuota(account: GoogleAccount) {
+        val quota = runCatching { webClient.getStorageQuota(account) }.getOrNull() ?: return
+        writeCachedQuota(account.email, quota)
+        if (selectedAccount.value?.email.equals(account.email, ignoreCase = true)) {
+            _uiState.update { it.copy(quota = quota) }
+        }
+    }
+
     fun refreshQuotaIfNeeded() {
-        if (_uiState.value.quota != null) return
         val account = selectedAccount.value ?: return
-        viewModelScope.launch {
-            val quota = runCatching { webClient.getStorageQuota(account) }.getOrNull()
-            if (quota != null) {
-                _uiState.update { it.copy(quota = quota) }
-            }
+        if (quotaFetchJob?.isActive == true) return
+        quotaFetchJob = viewModelScope.launch {
+            fetchAndCacheQuota(account)
         }
     }
 

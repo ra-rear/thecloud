@@ -29,7 +29,7 @@
     <string name="pick_files_button">Pick Files</string>
     <string name="pick_photos_button">Pick Media</string>
     <!-- Navigation Tabs -->
-    <string name="nav_backup">Backup</string>
+    <string name="nav_backup">Home</string>
     <string name="nav_folders">Folders</string>
     <string name="nav_gallery">Gallery</string>
     <string name="nav_accounts">Accounts</string>

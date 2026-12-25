@@ -71,8 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -263,39 +262,26 @@ fun HomeScreen(
     GlassScaffold(
         modifier = Modifier
             .nestedScroll(scrollBehavior.nestedScrollConnection)
-            .drawBehind {
-                // Soft Aurora ambient glow orbs tuned for Light, Dark & Pure Black AMOLED
-                if (liquidGlass) {
-                    val a1 = if (pureBlack && isDark) 0.16f else if (isDark) 0.22f else 0.14f
-                    val a2 = if (pureBlack && isDark) 0.12f else if (isDark) 0.18f else 0.11f
-                    val a3 = if (pureBlack && isDark) 0.09f else if (isDark) 0.12f else 0.09f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(primaryColor.copy(alpha = a1), Color.Transparent),
-                            center = Offset(size.width * 0.14f, size.height * 0.12f),
-                            radius = size.width * 0.78f
-                        ),
-                        radius = size.width * 0.78f,
-                        center = Offset(size.width * 0.14f, size.height * 0.12f)
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(tertiaryColor.copy(alpha = a2), Color.Transparent),
-                            center = Offset(size.width * 0.92f, size.height * 0.44f),
-                            radius = size.width * 0.72f
-                        ),
-                        radius = size.width * 0.72f,
-                        center = Offset(size.width * 0.92f, size.height * 0.44f)
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color(0xFF00BFA6).copy(alpha = a3), Color.Transparent),
-                            center = Offset(size.width * 0.10f, size.height * 0.80f),
-                            radius = size.width * 0.65f
-                        ),
-                        radius = size.width * 0.65f,
-                        center = Offset(size.width * 0.10f, size.height * 0.80f)
-                    )
+            .drawWithCache {
+                if (!liquidGlass) {
+                    return@drawWithCache onDrawBehind {}
+                }
+                val a1 = if (pureBlack && isDark) 0.16f else if (isDark) 0.22f else 0.14f
+                val a2 = if (pureBlack && isDark) 0.12f else if (isDark) 0.18f else 0.11f
+                val a3 = if (pureBlack && isDark) 0.09f else if (isDark) 0.12f else 0.09f
+                val c1 = Offset(size.width * 0.14f, size.height * 0.12f)
+                val r1 = size.width * 0.78f
+                val b1 = Brush.radialGradient(listOf(primaryColor.copy(alpha = a1), Color.Transparent), c1, r1)
+                val c2 = Offset(size.width * 0.92f, size.height * 0.44f)
+                val r2 = size.width * 0.72f
+                val b2 = Brush.radialGradient(listOf(tertiaryColor.copy(alpha = a2), Color.Transparent), c2, r2)
+                val c3 = Offset(size.width * 0.10f, size.height * 0.80f)
+                val r3 = size.width * 0.65f
+                val b3 = Brush.radialGradient(listOf(Color(0xFF00BFA6).copy(alpha = a3), Color.Transparent), c3, r3)
+                onDrawBehind {
+                    drawCircle(brush = b1, radius = r1, center = c1)
+                    drawCircle(brush = b2, radius = r2, center = c2)
+                    drawCircle(brush = b3, radius = r3, center = c3)
                 }
             },
         snackbarHost = { BottomBarSnackbarHost(snackbarHostState) },
@@ -894,19 +880,17 @@ private fun StorageBubblesCard(
                         .coerceIn(0.dp, (maxW - b.diameter).coerceAtLeast(0.dp))
                     val dy = (maxH * b.yFraction - b.diameter / 2)
                         .coerceIn(0.dp, (maxH - b.diameter).coerceAtLeast(0.dp))
+                    val bubbleBrush = remember(b.colorTop, b.colorBottom) {
+                        Brush.radialGradient(colors = listOf(b.colorTop, b.colorBottom))
+                    }
                     Box(
                         modifier = Modifier
                             .offset(x = dx, y = dy)
                             .size(b.diameter)
                             .colorOsSpringPress(0.90f, pullStrength = 1.35f)
-                            .shadow(10.dp, CircleShape, ambientColor = b.colorBottom, spotColor = b.colorBottom)
                             .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(b.colorTop, b.colorBottom)
-                                )
-                            )
-                            .border(1.dp, Color.White.copy(alpha = 0.32f), CircleShape)
+                            .background(bubbleBrush)
+                            .border(1.dp, Color.White.copy(alpha = 0.34f), CircleShape)
                             .clickable(role = Role.Button, onClick = b.onClick),
                         contentAlignment = Alignment.Center
                     ) {
