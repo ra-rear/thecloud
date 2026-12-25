@@ -300,6 +300,39 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun openTab(tab: GPhotosGalleryTab) {
+        val needsReload = _uiState.value.explore != GPhotosExploreSection.LIBRARY ||
+            _uiState.value.submittedQuery != null ||
+            (tab != GPhotosGalleryTab.ALBUMS && _uiState.value.rawItems.isEmpty())
+        _uiState.update {
+            it.copy(
+                tab = tab,
+                explore = GPhotosExploreSection.LIBRARY,
+                submittedQuery = null,
+                searchQuery = "",
+                searchOpen = false,
+                activeAlbum = null,
+                selection = emptySet(),
+                error = null
+            )
+        }
+        when (tab) {
+            GPhotosGalleryTab.ALBUMS -> if (_uiState.value.albums.isEmpty()) loadAlbums(refresh = false)
+            else -> if (needsReload) reload(forceRefresh = false)
+        }
+    }
+
+    fun refreshQuotaIfNeeded() {
+        if (_uiState.value.quota != null) return
+        val account = selectedAccount.value ?: return
+        viewModelScope.launch {
+            val quota = runCatching { webClient.getStorageQuota(account) }.getOrNull()
+            if (quota != null) {
+                _uiState.update { it.copy(quota = quota) }
+            }
+        }
+    }
+
     fun selectExplore(section: GPhotosExploreSection) {
         loadGeneration++
         loadMoreJob?.cancel()

@@ -822,36 +822,36 @@ private fun StorageBubblesCard(
 
     val bubbles = listOf(
         BubbleSlot(
-            0.03f, 0.04f, 118.dp,
+            0.20f, 0.28f, 108.dp,
             "Photos", Formatters.bytes(photos?.totalBytes ?: 0L),
             Color(0xFF7CC5FF), Color(0xFF2563EB)
         ) { onOpenCategory(FileCategory.IMAGE) },
         BubbleSlot(
-            0.61f, 0.02f, 102.dp,
+            0.80f, 0.27f, 96.dp,
             "Videos", Formatters.bytes(videos?.totalBytes ?: 0L),
             Color(0xFFC4B0FF), Color(0xFF7C3AED)
         ) { onOpenCategory(FileCategory.VIDEO) },
         BubbleSlot(
-            0.39f, 0.56f, 76.dp,
-            "Audio", Formatters.bytes(audio?.totalBytes ?: 0L),
-            Color(0xFF5EEAD4), Color(0xFF0D9488)
-        ) { onOpenCategory(FileCategory.AUDIO) },
+            0.50f, 0.22f, 52.dp,
+            "More", "All",
+            Color(0xFFA5B4FC), Color(0xFF4F46E5),
+            onClick = onOpenMore
+        ),
         BubbleSlot(
-            0.08f, 0.60f, 68.dp,
+            0.18f, 0.77f, 68.dp,
             "Docs", Formatters.bytes(docs?.totalBytes ?: 0L),
             Color(0xFFFDE68A), Color(0xFFD97706)
         ) { onOpenCategory(FileCategory.DOCUMENT) },
         BubbleSlot(
-            0.74f, 0.54f, 62.dp,
+            0.51f, 0.71f, 74.dp,
+            "Audio", Formatters.bytes(audio?.totalBytes ?: 0L),
+            Color(0xFF5EEAD4), Color(0xFF0D9488)
+        ) { onOpenCategory(FileCategory.AUDIO) },
+        BubbleSlot(
+            0.82f, 0.74f, 62.dp,
             "Zip", Formatters.bytes(zip?.totalBytes ?: 0L),
             Color(0xFFFDA4AF), Color(0xFFE11D48)
-        ) { onOpenCategory(FileCategory.ARCHIVE) },
-        BubbleSlot(
-            0.57f, 0.69f, 54.dp,
-            "More", "All",
-            Color(0xFFA5B4FC), Color(0xFF4F46E5),
-            onClick = onOpenMore
-        )
+        ) { onOpenCategory(FileCategory.ARCHIVE) }
     )
 
     Surface(
@@ -885,17 +885,20 @@ private fun StorageBubblesCard(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(198.dp)
+                    .height(224.dp)
             ) {
                 val maxW = maxWidth
                 val maxH = maxHeight
                 bubbles.forEach { b ->
-                    val dx = (maxW * b.xFraction).coerceAtMost((maxW - b.diameter).coerceAtLeast(0.dp))
-                    val dy = (maxH * b.yFraction).coerceAtMost((maxH - b.diameter).coerceAtLeast(0.dp))
+                    val dx = (maxW * b.xFraction - b.diameter / 2)
+                        .coerceIn(0.dp, (maxW - b.diameter).coerceAtLeast(0.dp))
+                    val dy = (maxH * b.yFraction - b.diameter / 2)
+                        .coerceIn(0.dp, (maxH - b.diameter).coerceAtLeast(0.dp))
                     Box(
                         modifier = Modifier
                             .offset(x = dx, y = dy)
                             .size(b.diameter)
+                            .colorOsSpringPress(0.90f, pullStrength = 1.35f)
                             .shadow(10.dp, CircleShape, ambientColor = b.colorBottom, spotColor = b.colorBottom)
                             .clip(CircleShape)
                             .background(
@@ -904,7 +907,6 @@ private fun StorageBubblesCard(
                                 )
                             )
                             .border(1.dp, Color.White.copy(alpha = 0.32f), CircleShape)
-                            .colorOsSpringPress(0.92f)
                             .clickable(role = Role.Button, onClick = b.onClick),
                         contentAlignment = Alignment.Center
                     ) {

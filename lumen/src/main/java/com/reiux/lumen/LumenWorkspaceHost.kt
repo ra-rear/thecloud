@@ -79,6 +79,9 @@ import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.drdisagree.teledrive.presentation.theme.LocalFlowCustomization
 import com.drdisagree.teledrive.presentation.theme.LocalOverscrollStretch
 import com.drdisagree.teledrive.presentation.theme.LocalStretchEffect
+import com.reiux.lumen.ui.GPhotosExploreSection
+import com.reiux.lumen.ui.GPhotosGalleryTab
+import com.reiux.lumen.ui.LumenGalleryViewModel
 import com.reiux.lumen.ui.MainViewModel
 import com.reiux.lumen.ui.components.ExpressiveNavBar
 import com.reiux.lumen.ui.components.ExpressiveNavRail
@@ -245,6 +248,8 @@ fun LumenWorkspaceHost(
                 }
 
                 val selectedDestination by viewModel.selectedDestination.collectAsStateWithLifecycle()
+                val galleryViewModel: LumenGalleryViewModel = viewModel()
+                val galleryState by galleryViewModel.uiState.collectAsStateWithLifecycle()
                 val selectedAccount by viewModel.selectedAccount.collectAsStateWithLifecycle()
                 val accounts by viewModel.accounts.collectAsStateWithLifecycle()
                 val remoteAlbums by viewModel.remoteAlbums.collectAsStateWithLifecycle()
@@ -330,6 +335,21 @@ fun LumenWorkspaceHost(
                             onRemoveAccount = { viewModel.removeAccount(it) },
                             onClearAddAccountError = { viewModel.clearAddAccountError() },
                             onClearBlock = { viewModel.clearAccountBlock() },
+                            galleryQuota = galleryState.quota,
+                            loadedPhotosCount = galleryState.rawItems.count { !it.isVideo },
+                            loadedVideosCount = galleryState.rawItems.count { it.isVideo },
+                            loadedAlbumsCount = galleryState.albums.size,
+                            hasMoreGalleryItems = galleryState.nextPageId != null,
+                            onRequestQuotaRefresh = { galleryViewModel.refreshQuotaIfNeeded() },
+                            onOpenFolders = { showDeviceFoldersScreen = true },
+                            onOpenGalleryTab = { tab ->
+                                galleryViewModel.openTab(tab)
+                                viewModel.selectDestination(NavDestination.GALLERY)
+                            },
+                            onOpenExploreSection = { section ->
+                                galleryViewModel.selectExplore(section)
+                                viewModel.selectDestination(NavDestination.GALLERY)
+                            },
                             modifier = screenModifier
                         )
 
@@ -360,6 +380,7 @@ fun LumenWorkspaceHost(
                         NavDestination.GALLERY -> LumenGalleryScreen(
                             onOpenAccounts = { showAccountsScreen = true },
                             onCopyToTeleDrive = onCopyToTeleDrive,
+                            galleryViewModel = galleryViewModel,
                             modifier = screenModifier
                         )
 
