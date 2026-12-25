@@ -269,16 +269,18 @@ fun CollectionScreen(
                                             )
                                         }
                                     }
-                                    val removeLabel = stringResource(
-                                        Res.string.collection_remove_from,
-                                        stringResource(viewModel.type.titleRes)
-                                    )
-                                    IconTooltip(label = removeLabel) {
-                                        IconButton(onClick = viewModel::removeFromCollection) {
-                                            Icon(
-                                                Icons.Filled.RemoveCircleOutline,
-                                                contentDescription = removeLabel
-                                            )
+                                    if (viewModel.type != CollectionType.NOTES) {
+                                        val removeLabel = stringResource(
+                                            Res.string.collection_remove_from,
+                                            stringResource(viewModel.type.titleRes)
+                                        )
+                                        IconTooltip(label = removeLabel) {
+                                            IconButton(onClick = viewModel::removeFromCollection) {
+                                                Icon(
+                                                    Icons.Filled.RemoveCircleOutline,
+                                                    contentDescription = removeLabel
+                                                )
+                                            }
                                         }
                                     }
                                     val trashLabel = stringResource(Res.string.common_move_trash)

@@ -11,6 +11,7 @@ object FileQueryBuilder {
 
     private fun coveringColumn(spec: FileQuerySpec): String? = when {
         spec.favoritesOnly -> "isFavorite"
+        spec.pinnedOnly -> "isPinned"
         spec.availableOfflineOnly -> "isAvailableOffline"
         spec.archivedOnly -> "isArchived"
         spec.hiddenOnly -> "isHidden"
@@ -166,6 +167,9 @@ object FileQueryBuilder {
         }
         if (spec.backedUpOnly) where.append(" AND backupState = 'BACKED_UP'")
         if (spec.notBackedUpOnly) where.append(" AND backupState != 'BACKED_UP'")
+        if (spec.notesOnly) {
+            where.append(" AND category = 'DOCUMENT' AND (LOWER(name) LIKE '%.md' OR LOWER(name) LIKE '%.txt' OR mimeType = 'text/markdown')")
+        }
         if (spec.availableOfflineOnly) where.append(" AND isAvailableOffline = 1")
         coveringColumn(spec)?.let { column ->
             trees += folderTree("covering_folders", column)

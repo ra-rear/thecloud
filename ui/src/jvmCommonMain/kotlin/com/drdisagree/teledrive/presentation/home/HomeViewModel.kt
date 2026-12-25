@@ -17,6 +17,7 @@ import com.drdisagree.teledrive.domain.model.DriveChannel
 import com.drdisagree.teledrive.domain.model.StorageSlice
 import com.drdisagree.teledrive.domain.model.TransferProgress
 import com.drdisagree.teledrive.domain.model.TransferSection
+import com.drdisagree.teledrive.domain.model.TransferTask
 import com.drdisagree.teledrive.domain.model.UserPreferences
 import com.drdisagree.teledrive.domain.repository.BackupRepository
 import com.drdisagree.teledrive.domain.repository.ChannelRepository
@@ -233,6 +234,26 @@ class HomeViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PendingSync())
 
     fun syncNow() = publishScheduler.kick()
+
+    val activeTransfers: StateFlow<List<TransferTask>> =
+        transferRepository.observeSection(TransferSection.ACTIVE, 20)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val pausedTransfers: StateFlow<List<TransferTask>> =
+        transferRepository.observeSection(TransferSection.PAUSED, 20)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun pauseAllTransfers() {
+        viewModelScope.launch { transferRepository.pauseAll() }
+    }
+
+    fun resumeAllTransfers() {
+        viewModelScope.launch { transferRepository.resumeAll() }
+    }
+
+    fun cancelAllTransfers() {
+        viewModelScope.launch { transferRepository.cancelAll() }
+    }
 
     fun retryFailedTransfers() {
         viewModelScope.launch { transferRepository.retryFailed() }

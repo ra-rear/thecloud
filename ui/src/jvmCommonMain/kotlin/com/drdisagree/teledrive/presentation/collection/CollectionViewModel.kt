@@ -59,6 +59,8 @@ class CollectionViewModel(
         CollectionType.AVAILABLE_OFFLINE -> fileRepository.observeAvailableOfflineFolders()
         CollectionType.ARCHIVED -> fileRepository.observeArchivedFolders()
         CollectionType.HIDDEN -> fileRepository.observeHiddenFolders()
+        CollectionType.PINNED -> flowOf(emptyList())
+        CollectionType.NOTES -> flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _allSelected = MutableStateFlow(false)
@@ -68,6 +70,8 @@ class CollectionViewModel(
 
     private val spec = FileQuerySpec(
         favoritesOnly = type == CollectionType.FAVORITES,
+        pinnedOnly = type == CollectionType.PINNED,
+        notesOnly = type == CollectionType.NOTES,
         availableOfflineOnly = type == CollectionType.AVAILABLE_OFFLINE,
         hiddenOnly = type == CollectionType.HIDDEN,
         archivedOnly = type == CollectionType.ARCHIVED,
@@ -210,6 +214,13 @@ class CollectionViewModel(
                     if (ids.isNotEmpty()) fileRepository.setFilesHidden(ids, false)
                     folderIds.forEach { fileRepository.setFolderHidden(it, false) }
                 }
+
+                CollectionType.PINNED -> {
+                    if (ids.isNotEmpty()) fileRepository.setFilesPinned(ids, false)
+                    folderIds.forEach { fileRepository.setFolderPinned(it, false) }
+                }
+
+                CollectionType.NOTES -> Unit
             }
         }
     }
