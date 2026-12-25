@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -48,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.KeyEventType
@@ -111,7 +113,9 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -584,11 +588,20 @@ private fun AudioStage(player: Player, fallbackTitle: String, modifier: Modifier
         onDispose { player.removeListener(listener) }
     }
 
-    val artwork = remember(metadata) {
-        metadata.artworkData?.let { bytes ->
-            runCatching {
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-            }.getOrNull()
+    // Decode off the main thread with sampling: remember{} ran this during composition
+    // at full resolution, which janked the first frame of every track with cover art.
+    val artwork by produceState<ImageBitmap?>(initialValue = null, key1 = metadata) {
+        value = metadata.artworkData?.let { bytes ->
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    val longest = maxOf(bounds.outWidth, bounds.outHeight)
+                    val sample = if (longest > 0) maxOf(1, longest / 1024) else 1
+                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+                }.getOrNull()
+            }
         }
     }
 
@@ -602,9 +615,10 @@ private fun AudioStage(player: Player, fallbackTitle: String, modifier: Modifier
             tonalElevation = 3.dp,
             modifier = Modifier.size(ARTWORK_SIZE)
         ) {
-            if (artwork != null) {
+            val artworkBitmap = artwork
+            if (artworkBitmap != null) {
                 Image(
-                    bitmap = artwork,
+                    bitmap = artworkBitmap,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

@@ -60,11 +60,12 @@ class LumenEngine private constructor(private val appContext: Context) {
     val uploadRepository: UploadRepository
     val downloadRepository: GPhotosDownloadRepository
     val photosWebClient: GooglePhotosWebClient = GooglePhotosWebClient(appContext)
-    val gphotosImageLoader: coil3.ImageLoader by lazy {
+    private val gphotosImageLoaderDelegate = lazy {
         com.reiux.lumen.ui.buildGPhotosImageLoader(appContext, photosWebClient) {
             accountRepository.selectedAccount.value?.email
         }
     }
+    val gphotosImageLoader: coil3.ImageLoader by gphotosImageLoaderDelegate
     val folderWatcher: FolderWatcherManager
     val mediaScanMutex = Mutex()
 
@@ -83,6 +84,16 @@ class LumenEngine private constructor(private val appContext: Context) {
     fun registerCacheClearHook(hook: () -> Unit): () -> Unit {
         cacheClearHooks.add(hook)
         return { cacheClearHooks.remove(hook) }
+    }
+
+    /**
+     * Clears the G-photos image memory cache on system memory pressure, without forcing
+     * the lazy loader into existence when the gallery was never opened.
+     */
+    fun trimGPhotosImageCache() {
+        if (gphotosImageLoaderDelegate.isInitialized()) {
+            gphotosImageLoader.memoryCache?.clear()
+        }
     }
 
     fun measureCachesBytes(): Long {

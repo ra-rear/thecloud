@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import com.drdisagree.teledrive.presentation.components.ConfirmDialog
 import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -262,8 +263,12 @@ fun UnifiedLiveIsland(
     }
 
     var cachedChannels by remember { mutableStateOf<List<LiveIslandChannel>>(emptyList()) }
-    if (channels.isNotEmpty()) {
-        cachedChannels = channels
+    // Writing state during composition guaranteed a redundant recomposition pass on every
+    // progress tick; update the exit-animation cache from an effect instead.
+    LaunchedEffect(channels) {
+        if (channels.isNotEmpty()) {
+            cachedChannels = channels
+        }
     }
 
     AnimatedVisibility(
@@ -486,7 +491,7 @@ fun UnifiedLiveIsland(
                                 ExpandedChannelCard(
                                     channel = channel,
                                     haptic = haptic,
-                                    pulseAlpha = dotAlpha?.value,
+                                    pulseAlpha = dotAlpha,
                                     onOpenWorkspace = {
                                         expanded = false
                                         onSwitchWorkspace(channel.id)
@@ -568,7 +573,7 @@ private fun formatSpeed(bytesPerSecond: Long): String {
 private fun ExpandedChannelCard(
     channel: LiveIslandChannel,
     haptic: HapticFeedback,
-    pulseAlpha: Float?,
+    pulseAlpha: State<Float>?,
     onOpenWorkspace: () -> Unit,
     onCancelRequest: () -> Unit
 ) {
@@ -602,7 +607,7 @@ private fun ExpandedChannelCard(
                             imageVector = channel.icon,
                             contentDescription = null,
                             tint = channel.accent.copy(
-                                alpha = if (channel.isPaused) 0.55f else (pulseAlpha ?: 1f)
+                                alpha = if (channel.isPaused) 0.55f else (pulseAlpha?.value ?: 1f)
                             ),
                             modifier = Modifier.size(15.dp)
                         )

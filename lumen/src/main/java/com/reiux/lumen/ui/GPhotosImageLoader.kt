@@ -16,7 +16,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okio.Buffer
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 
@@ -54,6 +53,44 @@ internal class GPhotosImageCache(
             knownBytes += bytes.size - replaced
         }
         if (knownBytes > maxBytes) trim()
+    }
+
+    /**
+     * Streams [source] straight to the cache file instead of holding the whole image in a
+     * ByteArray first (a full-size preview could be several MB, doubled by the disk copy).
+     * Returns the cached file, or null if the write failed / body was empty.
+     */
+    @Synchronized
+    fun storeStreaming(url: String, source: okio.BufferedSource): File? {
+        dir.mkdirs()
+        val target = fileFor(url)
+        val temp = File(dir, target.name + ".tmp")
+        val replaced = if (target.exists()) target.length() else 0L
+        var total = 0L
+        val written = runCatching {
+            temp.outputStream().buffered().use { out ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = source.read(buffer)
+                    if (read == -1) break
+                    out.write(buffer, 0, read)
+                    total += read
+                }
+            }
+            if (target.exists()) target.delete()
+            temp.renameTo(target)
+        }.onFailure { temp.delete() }.isSuccess
+        if (!written || total == 0L) {
+            if (target.exists() && target.length() == 0L) target.delete()
+            return null
+        }
+        if (knownBytes < 0) {
+            knownBytes = dir.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+        } else {
+            knownBytes += total - replaced
+        }
+        if (knownBytes > maxBytes) trim()
+        return target.takeIf { it.isFile && it.length() > 0 }
     }
 
     @Synchronized
@@ -103,18 +140,13 @@ internal class AuthenticatedPhotosFetcher(
                 throw IllegalStateException("HTTP ${response.code} loading $url")
             }
             val body = response.body ?: throw IllegalStateException("Empty image body")
-            val bytes = body.source().readByteArray()
             val mimeType = body.contentType()?.let { "${it.type}/${it.subtype}" }
-            cache.store(url, bytes)
-            val cached = cache.cachedFile(url)
+            val cached = cache.storeStreaming(url, body.source())
+                ?: throw IllegalStateException("Failed to cache image body for $url")
             SourceFetchResult(
-                source = if (cached != null) {
-                    ImageSource(cached.toOkioPath(), FileSystem.SYSTEM)
-                } else {
-                    ImageSource(Buffer().apply { write(bytes) }, FileSystem.SYSTEM)
-                },
+                source = ImageSource(cached.toOkioPath(), FileSystem.SYSTEM),
                 mimeType = mimeType,
-                dataSource = if (cached != null) DataSource.DISK else DataSource.NETWORK
+                dataSource = DataSource.NETWORK
             )
         }
     }

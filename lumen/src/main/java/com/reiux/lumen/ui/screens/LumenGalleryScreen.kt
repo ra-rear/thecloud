@@ -307,13 +307,10 @@ fun LumenGalleryScreen(
         BackHandler { galleryViewModel.toggleSearchBar(false) }
     }
 
-    // Load next page automatically when scrolling near bottom
-    val shouldLoadMore by remember(
-        state.visibleItems.size,
-        state.albums.size,
-        state.tab,
-        state.activeAlbum
-    ) {
+    // Load next page automatically when scrolling near bottom. The derived state must be
+    // keyed only on the grid state it reads: keying remember() on page data recreated the
+    // derivedStateOf (new snapshot observer) on every page load and defeated the memo.
+    val shouldLoadMore by remember(gridState, albumsGridState) {
         derivedStateOf {
             val gs = if (state.tab == GPhotosGalleryTab.ALBUMS && !state.isAlbumDrilldown) {
                 albumsGridState

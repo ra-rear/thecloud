@@ -275,7 +275,9 @@ class AndroidThumbnailStore(
         if (bitmapFromPm != null) return bitmapFromPm
 
         val bytes = ApkIconExtractor.extractIconBytes(file) ?: return null
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        // Sampled + scaled like every other path in this file; a full-resolution decode
+        // here was the one unbounded bitmap allocation left.
+        return decodeBytesThumbnail(bytes)
     }
 
     private fun drawableToBitmap(drawable: Drawable): Bitmap {

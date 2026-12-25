@@ -192,26 +192,39 @@ class UploadRepository(
         // killed process can resume the queue.
         scope.launch {
             restoreQueue()
-            var lastWritten = ""
+            // Gate the write on a cheap signature that excludes bytesUploaded: progress
+            // ticks change it every ~250 ms, and serializing + rewriting the whole queue
+            // JSON that often was pure churn on large queues. Restore resets in-flight
+            // items to QUEUED/0 bytes anyway, so a stale counter loses nothing.
+            var lastSignature: String? = null
             while (true) {
                 delay(QUEUE_SNAPSHOT_INTERVAL_MS)
                 val snapshot = synchronized(_queue) { _queue.value }
                 if (snapshot.isEmpty()) {
                     if (queueStore.exists()) queueStore.delete()
-                    lastWritten = ""
+                    lastSignature = null
                     continue
                 }
+                val signature = StringBuilder(snapshot.size * 48).apply {
+                    for (item in snapshot) {
+                        append(item.id).append('|')
+                        append(item.status.name).append('|')
+                        append(item.filePath).append('|')
+                        append(item.error).append('|')
+                        append(item.mediaKey).append('|')
+                        append(item.accountEmail).append('\n')
+                    }
+                }.toString()
+                if (signature == lastSignature) continue
+                lastSignature = signature
                 val json = queueToJson(snapshot).toString()
-                if (json != lastWritten) {
-                    lastWritten = json
-                    runCatching {
-                        queueStore.parentFile?.mkdirs()
-                        val tmp = File(queueStore.parentFile, "${queueStore.name}.tmp")
-                        tmp.writeText(json)
-                        if (!tmp.renameTo(queueStore)) {
-                            queueStore.delete()
-                            tmp.renameTo(queueStore)
-                        }
+                runCatching {
+                    queueStore.parentFile?.mkdirs()
+                    val tmp = File(queueStore.parentFile, "${queueStore.name}.tmp")
+                    tmp.writeText(json)
+                    if (!tmp.renameTo(queueStore)) {
+                        queueStore.delete()
+                        tmp.renameTo(queueStore)
                     }
                 }
             }

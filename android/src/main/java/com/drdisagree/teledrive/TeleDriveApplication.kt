@@ -67,12 +67,15 @@ class TeleDriveApplication : Application(), SingletonImageLoader.Factory {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             imageLoader.memoryCache?.clear()
+            // The G-photos loader has its own memory cache; clear it on the same signal.
+            runCatching { com.reiux.lumen.LumenEngine.get(this).trimGPhotosImageCache() }
         }
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
         imageLoader.memoryCache?.clear()
+        runCatching { com.reiux.lumen.LumenEngine.get(this).trimGPhotosImageCache() }
     }
 
     override fun onCreate() {

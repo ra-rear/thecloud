@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -282,6 +283,16 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val tdPausedTransfers by remember {
                 transferRepository.observeSection(TransferSection.PAUSED, 100)
             }.collectAsStateWithLifecycle(initialValue = emptyList())
+            // Reading list identity at the root made every Room progress tick recompose the
+            // whole setContent tree. Derive the two booleans TeleDriveApp actually needs so
+            // the root scope only invalidates when a flag flips. The full lists are still
+            // passed to the live island inside its lambda, read in the island's scope.
+            val teledriveActiveUpload by remember {
+                derivedStateOf { tdActiveTransfers.isNotEmpty() }
+            }
+            val lumenActiveUpload by remember {
+                derivedStateOf { lumenLiveStatus?.isActive == true }
+            }
             val reqWorkspace by requestedWorkspace.collectAsStateWithLifecycle()
             val pendingLumenAction by lumenShortcutAction.collectAsStateWithLifecycle()
             val pendingGPhotosShares by gphotosShareUris.collectAsStateWithLifecycle()
@@ -388,8 +399,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         onDestinationHandled = { destination.value = null },
                         requestedWorkspace = reqWorkspace,
                         onWorkspaceRequestHandled = { requestedWorkspace.value = null },
-                        teledriveActiveUpload = tdActiveTransfers.isNotEmpty(),
-                        lumenActiveUpload = lumenLiveStatus?.isActive == true,
+                        teledriveActiveUpload = teledriveActiveUpload,
+                        lumenActiveUpload = lumenActiveUpload,
                         teledriveAutoBackupEnabled = tdPrefs?.autoBackupEnabled == true,
                         lumenAutoBackupEnabled = lumenSettings.autoBackupEnabled,
                         onSyncTeleDrive = {
