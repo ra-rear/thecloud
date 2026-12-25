@@ -170,6 +170,8 @@ import com.drdisagree.teledrive.presentation.common.Formatters
 import com.drdisagree.teledrive.presentation.components.BlockingProgressDialog
 import com.drdisagree.teledrive.presentation.components.EmptyState
 import com.drdisagree.teledrive.presentation.components.ErrorState
+import com.drdisagree.teledrive.presentation.components.FastScroller
+import com.drdisagree.teledrive.presentation.components.LineModel
 import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
@@ -1024,7 +1026,37 @@ fun LumenGalleryScreen(
                                 )
                             }
 
-                            else -> {
+                            else -> Box(modifier = Modifier.fillMaxSize()) {
+                                val lineModel = remember(rows, state.gridColumns) {
+                                    val counts = mutableListOf<Int>()
+                                    var current = 0
+                                    for (row in rows) {
+                                        if (row is WebGalleryRow.DayHeader) {
+                                            if (current > 0) counts += current
+                                            current = 0
+                                        } else {
+                                            current++
+                                        }
+                                    }
+                                    if (current > 0) counts += current
+                                    if (counts.isNotEmpty() && rows.firstOrNull() is WebGalleryRow.DayHeader) {
+                                        LineModel.days(counts, state.gridColumns)
+                                    } else {
+                                        LineModel.uniform(rows.size, state.gridColumns)
+                                    }
+                                }
+                                val dateLabel = remember(rows) {
+                                    { index: Int ->
+                                        val row = rows.getOrNull(index)
+                                        val millis = when (row) {
+                                            is WebGalleryRow.DayHeader -> row.dayStartMillis
+                                            is WebGalleryRow.Media -> row.item.timestampMs.takeIf { it > 0L }
+                                                ?: row.item.creationTimestampMs
+                                            null -> null
+                                        }
+                                        millis?.takeIf { it > 0L }?.let { Formatters.date(it) }
+                                    }
+                                }
                                 val gridDragSelect = rememberDragSelect(
                                     gridState = gridState,
                                     onStart = galleryViewModel::startRangeSelection,
@@ -1095,6 +1127,17 @@ fun LumenGalleryScreen(
                                         }
                                     }
                                 }
+                                FastScroller(
+                                    state = gridState,
+                                    model = lineModel,
+                                    label = dateLabel,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(
+                                            top = 8.dp + contentTop,
+                                            bottom = 8.dp + contentBottom
+                                        )
+                                )
                             }
                         }
                     }
