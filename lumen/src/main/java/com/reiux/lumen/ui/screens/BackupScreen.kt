@@ -219,6 +219,7 @@ fun BackupScreen(
     isPaused: Boolean = false,
     isOnline: Boolean = true,
     currentUploadingItem: UploadItem?,
+    uploadProgressBytes: Map<String, Long> = emptyMap(),
     queue: List<UploadItem>,
     completedCount: Int,
     skippedCount: Int = 0,
@@ -575,6 +576,7 @@ fun BackupScreen(
             isOffline = actualIsOffline,
             scanState = scanState,
             currentUploadingItem = currentUploadingItem,
+            uploadProgressBytes = uploadProgressBytes,
             uploadSpeed = uploadSpeed,
             queue = queue,
             selectedQueueStatusFilter = selectedQueueStatusFilter,
@@ -731,6 +733,7 @@ fun BackupScreen(
                         scanState = scanState,
                         conditionNotice = conditionNotice,
                         currentUploadingItem = currentUploadingItem,
+                        uploadProgressBytes = uploadProgressBytes,
                         uploadSpeed = uploadSpeed,
                         queue = queue,
                         completedCount = completedCount,
@@ -893,6 +896,7 @@ private fun GPhotosHeroActionCard(
     scanState: ScanState,
     conditionNotice: String?,
     currentUploadingItem: UploadItem?,
+    uploadProgressBytes: Map<String, Long>,
     uploadSpeed: String?,
     queue: List<UploadItem>,
     completedCount: Int,
@@ -976,9 +980,9 @@ private fun GPhotosHeroActionCard(
                 if (item.fileSize > 0L) (item.bytesUploaded.toFloat() / item.fileSize.toFloat()).coerceIn(0f, 1f) else 0f
             } ?: 0f
             val pct = (progress * 100).toInt()
-            val remainingBytes = remember(queue, currentUploadingItem) {
+            val remainingBytes = remember(queue, currentUploadingItem, uploadProgressBytes) {
                 queue.filter { it.status == UploadStatus.QUEUED || it.status == UploadStatus.UPLOADING }
-                    .sumOf { (it.fileSize - it.bytesUploaded).coerceAtLeast(0L) }
+                    .sumOf { (it.fileSize - (uploadProgressBytes[it.id] ?: it.bytesUploaded)).coerceAtLeast(0L) }
             }
             val eta = if (!isPaused && !uploadSpeed.isNullOrBlank()) {
                 calculateRemainingTimeText(context, remainingBytes, uploadSpeed)
@@ -1663,6 +1667,7 @@ private fun BackupActionsBottomSheet(
     isOffline: Boolean,
     scanState: ScanState,
     currentUploadingItem: UploadItem?,
+    uploadProgressBytes: Map<String, Long>,
     uploadSpeed: String?,
     queue: List<UploadItem>,
     selectedQueueStatusFilter: String?,
@@ -1826,6 +1831,7 @@ private fun BackupActionsBottomSheet(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
             RecentActivityPane(
                 queue = queue,
+                uploadProgressBytes = uploadProgressBytes,
                 accounts = accounts,
                 selectedQueueStatusFilter = selectedQueueStatusFilter,
                 onSelectQueueStatusFilter = onSelectQueueStatusFilter,
@@ -1843,6 +1849,7 @@ private fun BackupActionsBottomSheet(
 @Composable
 private fun RecentActivityPane(
     queue: List<UploadItem>,
+    uploadProgressBytes: Map<String, Long> = emptyMap(),
     accounts: List<GoogleAccount>,
     selectedQueueStatusFilter: String?,
     onSelectQueueStatusFilter: (String?) -> Unit,
@@ -2022,6 +2029,7 @@ private fun RecentActivityPane(
                             androidx.compose.runtime.key(item.id) {
                                 UploadItemRow(
                                     item = item,
+                                    liveBytesUploaded = uploadProgressBytes[item.id],
                                     position = groupPositionOf(index, displayQueue.size),
                                     accounts = accounts,
                                     showAccountBadge = accounts.size > 1,
@@ -2043,6 +2051,7 @@ private fun RecentActivityPane(
                         itemsIndexed(displayQueue, key = { _, item -> item.id }) { index, item ->
                             UploadItemRow(
                                 item = item,
+                                liveBytesUploaded = uploadProgressBytes[item.id],
                                 position = groupPositionOf(index, displayQueue.size),
                                 accounts = accounts,
                                 showAccountBadge = accounts.size > 1,
@@ -2064,6 +2073,7 @@ private fun RecentActivityPane(
 @Composable
 fun UploadItemRow(
     item: UploadItem,
+    liveBytesUploaded: Long? = null,
     position: GroupPosition = GroupPosition.Single,
     accounts: List<GoogleAccount> = emptyList(),
     showAccountBadge: Boolean = false,
@@ -2090,7 +2100,7 @@ fun UploadItemRow(
                         try {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         } catch (_: Exception) {}
-                        onRetry?.invoke()
+                        onRetry()
                     }
                 } else {
                     Modifier
@@ -2165,7 +2175,11 @@ fun UploadItemRow(
                         UploadStatus.SKIPPED -> stringResource(R.string.status_already_in_photos)
                         UploadStatus.FAILED -> item.error ?: stringResource(R.string.status_failed)
                         UploadStatus.STOPPED -> item.error ?: stringResource(R.string.status_stopped)
-                        UploadStatus.UPLOADING -> stringResource(R.string.status_uploading_bytes, formatBytes(item.bytesUploaded), formatBytes(item.fileSize))
+                        UploadStatus.UPLOADING -> stringResource(
+                            R.string.status_uploading_bytes,
+                            formatBytes(liveBytesUploaded ?: item.bytesUploaded),
+                            formatBytes(item.fileSize)
+                        )
                         UploadStatus.HASHING -> stringResource(R.string.status_hashing)
                         UploadStatus.CHECKING -> stringResource(R.string.status_checking_library)
                         UploadStatus.COMMITTING -> stringResource(R.string.status_committing)

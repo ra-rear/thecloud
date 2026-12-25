@@ -268,6 +268,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val isUploading: StateFlow<Boolean> = uploadRepo.isUploading
     val isPaused: StateFlow<Boolean> = uploadRepo.isPaused
     val currentUploadingItem: StateFlow<UploadItem?> = uploadRepo.currentUploadingItem
+    val uploadProgressBytes: StateFlow<Map<String, Long>> = uploadRepo.uploadProgressBytes
     val queue: StateFlow<List<UploadItem>> = uploadRepo.queue
     val completedCount: StateFlow<Int> = uploadRepo.completedCount
     val skippedCount: StateFlow<Int> = uploadRepo.skippedCount

@@ -259,6 +259,7 @@ fun LumenWorkspaceHost(
                 val isUploading by viewModel.isUploading.collectAsStateWithLifecycle()
                 val isPaused by viewModel.isPaused.collectAsStateWithLifecycle()
                 val currentItem by viewModel.currentUploadingItem.collectAsStateWithLifecycle()
+                val uploadProgressBytes by viewModel.uploadProgressBytes.collectAsStateWithLifecycle()
                 val queue by viewModel.queue.collectAsStateWithLifecycle()
                 val completedCount by viewModel.completedCount.collectAsStateWithLifecycle()
                 val skippedCount by viewModel.skippedCount.collectAsStateWithLifecycle()
@@ -290,6 +291,7 @@ fun LumenWorkspaceHost(
                             isOnline = isOnline,
                             uploadSpeed = uploadSpeed,
                             currentUploadingItem = currentItem,
+                            uploadProgressBytes = uploadProgressBytes,
                             queue = queue,
                             completedCount = completedCount,
                             skippedCount = skippedCount,

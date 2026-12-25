@@ -291,6 +291,13 @@ class UploadRepository(
     private val _currentUploadingItem = MutableStateFlow<UploadItem?>(null)
     val currentUploadingItem: StateFlow<UploadItem?> = _currentUploadingItem.asStateFlow()
 
+    /**
+     * Live per-item byte progress kept outside [_queue] so progress ticks never copy the
+     * entire queue list (O(1) per 250ms tick instead of O(N) over hundreds of items).
+     */
+    private val _uploadProgressBytes = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val uploadProgressBytes: StateFlow<Map<String, Long>> = _uploadProgressBytes.asStateFlow()
+
     /** Per-item wall clock of the last queue progress emission (client reports per 32KB chunk). */
     private val lastProgressEmitAt = ConcurrentHashMap<String, Long>()
 
@@ -539,10 +546,15 @@ class UploadRepository(
 
     private fun getActiveUploadingItem(): UploadItem? {
         val q = _queue.value
-        return q.firstOrNull { it.status == UploadStatus.UPLOADING }
+        val active = q.firstOrNull { it.status == UploadStatus.UPLOADING }
             ?: q.firstOrNull { it.status == UploadStatus.COMMITTING }
             ?: q.firstOrNull { it.status == UploadStatus.CHECKING }
             ?: q.firstOrNull { it.status == UploadStatus.HASHING }
+            ?: return null
+        val liveBytes = _uploadProgressBytes.value[active.id]
+        return if (liveBytes != null && liveBytes > active.bytesUploaded) {
+            active.copy(bytesUploaded = liveBytes)
+        } else active
     }
 
     fun enqueueFiles(
@@ -2369,12 +2381,20 @@ class UploadRepository(
             status == UploadStatus.FAILED ||
             status == UploadStatus.STOPPED
         synchronized(_queue) {
+            val savedBytes = if (isTerminalTarget) _uploadProgressBytes.value[id] else null
             var changed = false
             _queue.value = _queue.value.map {
                 if (it.id == id && (isTerminalTarget || (it.status != UploadStatus.FAILED && it.status != UploadStatus.STOPPED))) {
                     changed = true
-                    it.copy(status = status)
+                    it.copy(
+                        status = status,
+                        bytesUploaded = savedBytes ?: it.bytesUploaded
+                    )
                 } else it
+            }
+            if (isTerminalTarget) {
+                lastProgressEmitAt.remove(id)
+                _uploadProgressBytes.update { cur -> if (id in cur) cur - id else cur }
             }
             if (changed) {
                 _currentUploadingItem.value = getActiveUploadingItem()
@@ -2383,22 +2403,30 @@ class UploadRepository(
     }
 
     private fun updateItemProgress(id: String, bytesUploaded: Long) {
-        // Fast-path throttle BEFORE acquiring the lock or scanning the queue (called per 32KB chunk).
+        // Fast-path throttle BEFORE acquiring the lock (called per 32KB chunk).
         val now = System.currentTimeMillis()
         val last = lastProgressEmitAt[id] ?: 0L
         if (now - last < 250L) return
+        val activeId = _currentUploadingItem.value?.id
+        if (activeId != null && activeId != id) {
+            // Still record latest byte progress in O(1) for non-lead active items
+            lastProgressEmitAt[id] = now
+            _uploadProgressBytes.update { cur -> if (cur[id] == bytesUploaded) cur else cur + (id to bytesUploaded) }
+            return
+        }
         synchronized(_queue) {
-            val current = _queue.value.firstOrNull { it.id == id } ?: return
-            if (current.status == UploadStatus.FAILED || current.status == UploadStatus.STOPPED) return
             val lockedLast = lastProgressEmitAt[id] ?: 0L
             if (now - lockedLast < 250L) return
             lastProgressEmitAt[id] = now
-            _queue.value = _queue.value.map {
-                if (it.id == id && it.status != UploadStatus.FAILED && it.status != UploadStatus.STOPPED) {
-                    it.copy(bytesUploaded = bytesUploaded)
-                } else it
+            // O(1) progress update: never copy the whole _queue list on progress ticks.
+            _uploadProgressBytes.update { cur -> if (cur[id] == bytesUploaded) cur else cur + (id to bytesUploaded) }
+            _currentUploadingItem.update { cur ->
+                if (cur?.id == id && cur.status != UploadStatus.FAILED && cur.status != UploadStatus.STOPPED) {
+                    cur.copy(bytesUploaded = bytesUploaded)
+                } else {
+                    cur
+                }
             }
-            _currentUploadingItem.value = getActiveUploadingItem()
         }
     }
 
@@ -2406,6 +2434,7 @@ class UploadRepository(
         val status = if (isSkipped) UploadStatus.SKIPPED else UploadStatus.COMPLETED
         synchronized(_queue) {
             lastProgressEmitAt.remove(id)
+            _uploadProgressBytes.update { cur -> if (id in cur) cur - id else cur }
             _queue.value = _queue.value.map {
                 if (it.id == id) it.copy(status = status, mediaKey = mediaKey, bytesUploaded = it.fileSize) else it
             }
@@ -2421,8 +2450,14 @@ class UploadRepository(
     private fun updateItemError(id: String, error: String) {
         synchronized(_queue) {
             lastProgressEmitAt.remove(id)
+            val savedBytes = _uploadProgressBytes.value[id]
+            _uploadProgressBytes.update { cur -> if (id in cur) cur - id else cur }
             _queue.value = _queue.value.map {
-                if (it.id == id) it.copy(status = UploadStatus.FAILED, error = error) else it
+                if (it.id == id) it.copy(
+                    status = UploadStatus.FAILED,
+                    error = error,
+                    bytesUploaded = savedBytes ?: it.bytesUploaded
+                ) else it
             }
             _currentUploadingItem.value = getActiveUploadingItem()
         }
