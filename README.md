@@ -52,31 +52,23 @@ Explore your full Google Photos & Teledrive library and back up privately in one
 
 ### TeleDrive
 
-<div align="center">
-<table>
-  <tr>
-    <td align="center" width="20%"><img src=".github/screenshots/teledrive/01_home.jpg" width="100%" alt="The Cloud TeleDrive" /></td>
-    <td align="center" width="20%"><img src=".github/screenshots/teledrive/02_home_transfer.jpg" width="100%" alt="The Cloud TeleDrive" /></td>
-    <td align="center" width="20%"><img src=".github/screenshots/teledrive/03_backup_activity.jpg" width="100%" alt="The Cloud TeleDrive" /></td>
-    <td align="center" width="20%"><img src=".github/screenshots/teledrive/04_files.jpg" width="100%" alt="The Cloud TeleDrive" /></td>
-    <td align="center" width="20%"><img src=".github/screenshots/teledrive/05_gallery.png" width="100%" alt="The Cloud TeleDrive" /></td>
-  </tr>
-</table>
-</div>
+<p align="center">
+  <img src=".github/screenshots/teledrive/01_home.jpg" width="260" alt="The Cloud TeleDrive" />
+  <img src=".github/screenshots/teledrive/02_home_transfer.jpg" width="260" alt="The Cloud TeleDrive" />
+  <img src=".github/screenshots/teledrive/03_backup_activity.jpg" width="260" alt="The Cloud TeleDrive" />
+  <img src=".github/screenshots/teledrive/04_files.jpg" width="260" alt="The Cloud TeleDrive" />
+  <img src=".github/screenshots/teledrive/05_gallery.png" width="260" alt="The Cloud TeleDrive" />
+</p>
 
 ### G-photos
 
-<div align="center">
-<table>
-  <tr>
-    <td align="center" width="20%"><img src=".github/screenshots/gphotos/01_home_uploading.jpg" width="100%" alt="The Cloud G-photos" /></td>
-    <td align="center" width="20%"><img src=".github/screenshots/gphotos/02_backup_activity.jpg" width="100%" alt="The Cloud G-photos" /></td>
-    <td align="center" width="20%"><img src=".github/screenshots/gphotos/03_home_light.jpg" width="100%" alt="The Cloud G-photos" /></td>
-    <td align="center" width="20%"><img src=".github/screenshots/gphotos/04_gallery_light.jpg" width="100%" alt="The Cloud G-photos" /></td>
-    <td align="center" width="20%"><img src=".github/screenshots/gphotos/05_backup_folders_light.jpg" width="100%" alt="The Cloud G-photos" /></td>
-  </tr>
-</table>
-</div>
+<p align="center">
+  <img src=".github/screenshots/gphotos/01_home_uploading.jpg" width="260" alt="The Cloud G-photos" />
+  <img src=".github/screenshots/gphotos/02_backup_activity.jpg" width="260" alt="The Cloud G-photos" />
+  <img src=".github/screenshots/gphotos/03_home_light.jpg" width="260" alt="The Cloud G-photos" />
+  <img src=".github/screenshots/gphotos/04_gallery_light.jpg" width="260" alt="The Cloud G-photos" />
+  <img src=".github/screenshots/gphotos/05_backup_folders_light.jpg" width="260" alt="The Cloud G-photos" />
+</p>
 
 
 ### Community
