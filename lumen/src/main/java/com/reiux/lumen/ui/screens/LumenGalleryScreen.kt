@@ -1580,7 +1580,7 @@ private fun GPhotosFullscreenViewer(
             viewerOpenProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = 270,
+                    durationMillis = 245,
                     easing = PredictiveBackDefaults.EmphasizedDecelerate
                 )
             )
@@ -1592,7 +1592,7 @@ private fun GPhotosFullscreenViewer(
                     viewerOpenProgress.animateTo(
                         targetValue = 0f,
                         animationSpec = tween(
-                            durationMillis = 190,
+                            durationMillis = 175,
                             easing = PredictiveBackDefaults.EmphasizedAccelerate
                         )
                     )
@@ -1624,11 +1624,13 @@ private fun GPhotosFullscreenViewer(
         val currentItem = items.getOrNull(safePage) ?: return@Dialog
         val backdrop: GlassBackdrop? = if (LocalLiquidGlass.current) rememberGlassBackdrop() else null
         val liquidGlass = LocalLiquidGlass.current
-        // Same pause while swiping between photos/videos: the pager's glassSource would
-        // otherwise re-record the full page every frame of the swipe.
+        // Pause glass backdrop recording during pager swipe, open/close animation, and back drag
+        // so the GPU never re-records the full photo/video frame mid-transition.
         val viewerScrolling = pagerState.isScrollInProgress
+        var viewerBackDragging by remember { mutableStateOf(false) }
+        val pauseBlur = viewerScrolling || isClosingViewer || viewerOpenProgress.isRunning || viewerBackDragging
         SideEffect {
-            backdrop?.recordingEnabled = !viewerScrolling
+            backdrop?.recordingEnabled = !pauseBlur
         }
 
         val openInfo: () -> Unit = {
@@ -1640,17 +1642,18 @@ private fun GPhotosFullscreenViewer(
             PredictiveBackSurface(
                 enabled = !showInfoSheet && captionTarget == null && dateTarget == null && locationTarget == null && !isClosingViewer,
                 onBack = onDismiss,
-                minScale = 0.86f,
-                travelFraction = 0.56f,
-                fadeOutFactor = 0.28f,
-                showUnderlayScrim = true
+                minScale = 0.89f,
+                travelFraction = 0.54f,
+                fadeOutFactor = 0.24f,
+                showUnderlayScrim = true,
+                onTransitionActive = { active -> viewerBackDragging = active }
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
                             val t = viewerOpenProgress.value
-                            val s = 0.87f + 0.13f * t
+                            val s = 0.90f + 0.10f * t
                             scaleX = s
                             scaleY = s
                             alpha = t.coerceIn(0f, 1f)

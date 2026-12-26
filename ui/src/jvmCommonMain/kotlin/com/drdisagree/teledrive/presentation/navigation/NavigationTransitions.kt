@@ -13,6 +13,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.unit.IntOffset
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
@@ -23,159 +24,109 @@ object NavigationTransitions {
     private val EmphasizedDecelerate = PredictiveBackDefaults.EmphasizedDecelerate
     private val EmphasizedAccelerate = PredictiveBackDefaults.EmphasizedAccelerate
     private val FluidAlbumEasing = CubicBezierEasing(0.14f, 0.96f, 0.20f, 1f)
+
     private const val ENTER_MS = PredictiveBackDefaults.ENTER_MS
     private const val EXIT_MS = PredictiveBackDefaults.EXIT_MS
-    private const val ALBUM_ENTER_MS = 320
-    private const val ALBUM_EXIT_MS = 230
-    private const val PREVIEW_ENTER_MS = 290
-    private const val PREVIEW_EXIT_MS = 210
+    private const val ALBUM_ENTER_MS = 295
+    private const val ALBUM_EXIT_MS = 210
+    private const val PREVIEW_ENTER_MS = 250
+    private const val PREVIEW_EXIT_MS = 185
+
+    // Cached specs avoid per-navigation allocations.
+    private val enterOffsetSpec = tween<IntOffset>(ENTER_MS, easing = EmphasizedDecelerate)
+    private val exitOffsetSpec = tween<IntOffset>(EXIT_MS, easing = EmphasizedAccelerate)
+    private val enterFloatSpec = tween<Float>(ENTER_MS, easing = EmphasizedDecelerate)
+    private val exitFloatSpec = tween<Float>(EXIT_MS, easing = EmphasizedAccelerate)
+    private val albumEnterFloatSpec = tween<Float>(ALBUM_ENTER_MS, easing = FluidAlbumEasing)
+    private val albumEnterOffsetSpec = tween<IntOffset>(ALBUM_ENTER_MS, easing = FluidAlbumEasing)
+    private val albumExitFloatSpec = tween<Float>(ALBUM_EXIT_MS, easing = EmphasizedAccelerate)
+    private val albumExitOffsetSpec = tween<IntOffset>(ALBUM_EXIT_MS, easing = EmphasizedAccelerate)
+    private val previewEnterFloatSpec = tween<Float>(PREVIEW_ENTER_MS, easing = FluidAlbumEasing)
+    private val previewExitFloatSpec = tween<Float>(PREVIEW_EXIT_MS, easing = EmphasizedAccelerate)
 
     /**
      * Unified dual-pane card push/pop transition used app-wide:
-     * - Push: incoming slides from right; underlying shifts slightly left & scales down.
-     * - Pop / predictive back: outgoing card slides LEFT & shrinks (matching the MeeTube
-     *   right-edge back peel), while the revealed previous screen glides cleanly in from
-     *   slightly right and scales back to 1.0.
+     * - Push: incoming glides in from right; underlying shifts subtly left & dims slightly.
+     * - Pop / predictive back: outgoing card peels LEFT & shrinks (matching the MeeTube
+     *   right-edge swipe), while the revealed previous screen glides cleanly back from slightly right.
      */
     fun sharedAxisEnter(forward: Boolean): EnterTransition = if (forward) {
-        slideInHorizontally(
-            animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerate)
-        ) { fullWidth -> (fullWidth * 0.28f).toInt().coerceAtLeast(36) } +
-            scaleIn(
-                initialScale = 0.975f,
-                animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerate)
-            ) +
-            fadeIn(tween(ENTER_MS / 2, delayMillis = 20))
+        slideInHorizontally(enterOffsetSpec) { fullWidth -> (fullWidth * 0.24f).toInt().coerceAtLeast(30) } +
+            scaleIn(initialScale = 0.98f, animationSpec = enterFloatSpec) +
+            fadeIn(enterFloatSpec)
     } else {
-        // Pop enter: underlying screen revealed from slightly right as top card slides LEFT.
-        slideInHorizontally(
-            animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerate)
-        ) { fullWidth -> (fullWidth * 0.20f).toInt().coerceAtLeast(24) } +
-            scaleIn(
-                initialScale = 0.935f,
-                animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerate)
-            ) +
-            fadeIn(tween(ENTER_MS * 2 / 3, easing = EmphasizedDecelerate), initialAlpha = 0.55f)
+        slideInHorizontally(enterOffsetSpec) { fullWidth -> (fullWidth * 0.18f).toInt().coerceAtLeast(22) } +
+            scaleIn(initialScale = 0.955f, animationSpec = enterFloatSpec) +
+            fadeIn(enterFloatSpec, initialAlpha = 0.62f)
     }
 
     fun sharedAxisExit(forward: Boolean): ExitTransition = if (forward) {
-        slideOutHorizontally(
-            animationSpec = tween(EXIT_MS, easing = EmphasizedAccelerate)
-        ) { fullWidth -> -(fullWidth * 0.16f).toInt().coerceAtLeast(20) } +
-            scaleOut(
-                targetScale = 0.945f,
-                animationSpec = tween(EXIT_MS, easing = EmphasizedAccelerate)
-            ) +
-            fadeOut(tween(EXIT_MS, easing = EmphasizedAccelerate), targetAlpha = 0.62f)
+        slideOutHorizontally(exitOffsetSpec) { fullWidth -> -(fullWidth * 0.14f).toInt().coerceAtLeast(18) } +
+            scaleOut(targetScale = 0.96f, animationSpec = exitFloatSpec) +
+            fadeOut(exitFloatSpec, targetAlpha = 0.68f)
     } else {
-        // Pop exit: outgoing screen peels LEFT and shrinks smoothly like a card.
-        slideOutHorizontally(
-            animationSpec = tween(EXIT_MS, easing = EmphasizedAccelerate)
-        ) { fullWidth -> -(fullWidth * 0.58f).toInt().coerceAtLeast(48) } +
-            scaleOut(
-                targetScale = PredictiveBackDefaults.CARD_MIN_SCALE,
-                animationSpec = tween(EXIT_MS, easing = EmphasizedAccelerate)
-            ) +
-            fadeOut(tween(EXIT_MS, easing = EmphasizedAccelerate))
+        slideOutHorizontally(exitOffsetSpec) { fullWidth -> -(fullWidth * 0.56f).toInt().coerceAtLeast(48) } +
+            scaleOut(targetScale = PredictiveBackDefaults.CARD_MIN_SCALE, animationSpec = exitFloatSpec) +
+            fadeOut(exitFloatSpec)
     }
 
-    /** Silky album open transition shared by TeleDrive & G-photos galleries. */
+    /** Ultra-smooth album open/close transitions shared by TeleDrive & G-photos galleries. */
     fun albumEnter(): EnterTransition =
-        scaleIn(
-            initialScale = 0.90f,
-            animationSpec = tween(ALBUM_ENTER_MS, easing = FluidAlbumEasing)
-        ) +
-            slideInVertically(
-                animationSpec = tween(ALBUM_ENTER_MS, easing = FluidAlbumEasing)
-            ) { fullHeight -> (fullHeight * 0.05f).toInt().coerceAtLeast(18) } +
-            fadeIn(tween(ALBUM_ENTER_MS / 2, easing = FluidAlbumEasing))
+        scaleIn(initialScale = 0.93f, animationSpec = albumEnterFloatSpec) +
+            slideInVertically(albumEnterOffsetSpec) { fullHeight -> (fullHeight * 0.04f).toInt().coerceAtLeast(14) } +
+            fadeIn(albumEnterFloatSpec)
 
     fun albumExit(): ExitTransition =
-        scaleOut(
-            targetScale = 0.94f,
-            animationSpec = tween(ALBUM_EXIT_MS, easing = EmphasizedAccelerate)
-        ) +
-            fadeOut(tween(ALBUM_EXIT_MS / 2, easing = EmphasizedAccelerate), targetAlpha = 0.45f)
+        scaleOut(targetScale = 0.96f, animationSpec = albumExitFloatSpec) +
+            fadeOut(albumExitFloatSpec, targetAlpha = 0.50f)
 
     fun albumPopEnter(): EnterTransition =
-        scaleIn(
-            initialScale = 0.94f,
-            animationSpec = tween(ALBUM_ENTER_MS, easing = FluidAlbumEasing)
-        ) +
-            fadeIn(tween(ALBUM_ENTER_MS * 2 / 3, easing = FluidAlbumEasing), initialAlpha = 0.55f)
+        scaleIn(initialScale = 0.955f, animationSpec = albumEnterFloatSpec) +
+            fadeIn(albumEnterFloatSpec, initialAlpha = 0.60f)
 
-    /** Album close transition: shrinks gently and slides LEFT like a predictive-back card. */
     fun albumPopExit(): ExitTransition =
-        slideOutHorizontally(
-            animationSpec = tween(ALBUM_EXIT_MS, easing = EmphasizedAccelerate)
-        ) { fullWidth -> -(fullWidth * 0.34f).toInt().coerceAtLeast(36) } +
-            scaleOut(
-                targetScale = 0.88f,
-                animationSpec = tween(ALBUM_EXIT_MS, easing = EmphasizedAccelerate)
-            ) +
-            fadeOut(tween(ALBUM_EXIT_MS, easing = EmphasizedAccelerate))
+        slideOutHorizontally(albumExitOffsetSpec) { fullWidth -> -(fullWidth * 0.28f).toInt().coerceAtLeast(28) } +
+            scaleOut(targetScale = 0.91f, animationSpec = albumExitFloatSpec) +
+            fadeOut(albumExitFloatSpec)
 
     fun fadeThroughEnter(): EnterTransition =
-        fadeIn(tween(ENTER_MS / 2, delayMillis = EXIT_MS / 3)) +
-            scaleIn(
-                initialScale = 0.95f,
-                animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerate)
-            )
+        fadeIn(enterFloatSpec) +
+            scaleIn(initialScale = 0.96f, animationSpec = enterFloatSpec)
 
-    fun fadeThroughExit(): ExitTransition = fadeOut(tween(EXIT_MS / 2))
+    fun fadeThroughExit(): ExitTransition = fadeOut(exitFloatSpec)
 
     fun tabEnterVertical(forward: Boolean): EnterTransition =
-        slideInVertically(
-            animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerate)
-        ) { fullHeight -> if (forward) fullHeight else -fullHeight } +
-            fadeIn(tween(ENTER_MS / 2))
+        slideInVertically(enterOffsetSpec) { fullHeight -> if (forward) fullHeight else -fullHeight } +
+            fadeIn(enterFloatSpec)
 
     fun tabExitVertical(forward: Boolean): ExitTransition =
-        slideOutVertically(
-            animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerate)
-        ) { fullHeight -> if (forward) -fullHeight else fullHeight } +
-            fadeOut(tween(ENTER_MS / 2))
+        slideOutVertically(exitOffsetSpec) { fullHeight -> if (forward) -fullHeight else fullHeight } +
+            fadeOut(exitFloatSpec)
 
     fun tabEnter(forward: Boolean): EnterTransition =
-        slideInHorizontally(
-            animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerate)
-        ) { fullWidth ->
-            val offset = (fullWidth * 0.14f).toInt().coerceAtLeast(24)
+        slideInHorizontally(enterOffsetSpec) { fullWidth ->
+            val offset = (fullWidth * 0.12f).toInt().coerceAtLeast(20)
             if (forward) offset else -offset
         } +
-            scaleIn(
-                initialScale = 0.965f,
-                animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerate)
-            ) +
-            fadeIn(tween(ENTER_MS * 2 / 3))
+            scaleIn(initialScale = 0.975f, animationSpec = enterFloatSpec) +
+            fadeIn(enterFloatSpec)
 
     fun tabExit(forward: Boolean): ExitTransition =
-        slideOutHorizontally(
-            animationSpec = tween(EXIT_MS, easing = EmphasizedAccelerate)
-        ) { fullWidth ->
-            val offset = (fullWidth * 0.12f).toInt().coerceAtLeast(20)
+        slideOutHorizontally(exitOffsetSpec) { fullWidth ->
+            val offset = (fullWidth * 0.10f).toInt().coerceAtLeast(18)
             if (forward) -offset else offset
         } +
-            scaleOut(
-                targetScale = 0.965f,
-                animationSpec = tween(EXIT_MS, easing = EmphasizedAccelerate)
-            ) +
-            fadeOut(tween(EXIT_MS))
+            scaleOut(targetScale = 0.975f, animationSpec = exitFloatSpec) +
+            fadeOut(exitFloatSpec)
 
-    /** Fluent photo/video viewer open & close transitions. */
+    /** Lightweight, silky photo/video viewer open & close transitions. */
     fun previewEnter(): EnterTransition =
-        fadeIn(tween(PREVIEW_ENTER_MS / 2, easing = FluidAlbumEasing)) +
-            scaleIn(
-                initialScale = 0.85f,
-                animationSpec = tween(PREVIEW_ENTER_MS, easing = FluidAlbumEasing)
-            )
+        fadeIn(previewEnterFloatSpec) +
+            scaleIn(initialScale = 0.90f, animationSpec = previewEnterFloatSpec)
 
     fun previewExit(): ExitTransition =
-        fadeOut(tween(PREVIEW_EXIT_MS, easing = EmphasizedAccelerate)) +
-            scaleOut(
-                targetScale = 0.86f,
-                animationSpec = tween(PREVIEW_EXIT_MS, easing = EmphasizedAccelerate)
-            )
+        fadeOut(previewExitFloatSpec) +
+            scaleOut(targetScale = 0.91f, animationSpec = previewExitFloatSpec)
 
     fun AnimatedContentTransitionScope<NavBackStackEntry>.isPeerSwitch(): Boolean =
         initialState.isTopLevel() && targetState.isTopLevel()
