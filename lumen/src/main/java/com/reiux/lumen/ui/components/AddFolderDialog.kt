@@ -14,6 +14,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
+import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -190,7 +191,7 @@ fun AddFolderDialog(
                             Spacer(modifier = Modifier.height(14.dp))
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerHighest
                             ) {
                                 Row(
@@ -257,7 +258,7 @@ fun AddFolderDialog(
                             label = { Text(stringResource(R.string.add_folder_folder_name)) },
                             placeholder = { Text(stringResource(R.string.add_folder_hint_name)) },
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             singleLine = true
                         )
 
@@ -361,7 +362,7 @@ fun AddFolderDialog(
                         Spacer(modifier = Modifier.height(10.dp))
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHighest
                         ) {
                             Row(
@@ -401,7 +402,7 @@ fun AddFolderDialog(
                         label = { Text(stringResource(R.string.add_folder_folder_name)) },
                         placeholder = { Text(stringResource(R.string.add_folder_hint_name)) },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         singleLine = true
                     )
 
@@ -518,7 +519,8 @@ private fun DeleteAfterBackupOptionRow(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        color = containerColor
+        color = containerColor,
+        border = if (checked) BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)) else ColorOsStyle.glassBorder(emphasized = false)
     ) {
         Row(
             modifier = Modifier
