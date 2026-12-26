@@ -50,64 +50,32 @@ Explore your full Google Photos & Teledrive library and back up privately in one
 
 ## Screenshots
 
-<div align="center">
+### TeleDrive
 
+<div align="center">
 <table>
   <tr>
-    <td align="center" width="33%">
-      <img src=".github/screenshots/01_teledrive_home.jpg" width="100%" alt="RustySend screenshot 1" />
-    </td>
-    <td align="center" width="33%">
-      <img src=".github/screenshots/02_appearance_theme.jpg" width="100%" alt="RustySend screenshot 2" />
-    </td>
-    <td align="center" width="33%">
-      <img src=".github/screenshots/03_appearance_glass.jpg" width="100%" alt="RustySend screenshot 3" />
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%">
-      <img src=".github/screenshots/04_gallery_sort_menu.jpg" width="100%" alt="RustySend screenshot 4" />
-    </td>
-    <td align="center" width="33%">
-      <img src=".github/screenshots/05_media_viewer.jpg" width="100%" alt="RustySend screenshot 5" />
-    </td>
-    <td align="center" width="33%">
-      <img src=".github/screenshots/06_file_info_sheet.jpg" width="100%" alt="RustySend screenshot 6" />
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%">
-      <img src=".github/screenshots/07_rename_glass_dialog.jpg" width="100%" alt="RustySend screenshot 7" />
-    </td>
-    <td align="center" width="33%">
-      <img src=".github/screenshots/08_gphotos_workspace.jpg" width="100%" alt="RustySend screenshot 8" />
-    </td>
-    <td align="center" width="33%">
-      <img src=".github/screenshots/09_gphotos_settings.jpg" width="100%" alt="RustySend screenshot 9" />
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%">
-      <img src=".github/screenshots/10_live_island_gphotos.jpg" width="100%" alt="RustySend screenshot 10" />
-    </td>
-    <td align="center" width="33%">
-      <img src=".github/screenshots/11_gphotos_uploading.jpg" width="100%" alt="RustySend screenshot 11" />
-    </td>
-    <td align="center" width="33%">
-      <img src=".github/screenshots/12_live_island_dual_upload.jpg" width="100%" alt="RustySend screenshot 12" />
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%">
-      <img src=".github/screenshots/13_live_alert_notification.jpg" width="100%" alt="RustySend screenshot 13" />
-    </td>
-    <td align="center" width="33%">
-      <img src=".github/screenshots/14_gphotos_gallery.jpg" width="100%" alt="RustySend screenshot 14" />
-    </td>
-    <td width="33%"></td>
+    <td align="center" width="20%"><img src=".github/screenshots/teledrive/01_home.jpg" width="100%" alt="The Cloud TeleDrive" /></td>
+    <td align="center" width="20%"><img src=".github/screenshots/teledrive/02_home_transfer.jpg" width="100%" alt="The Cloud TeleDrive" /></td>
+    <td align="center" width="20%"><img src=".github/screenshots/teledrive/03_backup_activity.jpg" width="100%" alt="The Cloud TeleDrive" /></td>
+    <td align="center" width="20%"><img src=".github/screenshots/teledrive/04_files.jpg" width="100%" alt="The Cloud TeleDrive" /></td>
+    <td align="center" width="20%"><img src=".github/screenshots/teledrive/05_gallery.png" width="100%" alt="The Cloud TeleDrive" /></td>
   </tr>
 </table>
+</div>
 
+### G-photos
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center" width="20%"><img src=".github/screenshots/gphotos/01_home_uploading.jpg" width="100%" alt="The Cloud G-photos" /></td>
+    <td align="center" width="20%"><img src=".github/screenshots/gphotos/02_backup_activity.jpg" width="100%" alt="The Cloud G-photos" /></td>
+    <td align="center" width="20%"><img src=".github/screenshots/gphotos/03_home_light.jpg" width="100%" alt="The Cloud G-photos" /></td>
+    <td align="center" width="20%"><img src=".github/screenshots/gphotos/04_gallery_light.jpg" width="100%" alt="The Cloud G-photos" /></td>
+    <td align="center" width="20%"><img src=".github/screenshots/gphotos/05_backup_folders_light.jpg" width="100%" alt="The Cloud G-photos" /></td>
+  </tr>
+</table>
 </div>
 
 
