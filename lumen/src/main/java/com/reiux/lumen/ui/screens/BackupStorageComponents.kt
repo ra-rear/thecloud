@@ -145,14 +145,12 @@ internal fun GPhotosStorageSheet(
                     }
                 }
             }
-            if (statusNote != null) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = statusNote,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = statusNote,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
             Spacer(Modifier.height(12.dp))
             if (quota != null) {
                 val frac = (quota.totalUsedBytes.toFloat() / quota.totalAvailableBytes.coerceAtLeast(1L)).coerceIn(0f, 1f)

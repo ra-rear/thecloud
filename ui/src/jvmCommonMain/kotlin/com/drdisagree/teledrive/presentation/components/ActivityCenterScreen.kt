@@ -63,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -708,16 +709,21 @@ private fun ActivityTabBody(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (content.failedCount > 0 && content.onRetryFailed != null) {
-                    Text(
-                        text = "Retry (${content.failedCount})",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.error,
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(50))
                             .clickable(role = Role.Button, onClick = content.onRetryFailed)
-                            .padding(horizontal = 6.dp, vertical = 3.dp)
-                    )
+                    ) {
+                        Text(
+                            text = "Retry failed (${content.failedCount})",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                 }
                 if (content.hasClearable && content.onClear != null) {
                     Text(
@@ -762,6 +768,12 @@ private fun ActivityTabBody(
                 }
             }
         } else if (content.recentItems.isNotEmpty()) {
+            var dismissedIds by remember(sectionTitle) { mutableStateOf(emptySet<String>()) }
+            val visibleRecent = remember(content.recentItems, dismissedIds) {
+                content.recentItems.filter { it.id !in dismissedIds }
+            }
+            val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+            if (visibleRecent.isNotEmpty()) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -769,7 +781,7 @@ private fun ActivityTabBody(
                 border = auroraBorder()
             ) {
                 Column {
-                    content.recentItems.forEachIndexed { idx, item ->
+                    visibleRecent.forEachIndexed { idx, item ->
                         val (statusIcon, statusTint) = when (item.status) {
                             BackupActivityStatus.COMPLETED -> Icons.Filled.CheckCircle to Color(0xFF10B981)
                             BackupActivityStatus.RUNNING -> emptyIcon to MaterialTheme.colorScheme.primary
@@ -778,6 +790,17 @@ private fun ActivityTabBody(
                             BackupActivityStatus.QUEUED -> Icons.Filled.History to MaterialTheme.colorScheme.onSurfaceVariant
                             BackupActivityStatus.CANCELLED -> Icons.Filled.Close to MaterialTheme.colorScheme.onSurfaceVariant
                         }
+                        val canDismiss = item.status == BackupActivityStatus.COMPLETED ||
+                            item.status == BackupActivityStatus.CANCELLED ||
+                            item.status == BackupActivityStatus.FAILED
+                        val dismissState = androidx.compose.material3.rememberSwipeToDismissBoxState()
+                        LaunchedEffect(dismissState.currentValue) {
+                            if (canDismiss && dismissState.currentValue != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                dismissedIds = dismissedIds + item.id
+                            }
+                        }
+                        val rowBody: @Composable () -> Unit = {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -823,7 +846,33 @@ private fun ActivityTabBody(
                                 modifier = Modifier.size(16.dp)
                             )
                         }
-                        if (idx < content.recentItems.lastIndex) {
+                        }
+                        if (canDismiss) {
+                            androidx.compose.material3.SwipeToDismissBox(
+                                state = dismissState,
+                                enableDismissFromStartToEnd = false,
+                                backgroundContent = {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f))
+                                            .padding(horizontal = 18.dp),
+                                        contentAlignment = Alignment.CenterEnd
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Close,
+                                            contentDescription = "Dismiss",
+                                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                },
+                                content = { rowBody() }
+                            )
+                        } else {
+                            rowBody()
+                        }
+                        if (idx < visibleRecent.lastIndex) {
                             HorizontalDivider(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
                                 modifier = Modifier.padding(horizontal = 13.dp)
@@ -831,6 +880,7 @@ private fun ActivityTabBody(
                         }
                     }
                 }
+            }
             }
         }
     }

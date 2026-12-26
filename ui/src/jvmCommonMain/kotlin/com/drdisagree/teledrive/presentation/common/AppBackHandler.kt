@@ -32,6 +32,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -95,11 +97,20 @@ fun AppPredictiveBackHandler(
     onBack: () -> Unit
 ) {
     val currentOnBack by rememberUpdatedState(onBack)
+    val haptic = LocalHapticFeedback.current
     PredictiveBackHandler(enabled = enabled) { progressFlow ->
+        var ticked = false
         try {
             progressFlow.collect { event ->
+                val p = event.progress.coerceIn(0f, 1f)
                 state.swipeEdge = event.swipeEdge
-                state.progress.snapTo(event.progress.coerceIn(0f, 1f))
+                state.progress.snapTo(p)
+                if (!ticked && p >= 0.45f) {
+                    ticked = true
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                } else if (ticked && p < 0.35f) {
+                    ticked = false
+                }
             }
             state.progress.animateTo(
                 targetValue = 1f,

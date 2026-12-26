@@ -553,7 +553,7 @@ private fun GlassBarContainer(
             color = ColorOsStyle.cardContainerColor(MaterialTheme.colorScheme.surfaceContainer),
             contentColor = MaterialTheme.colorScheme.onSurface,
             border = ColorOsStyle.glassBorder(emphasized = liquidGlass),
-            shadowElevation = if (liquidGlass) 8.dp else 4.dp,
+            shadowElevation = 0.dp,
             content = content
         )
         return

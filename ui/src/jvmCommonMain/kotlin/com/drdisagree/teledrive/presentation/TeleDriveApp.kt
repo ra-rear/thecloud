@@ -82,6 +82,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -603,7 +606,7 @@ private fun MainScaffold(
     LaunchedEffect(Unit) {
         driveMissing.collect {
             val graphReady = withTimeoutOrNull(NAV_READY_TIMEOUT_MS.milliseconds) {
-                while (navController.currentBackStackEntry == null) delay(NAV_READY_POLL_MS.milliseconds)
+                snapshotFlow { navController.currentBackStackEntry }.filterNotNull().first()
                 true
             } == true
             if (graphReady) navController.navigate(Route.Channels)
@@ -613,7 +616,7 @@ private fun MainScaffold(
     LaunchedEffect(onboardingComplete) {
         if (onboardingComplete) return@LaunchedEffect
         val graphReady = withTimeoutOrNull(NAV_READY_TIMEOUT_MS.milliseconds) {
-            while (navController.currentBackStackEntry == null) delay(NAV_READY_POLL_MS.milliseconds)
+            snapshotFlow { navController.currentBackStackEntry }.filterNotNull().first()
             true
         } == true
         if (!graphReady) return@LaunchedEffect
@@ -628,7 +631,7 @@ private fun MainScaffold(
         if (!onboardingComplete) return@LaunchedEffect
 
         val graphReady = withTimeoutOrNull(NAV_READY_TIMEOUT_MS.milliseconds) {
-            while (navController.currentBackStackEntry == null) delay(NAV_READY_POLL_MS.milliseconds)
+            snapshotFlow { navController.currentBackStackEntry }.filterNotNull().first()
             true
         } == true
         if (!graphReady) return@LaunchedEffect
@@ -1125,4 +1128,3 @@ internal fun navigateTopLevel(
 private const val BAR_SLIDE_MS = 450
 
 private const val NAV_READY_TIMEOUT_MS = 5_000L
-private const val NAV_READY_POLL_MS = 50L

@@ -759,6 +759,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                         needsWebAuthEmail = null
                     )
                 }
+                prefetchThumbnails(page.items.take(15).map { it.gridThumbUrl(_uiState.value.thumbnailQuality.thumbPx) })
             }.onFailure { err ->
                 LumenLogger.w("GPhotosGallery") { "Load failed: ${err.message}" }
                 handleLoadError(account.email, err, isMore = false)
@@ -850,10 +851,26 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                             needsWebAuthEmail = null
                         )
                     }
+                    prefetchThumbnails(page.albums.take(12).map { it.coverThumbUrl(520) })
                 }
                 .onFailure { err ->
                     handleLoadError(account.email, err, isMore = false)
                 }
+        }
+    }
+
+    private fun prefetchThumbnails(urls: List<String>) {
+        if (urls.isEmpty()) return
+        val ctx = getApplication<Application>()
+        val loader = authenticatedImageLoader
+        urls.forEach { url ->
+            if (url.isNotBlank()) {
+                loader.enqueue(
+                    coil3.request.ImageRequest.Builder(ctx)
+                        .data(url)
+                        .build()
+                )
+            }
         }
     }
 

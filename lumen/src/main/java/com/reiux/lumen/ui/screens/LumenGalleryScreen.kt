@@ -149,6 +149,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -269,11 +271,20 @@ fun LumenGalleryScreen(
     val imageLoader = galleryViewModel.authenticatedImageLoader
 
     val gridPrefetch = remember { LazyGridPrefetchStrategy(nestedPrefetchItemCount = 6) }
-    val gridState = rememberLazyGridState(prefetchStrategy = gridPrefetch)
+    val allGridState = rememberLazyGridState(prefetchStrategy = gridPrefetch)
+    val photosGridState = rememberLazyGridState()
+    val videosGridState = rememberLazyGridState()
+    val albumDrilldownGridState = rememberLazyGridState()
     val albumsGridState = rememberLazyGridState()
-    // Pause backdrop recording (this screen's scaffold backdrop via GlassScaffold param,
-    // and the host nav backdrop via the flag below) while either grid scrolls: recording
-    // the whole content into a GraphicsLayer every frame double-rasters the grid.
+    val gridState = when {
+        state.isAlbumDrilldown -> albumDrilldownGridState
+        state.tab == GPhotosGalleryTab.PHOTOS -> photosGridState
+        state.tab == GPhotosGalleryTab.VIDEOS -> videosGridState
+        else -> allGridState
+    }
+    var viewerOriginRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val galleryHaptic = LocalHapticFeedback.current
+    // Pause backdrop recording while any grid scrolls or while tabs/albums transition.
     val hostGlassBackdrop = LocalGlassBackdrop.current
     val galleryScrolling = gridState.isScrollInProgress || albumsGridState.isScrollInProgress
     SideEffect {
@@ -925,12 +936,28 @@ fun LumenGalleryScreen(
                 ) {
                 PullToRefreshBox(
                     isRefreshing = state.refreshing,
-                    onRefresh = { galleryViewModel.reload(forceRefresh = true) },
+                    onRefresh = {
+                        galleryHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        galleryViewModel.reload(forceRefresh = true)
+                    },
                     modifier = Modifier.fillMaxSize()
                 ) {
                     if (activeTab == GPhotosGalleryTab.ALBUMS && !isViewingAlbum) {
-                        when {
-                            state.loading && state.albums.isEmpty() -> {
+                        val albumsStage = when {
+                            state.loading && state.albums.isEmpty() -> "loading"
+                            state.error != null && state.albums.isEmpty() -> "error"
+                            state.albums.isEmpty() -> "empty"
+                            else -> "content"
+                        }
+                        AnimatedContent(
+                            targetState = albumsStage,
+                            transitionSpec = {
+                                fadeIn(tween(220)) togetherWith fadeOut(tween(150))
+                            },
+                            label = "albumsStageCrossfade"
+                        ) { stage ->
+                        when (stage) {
+                            "loading" -> {
                                 CollectionSkeleton(
                                     columns = 2,
                                     contentPadding = PaddingValues(
@@ -945,7 +972,7 @@ fun LumenGalleryScreen(
                                 )
                             }
 
-                            state.error != null && state.albums.isEmpty() -> {
+                            "error" -> {
                                 ErrorState(
                                     message = state.error ?: "Unable to load albums",
                                     onRetry = { galleryViewModel.reload(forceRefresh = true) },
@@ -953,7 +980,7 @@ fun LumenGalleryScreen(
                                 )
                             }
 
-                            state.albums.isEmpty() -> {
+                            "empty" -> {
                                 EmptyState(
                                     icon = Icons.Outlined.PhotoLibrary,
                                     title = "No albums found",
@@ -978,7 +1005,8 @@ fun LumenGalleryScreen(
                                 ) {
                                     itemsIndexed(
                                         items = state.albums,
-                                        key = { _, a -> a.mediaKey }
+                                        key = { _, a -> a.mediaKey },
+                                        contentType = { _, _ -> "album" }
                                     ) { _, album ->
                                         GPhotosAlbumCard(
                                             album = album,
@@ -987,7 +1015,10 @@ fun LumenGalleryScreen(
                                         )
                                     }
                                     if (state.loadingMore) {
-                                        item(span = { GridItemSpan(maxLineSpan) }) {
+                                        item(
+                                            span = { GridItemSpan(maxLineSpan) },
+                                            contentType = "loader"
+                                        ) {
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -1000,6 +1031,7 @@ fun LumenGalleryScreen(
                                     }
                                 }
                             }
+                        }
                         }
                     } else {
                         val visibleItems = state.visibleItems
@@ -1107,7 +1139,13 @@ fun LumenGalleryScreen(
                                     itemsIndexed(
                                         items = rows,
                                         key = { _, row -> row.key },
-                                        contentType = { _, row -> if (row is WebGalleryRow.DayHeader) 0 else 1 },
+                                        contentType = { _, row ->
+                                            when {
+                                                row is WebGalleryRow.DayHeader -> "header"
+                                                row is WebGalleryRow.Media && row.item.isVideo -> "video"
+                                                else -> "photo"
+                                            }
+                                        },
                                         span = { _, row ->
                                             if (row is WebGalleryRow.DayHeader) GridItemSpan(maxLineSpan) else GridItemSpan(1)
                                         }
@@ -1125,10 +1163,11 @@ fun LumenGalleryScreen(
                                                     state.gridColumns == 3 -> minOf(state.thumbnailQuality.thumbPx, 480)
                                                     else -> state.thumbnailQuality.thumbPx
                                                 },
-                                                onClick = {
+                                                onClickWithBounds = { bounds ->
                                                     if (state.selectionMode) {
                                                         galleryViewModel.toggleSelection(row.item.mediaKey)
                                                     } else {
+                                                        viewerOriginRect = bounds
                                                         galleryViewModel.openViewer(row.mediaIndex)
                                                     }
                                                 },
@@ -1257,6 +1296,7 @@ fun LumenGalleryScreen(
         GPhotosFullscreenViewer(
             items = viewerItems,
             initialIndex = viewerIdx,
+            originBounds = viewerOriginRect,
             account = selectedAccount,
             imageLoader = imageLoader,
             fastVideoUrlsFor = { item -> galleryViewModel.fastVideoUrlsFor(item) },
@@ -1389,18 +1429,27 @@ private fun GPhotosGridTile(
     selectionMode: Boolean,
     imageLoader: ImageLoader,
     thumbPx: Int,
-    onClick: () -> Unit,
+    onClickWithBounds: (androidx.compose.ui.geometry.Rect?) -> Unit,
     onLongClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    var tileBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     Box(
         modifier = Modifier
             .aspectRatio(1f)
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) {
+                    val pos = coords.positionInWindow()
+                    tileBounds = androidx.compose.ui.geometry.Rect(
+                        pos.x, pos.y, pos.x + coords.size.width, pos.y + coords.size.height
+                    )
+                }
+            }
             .colorOsSpringPress(0.95f)
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .combinedClickable(
-                onClick = onClick,
+                onClick = { onClickWithBounds(tileBounds) },
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onLongClick()
@@ -1537,6 +1586,7 @@ private fun GPhotosAlbumCard(
 private fun GPhotosFullscreenViewer(
     items: List<GooglePhotosWebItem>,
     initialIndex: Int,
+    originBounds: androidx.compose.ui.geometry.Rect? = null,
     account: GoogleAccount?,
     imageLoader: ImageLoader,
     fastVideoUrlsFor: (GooglePhotosWebItem) -> List<String>,
@@ -1653,10 +1703,25 @@ private fun GPhotosFullscreenViewer(
                         .fillMaxSize()
                         .graphicsLayer {
                             val t = viewerOpenProgress.value
-                            val s = 0.90f + 0.10f * t
-                            scaleX = s
-                            scaleY = s
-                            alpha = t.coerceIn(0f, 1f)
+                            val origin = originBounds
+                            if (origin != null && size.width > 0f && size.height > 0f) {
+                                val startScale = (origin.width / size.width).coerceIn(0.18f, 0.92f)
+                                val s = startScale + (1f - startScale) * t
+                                val dx = (origin.center.x - size.width * 0.5f) * (1f - t)
+                                val dy = (origin.center.y - size.height * 0.5f) * (1f - t)
+                                scaleX = s
+                                scaleY = s
+                                translationX = dx
+                                translationY = dy
+                                val cornerPx = ((1f - t) * 20.dp.toPx()).coerceAtLeast(0f)
+                                shape = RoundedCornerShape(cornerPx)
+                                clip = t < 0.995f
+                            } else {
+                                val s = 0.90f + 0.10f * t
+                                scaleX = s
+                                scaleY = s
+                            }
+                            alpha = (t * 1.35f).coerceIn(0f, 1f)
                         }
                         .background(Color.Black)
                 ) {

@@ -963,20 +963,20 @@ class GooglePhotosWebClient(context: Context) {
         onProgress: (GPhotosLibraryCounts) -> Unit = {}
     ): GPhotosLibraryCounts {
         val incrementalMode = existing?.isExact == true && !existing.newestLibraryKey.isNullOrBlank()
-        if (incrementalMode) {
-            return runIncrementalCount(account, existing!!, pageSize, includeArchive, onProgress)
+        if (incrementalMode && existing != null) {
+            return runIncrementalCount(account, existing, pageSize, includeArchive, onProgress)
         }
 
-        val resuming = existing != null && !existing.isExact && !existing.resumeCursor.isNullOrBlank()
+        val resumeState = existing?.takeIf { !it.isExact && !it.resumeCursor.isNullOrBlank() }
         val seenKeys = HashSet<String>(1024)
-        var libPhotos = if (resuming) existing!!.photosCount else 0
-        var libVideos = if (resuming) existing!!.videosCount else 0
-        var archPhotos = if (resuming) existing!!.archivedPhotosCount else 0
-        var archVideos = if (resuming) existing!!.archivedVideosCount else 0
-        var inlinePhotosBytes = if (resuming) existing!!.inlinePhotosBytes else 0L
-        var inlineVideosBytes = if (resuming) existing!!.inlineVideosBytes else 0L
-        var newestLibKey = if (resuming) existing!!.newestLibraryKey else null
-        var newestArchKey = if (resuming) existing!!.newestArchiveKey else null
+        var libPhotos = resumeState?.photosCount ?: 0
+        var libVideos = resumeState?.videosCount ?: 0
+        var archPhotos = resumeState?.archivedPhotosCount ?: 0
+        var archVideos = resumeState?.archivedVideosCount ?: 0
+        var inlinePhotosBytes = resumeState?.inlinePhotosBytes ?: 0L
+        var inlineVideosBytes = resumeState?.inlineVideosBytes ?: 0L
+        var newestLibKey = resumeState?.newestLibraryKey
+        var newestArchKey = resumeState?.newestArchiveKey
         var pagesFetched = 0
 
         suspend fun scanSource(
@@ -1046,14 +1046,14 @@ class GooglePhotosWebClient(context: Context) {
             return exhausted
         }
 
-        val resumeInArchive = resuming && existing!!.resumeInArchive
+        val resumeInArchive = resumeState?.resumeInArchive == true
         val libraryExhausted = if (resumeInArchive) {
             true
         } else {
             scanSource(
                 WebLibrarySource.LIBRARY,
                 isArchive = false,
-                startCursor = if (resuming) existing!!.resumeCursor else null
+                startCursor = resumeState?.resumeCursor
             )
         }
 
@@ -1062,7 +1062,7 @@ class GooglePhotosWebClient(context: Context) {
                 scanSource(
                     WebLibrarySource.ARCHIVE,
                     isArchive = true,
-                    startCursor = if (resumeInArchive) existing!!.resumeCursor else null
+                    startCursor = if (resumeInArchive) resumeState.resumeCursor else null
                 )
             }.onFailure { err ->
                 if (err is kotlinx.coroutines.CancellationException) throw err
