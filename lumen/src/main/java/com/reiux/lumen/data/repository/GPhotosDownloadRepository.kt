@@ -234,11 +234,12 @@ class GPhotosDownloadRepository(
             .filter { it.item.mediaKey in failed }
             .map { PendingItem(it.item) }
         if (retryItems.isEmpty()) return false
-        batch = Batch(previous.accountEmail, previous.album, previous.folder, retryItems.toMutableList())
+        val retryBatch = Batch(previous.accountEmail, previous.album, previous.folder, retryItems.toMutableList())
+        batch = retryBatch
         paused = false
         cancelledItems.clear()
         persist()
-        publishRun(batch!!)
+        publishRun(retryBatch)
         LumenDownloadTracker.start(retryItems.size)
         startService()
         running = true

@@ -2077,7 +2077,7 @@ class UploadRepository(
 
         val (albumMode, customName, customNickname) = if (item.targetAlbumMode != com.reiux.lumen.data.model.AlbumTargetMode.NONE) {
             Triple(item.targetAlbumMode, item.customAlbumName, item.customAlbumNickname)
-        } else if (overrideApplies && activeOverride != null) {
+        } else if (overrideApplies) {
             Triple(com.reiux.lumen.data.model.AlbumTargetMode.CUSTOM_NAME, activeOverride.albumTitle, null)
         } else {
             val folders = settingsRepository.getFoldersForAccount(accountEmail)
