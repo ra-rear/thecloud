@@ -3,6 +3,7 @@ package com.drdisagree.teledrive.presentation.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.drdisagree.teledrive.core.common.AppResult
+import com.drdisagree.teledrive.core.files.FileImporter
 import com.drdisagree.teledrive.core.network.NetworkMonitor
 import com.drdisagree.teledrive.core.network.NetworkStatus
 import com.drdisagree.teledrive.core.permissions.PermissionChecker
@@ -69,7 +70,8 @@ class HomeViewModel(
     private val channelRepository: ChannelRepository,
     private val powerMonitor: PowerMonitor,
     private val folderDao: FolderDao,
-    private val publishScheduler: PublishScheduler
+    private val publishScheduler: PublishScheduler,
+    private val fileImporter: FileImporter
 ) : ViewModel() {
 
     private val missingPermissions = MutableStateFlow(permissionChecker.missingCritical())
@@ -242,6 +244,43 @@ class HomeViewModel(
     val pausedTransfers: StateFlow<List<TransferTask>> =
         transferRepository.observeSection(TransferSection.PAUSED, 20)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val recentTransfers: StateFlow<List<TransferTask>> = combine(
+        transferRepository.observeSection(TransferSection.ACTIVE, 10),
+        transferRepository.observeSection(TransferSection.PAUSED, 10),
+        transferRepository.observeSection(TransferSection.FAILED, 10),
+        transferRepository.observeSection(TransferSection.COMPLETED, 10)
+    ) { active, paused, failed, completed ->
+        (active + paused + failed + completed)
+            .distinctBy { it.id }
+            .sortedByDescending { it.updatedAt }
+            .take(12)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun importAndUpload(uris: List<String>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            var queued = 0
+            for (uri in uris) {
+                for (source in fileImporter.expand(uri)) {
+                    val destination = fileRepository.resolveImportFolder(source.relativeFolder, null)
+                    val file = fileImporter.import(source.reference) ?: continue
+                    val result = fileRepository.importLocalFile(file.path, destination, file.name)
+                    if (result is AppResult.Success && !result.value.hasRemoteCopy) {
+                        transferRepository.enqueueUpload(result.value.id)
+                        queued++
+                    } else if (result is AppResult.Failure) {
+                        fileImporter.discard(file)
+                    }
+                }
+            }
+            if (queued > 0) {
+                _messages.tryEmit(
+                    UiText.PluralResource(Res.plurals.home_queued_files, queued, queued)
+                )
+            }
+        }
+    }
 
     fun pauseAllTransfers() {
         viewModelScope.launch { transferRepository.pauseAll() }

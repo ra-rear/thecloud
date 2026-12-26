@@ -85,7 +85,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
-import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -1063,7 +1062,8 @@ private fun GPhotosHeroActionCard(
                     LiquidGlassProgressBar(
                         progress = { progress },
                         color = accent,
-                        height = 5.dp
+                        height = 5.dp,
+                        active = !isPaused
                     )
                 }
             }
@@ -1256,35 +1256,41 @@ private fun GPhotosStorageBubblesCard(
         else -> "Quota details"
     }
 
+    // Proportional bubble sizing based on actual loaded counts (biggest category = biggest bubble).
+    val maxCount = maxOf(photosCount, videosCount, 1).toFloat()
+    fun diameterFor(count: Int, fallback: Dp): Dp {
+        if (totalLoaded <= 0) return fallback
+        val ratio = kotlin.math.sqrt((count.coerceAtLeast(0) / maxCount).toDouble()).toFloat()
+        return (76f + 46f * ratio).dp
+    }
+    val photosD = diameterFor(photosCount, 118.dp)
+    val videosD = diameterFor(videosCount, 98.dp)
+    val bubbleInk = Color(0xFF0B1220)
+
     val bubbles = listOf(
         GPhotosBubbleSlot(
-            0.25f, 0.44f, 118.dp,
+            0.30f, 0.48f, photosD,
             "Photos",
             if (totalLoaded > 0) "$photosCount$suffix" else "Browse",
             Icons.Rounded.Photo,
-            Color(0xFF7CC5FF), Color(0xFF2563EB),
+            Color(0xFFE0F2FE), Color(0xFF7DD3FC),
             onClick = onOpenPhotos
         ),
         GPhotosBubbleSlot(
-            0.74f, 0.36f, 104.dp,
+            0.73f, 0.50f, videosD,
             "Videos",
             if (totalLoaded > 0) "$videosCount$suffix" else "Browse",
             Icons.Rounded.Videocam,
-            Color(0xFFC4B0FF), Color(0xFF7C3AED),
+            Color(0xFFF3E8FF), Color(0xFFC4B5FD),
             onClick = onOpenVideos
-        ),
-        GPhotosBubbleSlot(
-            0.55f, 0.78f, 68.dp,
-            "More",
-            "All",
-            Icons.Rounded.Apps,
-            Color(0xFFA5B4FC), Color(0xFF4F46E5),
-            onClick = onOpenMore
         )
     )
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .colorOsSpringPress(0.99f)
+            .clickable(role = Role.Button, onClick = onOpenMore),
         shape = RoundedCornerShape(28.dp),
         color = gphotosAuroraCardColor(),
         border = gphotosAuroraBorder()
@@ -1293,8 +1299,6 @@ private fun GPhotosStorageBubblesCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Button, onClick = onOpenMore)
                     .padding(horizontal = 2.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -1319,7 +1323,7 @@ private fun GPhotosStorageBubblesCard(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(190.dp)
+                    .height(152.dp)
             ) {
                 val maxW = maxWidth
                 val maxH = maxHeight
@@ -1338,7 +1342,7 @@ private fun GPhotosStorageBubblesCard(
                             .colorOsSpringPress(0.90f, pullStrength = 1.35f)
                             .clip(CircleShape)
                             .background(bubbleBrush)
-                            .border(1.dp, Color.White.copy(alpha = 0.34f), CircleShape)
+                            .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape)
                             .clickable(role = Role.Button, onClick = b.onClick),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1346,25 +1350,58 @@ private fun GPhotosStorageBubblesCard(
                             Icon(
                                 imageVector = b.icon,
                                 contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.94f),
-                                modifier = Modifier.size(if (b.diameter >= 100.dp) 22.dp else 15.dp)
+                                tint = bubbleInk,
+                                modifier = Modifier.size(if (b.diameter >= 100.dp) 23.dp else 18.dp)
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = b.sub,
-                                fontSize = if (b.diameter >= 100.dp) 13.sp else 9.5.sp,
+                                fontSize = if (b.diameter >= 100.dp) 13.5.sp else 11.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
+                                color = bubbleInk,
                                 maxLines = 1
                             )
                             Text(
                                 text = b.label,
-                                fontSize = if (b.diameter >= 100.dp) 10.5.sp else 8.sp,
+                                fontSize = if (b.diameter >= 100.dp) 11.sp else 9.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White.copy(alpha = 0.90f),
+                                color = bubbleInk.copy(alpha = 0.78f),
                                 maxLines = 1
                             )
                         }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .colorOsSpringPress(0.94f)
+                        .clickable(role = Role.Button, onClick = onOpenMore)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "All storage",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }
@@ -1438,11 +1475,10 @@ private fun GPhotosLibraryDock(
                             .clickable(role = Role.Button, onClick = tile.onClick),
                         shape = RoundedCornerShape(20.dp),
                         color = gphotosAuroraCardColor(),
-                        border = if (tile.highlighted) {
-                            BorderStroke(1.dp, tile.tint.copy(alpha = 0.55f))
-                        } else {
-                            gphotosAuroraBorder()
-                        }
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = tile.tint.copy(alpha = if (tile.highlighted) 0.62f else 0.45f)
+                        )
                     ) {
                         Column(
                             modifier = Modifier
@@ -1547,7 +1583,7 @@ private fun GPhotosStorageSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        LiquidGlassProgressBar(progress = { frac }, height = 6.dp)
+                        LiquidGlassProgressBar(progress = { frac }, height = 6.dp, active = false)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween

@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -251,6 +252,14 @@ fun LumenWorkspaceHost(
                 }
 
                 val selectedDestination by viewModel.selectedDestination.collectAsStateWithLifecycle()
+                BackHandler(
+                    enabled = settings.hasCompletedOnboarding &&
+                        !showDeviceFoldersScreen &&
+                        !showAccountsScreen &&
+                        selectedDestination != NavDestination.BACKUP
+                ) {
+                    viewModel.selectDestination(NavDestination.BACKUP)
+                }
                 val galleryViewModel: LumenGalleryViewModel = viewModel()
                 val galleryState by galleryViewModel.uiState.collectAsStateWithLifecycle()
                 val selectedAccount by viewModel.selectedAccount.collectAsStateWithLifecycle()

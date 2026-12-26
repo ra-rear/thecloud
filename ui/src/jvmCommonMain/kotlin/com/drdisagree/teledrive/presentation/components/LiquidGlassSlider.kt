@@ -85,6 +85,11 @@ fun LiquidGlassSlider(
     val dark = ColorOsStyle.isDark()
     val trackBg = if (dark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.12f)
     val headColor = lerp(activeColor, Color.White, 0.72f)
+    val sliderGlow by animateFloatAsState(
+        targetValue = if (isDragging) 0.60f else 0f,
+        animationSpec = tween(durationMillis = if (isDragging) 120 else 280),
+        label = "glassSliderGlow"
+    )
 
     fun dispatchX(xPx: Float, widthPx: Float) {
         val f = (xPx / widthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
@@ -168,7 +173,7 @@ fun LiquidGlassSlider(
                         thickness = h,
                         color = activeColor,
                         headColor = headColor,
-                        glowStrength = if (isDragging) 0.60f else 0.38f
+                        glowStrength = sliderGlow
                     )
                 }
             }
@@ -186,7 +191,8 @@ fun LiquidGlassProgressBar(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
     trackColor: Color = Color.Unspecified,
-    height: Dp = 3.dp
+    height: Dp = 3.dp,
+    active: Boolean = true
 ) {
     val dark = ColorOsStyle.isDark()
     val resolvedTrack = if (trackColor != Color.Unspecified) {
@@ -203,7 +209,13 @@ fun LiquidGlassProgressBar(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.9f),
         label = "glassProg"
     )
-    val indeterminateShift = if (progress == null) {
+    val isMoving = active && (progress == null || (targetFraction > 0.005f && targetFraction < 0.999f))
+    val glowStrength by animateFloatAsState(
+        targetValue = if (isMoving) 0.35f else 0f,
+        animationSpec = tween(durationMillis = if (isMoving) 160 else 280),
+        label = "glassProgGlow"
+    )
+    val indeterminateShift = if (progress == null && active) {
         val transition = rememberInfiniteTransition(label = "glassIndet")
         val p by transition.animateFloat(
             initialValue = -0.35f,
@@ -243,7 +255,7 @@ fun LiquidGlassProgressBar(
                     thickness = h,
                     color = color,
                     headColor = headColor,
-                    glowStrength = 0.35f
+                    glowStrength = glowStrength
                 )
             }
         } else {
@@ -259,7 +271,7 @@ fun LiquidGlassProgressBar(
                     thickness = h,
                     color = color,
                     headColor = headColor,
-                    glowStrength = 0.35f
+                    glowStrength = glowStrength
                 )
             }
         }
@@ -282,41 +294,44 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawComet(
     val length = (endX - startX).coerceAtLeast(0.5f)
     val glowRadius = thickness * 4.2f
 
-    // Wide soft halo hugging the whole trail, strongest near the head.
-    drawRoundRect(
-        brush = Brush.horizontalGradient(
-            0f to Color.Transparent,
-            0.55f to color.copy(alpha = glowStrength * 0.22f),
-            1f to color.copy(alpha = glowStrength * 0.55f),
-            startX = startX,
-            endX = endX
-        ),
-        topLeft = Offset(startX, centerY - thickness * 1.5f),
-        size = Size(length, thickness * 3f),
-        cornerRadius = CornerRadius(thickness * 1.5f, thickness * 1.5f)
-    )
-
-    // Comet head glow: radial bloom that fades to nothing.
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                headColor.copy(alpha = (glowStrength + 0.30f).coerceAtMost(0.9f)),
-                color.copy(alpha = glowStrength * 0.45f),
-                Color.Transparent
+    if (glowStrength > 0.01f) {
+        // Wide soft halo hugging the whole trail, strongest near the head.
+        drawRoundRect(
+            brush = Brush.horizontalGradient(
+                0f to Color.Transparent,
+                0.55f to color.copy(alpha = glowStrength * 0.22f),
+                1f to color.copy(alpha = glowStrength * 0.55f),
+                startX = startX,
+                endX = endX
             ),
-            center = Offset(endX, centerY),
-            radius = glowRadius
-        ),
-        radius = glowRadius,
-        center = Offset(endX, centerY)
-    )
+            topLeft = Offset(startX, centerY - thickness * 1.5f),
+            size = Size(length, thickness * 3f),
+            cornerRadius = CornerRadius(thickness * 1.5f, thickness * 1.5f)
+        )
+
+        // Comet head glow: radial bloom that fades to nothing.
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    headColor.copy(alpha = (glowStrength + 0.30f).coerceAtMost(0.9f)),
+                    color.copy(alpha = glowStrength * 0.45f),
+                    Color.Transparent
+                ),
+                center = Offset(endX, centerY),
+                radius = glowRadius
+            ),
+            radius = glowRadius,
+            center = Offset(endX, centerY)
+        )
+    }
 
     // Gradient trail: dim tail -> saturated body -> bright head.
+    val trailEndColor = if (glowStrength > 0.01f) headColor else color
     drawRoundRect(
         brush = Brush.horizontalGradient(
             0f to color.copy(alpha = 0.45f),
             0.55f to color,
-            1f to headColor,
+            1f to trailEndColor,
             startX = startX,
             endX = endX
         ),
@@ -325,10 +340,12 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawComet(
         cornerRadius = CornerRadius(thickness / 2f, thickness / 2f)
     )
 
-    // White-hot core at the head.
-    drawCircle(
-        color = Color.White.copy(alpha = 0.9f),
-        radius = (thickness * 0.62f).coerceAtLeast(1f),
-        center = Offset(endX, centerY)
-    )
+    if (glowStrength > 0.01f) {
+        // White-hot core at the head (only while active/moving).
+        drawCircle(
+            color = Color.White.copy(alpha = (glowStrength / 0.35f).coerceIn(0f, 1f) * 0.9f),
+            radius = (thickness * 0.62f).coerceAtLeast(1f),
+            center = Offset(endX, centerY)
+        )
+    }
 }
