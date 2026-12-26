@@ -366,11 +366,50 @@ class GooglePhotosClient(
         }
     }
 
+    /**
+     * Queries Google Photos' Scotty upload session for the number of bytes already received.
+     * Returns `null` when the session expired (404/410) or could not be queried.
+     */
+    suspend fun queryUploadOffset(
+        uploadToken: String,
+        bearerToken: String,
+        opId: String? = null
+    ): Long? = withContext(Dispatchers.IO) {
+        val url = INTERACTIVE_UPLOAD_ENDPOINT.toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("upload_id", uploadToken)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .put(ByteArray(0).toRequestBody("application/octet-stream".toMediaType()))
+            .header("Authorization", "Bearer $bearerToken")
+            .header("User-Agent", PHOTOS_USER_AGENT)
+            .header("X-Goog-Upload-Protocol", "resumable")
+            .header("X-Goog-Upload-Command", "query")
+            .build()
+        runCatching {
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    if (response.code == 404 || response.code == 410) return@use null
+                    return@use null
+                }
+                val received = response.header("X-Goog-Upload-Size-Received")?.toLongOrNull()
+                val status = response.header("X-Goog-Upload-Status")
+                if (status.equals("final", ignoreCase = true) || status.equals("cancelled", ignoreCase = true)) {
+                    null
+                } else {
+                    received?.takeIf { it >= 0L }
+                }
+            }
+        }.getOrNull()
+    }
+
     suspend fun uploadFile(
         uploadToken: String,
         file: File,
         bearerToken: String,
         opId: String? = null,
+        initialOffset: Long = 0L,
         isPaused: (() -> Boolean)? = null,
         tokenProvider: (suspend () -> String)? = null,
         onInvalidateToken: (() -> Unit)? = null,
@@ -446,7 +485,23 @@ class GooglePhotosClient(
         }
 
         FileInputStream(file).use { input ->
-            var currentOffset = 0L
+            var currentOffset = initialOffset.coerceIn(0L, totalBytes)
+            if (currentOffset > 0L) {
+                var remainingToSkip = currentOffset
+                while (remainingToSkip > 0L) {
+                    val skipped = input.skip(remainingToSkip)
+                    if (skipped <= 0L) {
+                        val b = input.read()
+                        if (b == -1) {
+                            throw IOException("File ${file.name} shorter than resume offset $currentOffset")
+                        }
+                        remainingToSkip--
+                    } else {
+                        remainingToSkip -= skipped
+                    }
+                }
+                onProgress?.invoke(currentOffset, totalBytes)
+            }
             while (currentOffset < totalBytes) {
                 currentCoroutineContext().ensureActive()
 

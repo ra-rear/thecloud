@@ -3,8 +3,6 @@ package com.reiux.lumen.data.repository
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKeys
 import com.reiux.lumen.data.model.GoogleAccount
 import com.reiux.lumen.data.network.GoogleAuthClient
 import com.reiux.lumen.util.LumenLogger
@@ -350,21 +348,54 @@ class AccountRepository(
             val unencryptedPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
 
             return try {
-                val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
+                val secureStore = KeystoreSecureStore.open(context)
 
-                val encryptedPrefs = EncryptedSharedPreferences.create(
+                // One-time transparent migration from deprecated EncryptedSharedPreferences if present.
+                if (!secureStore.contains(KEY_ACCOUNTS)) {
+                    migrateFromLegacyEncryptedPrefsIfPresent(context, secureStore)
+                }
+
+                migrateLegacyAccountsIfNeeded(unencryptedPrefs, secureStore, context)
+                Pair(secureStore, true)
+            } catch (e: Exception) {
+                LumenLogger.w("Storage") { "KeystoreSecureStore initialization failed (${e.javaClass.simpleName}: ${e.message})" }
+                Pair(InMemorySharedPreferences(), false)
+            }
+        }
+
+        @Suppress("DEPRECATION")
+        @SuppressLint("ApplySharedPref")
+        private fun migrateFromLegacyEncryptedPrefsIfPresent(
+            context: Context,
+            target: SharedPreferences
+        ) {
+            val legacyFile = java.io.File(context.applicationInfo.dataDir, "shared_prefs/lumen_accounts_encrypted.xml")
+            if (!legacyFile.exists()) return
+            runCatching {
+                val masterKeyAlias = androidx.security.crypto.MasterKeys.getOrCreate(
+                    androidx.security.crypto.MasterKeys.AES256_GCM_SPEC
+                )
+                val oldPrefs = androidx.security.crypto.EncryptedSharedPreferences.create(
                     "lumen_accounts_encrypted",
                     masterKeyAlias,
                     context,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                    androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
                 )
-
-                migrateLegacyAccountsIfNeeded(unencryptedPrefs, encryptedPrefs, context)
-                Pair(encryptedPrefs, true)
-            } catch (e: Exception) {
-                LumenLogger.w("Storage") { "EncryptedSharedPreferences initialization failed (${e.javaClass.simpleName}: ${e.message})" }
-                Pair(InMemorySharedPreferences(), false)
+                val json = oldPrefs.getString(KEY_ACCOUNTS, null)
+                val selected = oldPrefs.getString(KEY_SELECTED_ACCOUNT, null)
+                if (!json.isNullOrEmpty()) {
+                    val editor = target.edit().putString(KEY_ACCOUNTS, json)
+                    if (selected != null) editor.putString(KEY_SELECTED_ACCOUNT, selected)
+                    val ok = editor.commit()
+                    if (ok && target.getString(KEY_ACCOUNTS, null) == json) {
+                        LumenLogger.i("Storage") { "Migrated accounts from EncryptedSharedPreferences to KeystoreSecureStore" }
+                        oldPrefs.edit().clear().commit()
+                        runCatching { context.deleteSharedPreferences("lumen_accounts_encrypted") }
+                    }
+                }
+            }.onFailure { e ->
+                LumenLogger.w("Storage") { "Legacy EncryptedSharedPreferences migration skipped: ${e.javaClass.simpleName}" }
             }
         }
 

@@ -417,11 +417,12 @@ class LumenEngine private constructor(private val appContext: Context) {
                                             val dateAdded = if (dateCol >= 0) cursor.getLong(dateCol) else 0L
 
                                             if (FolderWatcherManager.shouldHoldWatermark(fileReady, dateAdded, nowSec)) {
-                                                if (firstNotReadyId == null || mediaId < firstNotReadyId!!) firstNotReadyId = mediaId
+                                                val prev = firstNotReadyId
+                                                if (prev == null || mediaId < prev) firstNotReadyId = mediaId
                                                 continue
                                             }
                                             if (mediaId > maxId) maxId = mediaId
-                                            if (fileReady && file != null &&
+                                            if (fileReady &&
                                                 FolderWatcherManager.isPathMatchingFolder(file.absolutePath, folder) &&
                                                 file.extension.lowercase() in supportedExts
                                             ) {

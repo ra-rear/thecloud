@@ -20,6 +20,7 @@ import com.reiux.lumen.data.network.GooglePhotosWebClient
 import com.reiux.lumen.data.network.GooglePhotosWebItem
 import com.reiux.lumen.data.repository.AccountRepository
 import com.reiux.lumen.util.LumenLogger
+import com.reiux.lumen.util.TransferPreflight
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -115,6 +116,7 @@ class GPhotosCopyEngine(
 
     @Volatile private var paused = false
     @Volatile private var cancelled = false
+    @Volatile private var networkWakeRequested = false
     private val cancelledItems = ConcurrentHashMap.newKeySet<String>()
     private val itemTransferIds = ConcurrentHashMap<String, String>()
 
@@ -287,6 +289,27 @@ class GPhotosCopyEngine(
         store.clear()
     }
 
+    /** Wakes waiting retries or resumes a stalled transfer immediately when connectivity returns. */
+    fun onNetworkRestored() {
+        networkWakeRequested = true
+        if (isRunning && !paused) {
+            scope.launch {
+                runCatching { transferScheduler.kick(allowMetered()) }
+            }
+        } else if (!isRunning && _state.value.run?.resumable == true && !paused) {
+            scope.launch {
+                if (resume()) {
+                    runCatching {
+                        androidx.core.content.ContextCompat.startForegroundService(
+                            context,
+                            android.content.Intent(context, GPhotosCopyService::class.java)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     // ---------------------------------------------------------------------------------------
     // Fresh run
     // ---------------------------------------------------------------------------------------
@@ -446,11 +469,28 @@ class GPhotosCopyEngine(
                 return null
             }
             attempt++
+            val offline = !TransferPreflight.isOnline(context)
             updateItem(item.mediaKey) {
-                it.copy(downloadStage = CopyStage.QUEUED, error = "Retrying ($attempt)…")
+                it.copy(
+                    downloadStage = CopyStage.QUEUED,
+                    error = if (offline) "Waiting for network…" else "Retrying ($attempt)…"
+                )
             }
             persist()
-            delay(retryDelayMs(attempt))
+            awaitRetryDelay(if (offline) RETRY_BASE_MS else retryDelayMs(attempt))
+        }
+    }
+
+    /** Interruptible retry delay that wakes early the moment network connectivity returns. */
+    private suspend fun awaitRetryDelay(delayMs: Long) {
+        networkWakeRequested = false
+        val deadline = System.currentTimeMillis() + delayMs
+        while (System.currentTimeMillis() < deadline) {
+            if (cancelled || networkWakeRequested) {
+                networkWakeRequested = false
+                return
+            }
+            delay(RETRY_WAKE_POLL_MS)
         }
     }
 
@@ -532,6 +572,14 @@ class GPhotosCopyEngine(
                 // The upload may have continued in WorkManager while the app was dead.
                 val fileId = c.fileIds[key]
                 if (fileId != null) {
+                    val existingTask = transferRepository.latestForFile(fileId)
+                    val localFile = c.localPaths[key]?.let(::File)?.takeIf { it.isFile }
+                    if (existingTask == null && localFile != null) {
+                        LumenLogger.w(TAG) { "Restored upload row missing for $key; re-queueing from local file" }
+                        uploadWithRetry(item, localFile, c.destinationId)
+                        persist()
+                        continue
+                    }
                     when (val outcome = awaitQueuedUploadWithRetry(item, fileId)) {
                         UploadOutcome.Completed -> {
                             c.localPaths.remove(key)?.let { runCatching { File(it).delete() } }
@@ -701,6 +749,25 @@ class GPhotosCopyEngine(
                 ?.takeIf { it.isNotBlank() }
                 ?.let(FileNameUtils::sanitize)
             val detailsSize = details?.sizeBytes?.takeIf { it > 0L }
+            // Preflight disk-space check before downloading large media files.
+            if (detailsSize != null) {
+                val spaceCheck = TransferPreflight.evaluate(
+                    availableBytes = TransferPreflight.availableBytes(dir),
+                    estimatedTransferBytes = detailsSize,
+                    isOnline = true
+                )
+                if (spaceCheck is TransferPreflight.CheckResult.InsufficientSpace) {
+                    updateItem(item.mediaKey) {
+                        it.copy(
+                            downloadStage = CopyStage.FAILED,
+                            downloadSpeed = 0L,
+                            error = spaceCheck.message
+                        )
+                    }
+                    persist()
+                    return null
+                }
+            }
             if (detailsName != null && detailsSize != null) {
                 when (val existing = findExisting(detailsName, detailsSize, null, destinationId)) {
                     Existing.InDestination -> {
@@ -1402,5 +1469,6 @@ class GPhotosCopyEngine(
         const val STALE_RUN_MS = 24 * 60 * 60 * 1000L
         const val RETRY_BASE_MS = 5_000L
         const val RETRY_MAX_MS = 60_000L
+        const val RETRY_WAKE_POLL_MS = 400L
     }
 }

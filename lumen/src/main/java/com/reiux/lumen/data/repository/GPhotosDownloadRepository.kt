@@ -24,6 +24,7 @@ import com.reiux.lumen.data.network.GooglePhotosWebClient
 import com.reiux.lumen.data.network.GooglePhotosWebItem
 import com.reiux.lumen.service.GPhotosDownloadService
 import com.reiux.lumen.util.LumenLogger
+import com.reiux.lumen.util.TransferPreflight
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -252,6 +253,15 @@ class GPhotosDownloadRepository(
         store.delete()
     }
 
+    /** Automatically resumes any persisted pending download batch when network returns. */
+    fun onNetworkRestored() {
+        if (running || paused) return
+        if (store.isFile) {
+            LumenLogger.i(TAG) { "Network restored — checking pending G-photos downloads" }
+            resumePending()
+        }
+    }
+
     // ---------------------------------------------------------------------------------------
 
     suspend fun resolveDownload(
@@ -286,6 +296,10 @@ class GPhotosDownloadRepository(
             }
             for (pending in current.items) {
                 if (pending.done) continue
+                if (LumenDownloadTracker.isCancelRequested()) break
+                while (paused && !LumenDownloadTracker.isCancelRequested()) {
+                    kotlinx.coroutines.delay(PAUSE_MS)
+                }
                 if (LumenDownloadTracker.isCancelRequested()) break
                 val key = pending.item.mediaKey
                 if (cancelledItems.contains(key)) continue
@@ -400,6 +414,16 @@ class GPhotosDownloadRepository(
             try {
                 ctx.contentResolver.openOutputStream(uri)?.use { out ->
                     webClient.openAuthenticatedDownload(account, plan.url) { input, _, length, headerName ->
+                        if (length > 0L) {
+                            val check = TransferPreflight.evaluate(
+                                availableBytes = TransferPreflight.availableBytes(ctx.filesDir),
+                                estimatedTransferBytes = length,
+                                isOnline = true
+                            )
+                            if (check is TransferPreflight.CheckResult.InsufficientSpace) {
+                                throw IllegalStateException(check.message)
+                            }
+                        }
                         headerName?.takeIf { it.isNotBlank() }?.let { name ->
                             if (name != plan.name) {
                                 ctx.contentResolver.update(

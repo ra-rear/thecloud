@@ -23,6 +23,7 @@ import com.reiux.lumen.data.model.UploadStatus
 import com.reiux.lumen.data.repository.AccountRepository
 import com.reiux.lumen.data.repository.UploadRepository
 import com.reiux.lumen.util.LumenLogger
+import com.reiux.lumen.util.TransferPreflight
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -101,6 +102,7 @@ class GPhotosUploadEngine(
     @Volatile private var paused = false
     @Volatile private var cancelled = false
     @Volatile private var pausedUploadQueue = false
+    @Volatile private var activeDownloadTaskId: String? = null
     private val cancelledItems = ConcurrentHashMap.newKeySet<String>()
     private val uploadItemIds = ConcurrentHashMap<String, String>()
     /** Local copies by drive file id, kept across runs so a retry does not re-download. */
@@ -148,13 +150,38 @@ class GPhotosUploadEngine(
         if (paused) {
             uploadRepository.pauseQueue()
             pausedUploadQueue = true
+            activeDownloadTaskId?.let { id ->
+                scope.launch { runCatching { transferRepository.pause(id) } }
+            }
         } else {
+            activeDownloadTaskId?.let { id ->
+                scope.launch {
+                    runCatching { transferRepository.resume(id) }
+                    runCatching { transferScheduler.kick(settingsRepository.preferences.first().allowMeteredTransfers) }
+                }
+            }
             accountRepository.selectedAccount.value?.let {
                 uploadRepository.resumeQueue(it, storageSaver = false)
             }
             pausedUploadQueue = false
         }
         scope.launch { persist() }
+    }
+
+    /** Wakes waiting download/upload tasks immediately when internet connectivity returns. */
+    fun onNetworkRestored() {
+        if (paused) return
+        if (isRunning) {
+            scope.launch {
+                runCatching { transferScheduler.kick(settingsRepository.preferences.first().allowMeteredTransfers) }
+                accountRepository.selectedAccount.value?.let { acc ->
+                    uploadRepository.onNetworkRestored()
+                    if (uploadItemIds.isNotEmpty() && !uploadRepository.isUploading.value) {
+                        uploadRepository.startQueue(acc, storageSaver = false, useQuota = false)
+                    }
+                }
+            }
+        }
     }
 
     fun cancel() {
@@ -258,7 +285,10 @@ class GPhotosUploadEngine(
                 customAlbumNickname = albumNickname
             )
             uploadRepository.queue.value
-                .firstOrNull { it.filePath == local.absolutePath }
+                .firstOrNull {
+                    it.filePath == local.absolutePath ||
+                        it.originalFilePath == local.absolutePath
+                }
                 ?.let { queueItem ->
                     uploadItemIds[driveFile.id] = queueItem.id
                     updateItem(driveFile.id) {
@@ -300,6 +330,16 @@ class GPhotosUploadEngine(
         driveFile.localPath?.let(::File)?.takeIf { it.isFile }?.let { existing ->
             markLocal(driveFile.id, existing)
             return existing
+        }
+        if (driveFile.sizeBytes > 0L) {
+            val check = TransferPreflight.evaluate(
+                availableBytes = TransferPreflight.availableBytes(context.filesDir),
+                estimatedTransferBytes = driveFile.sizeBytes,
+                isOnline = true
+            )
+            if (check is TransferPreflight.CheckResult.InsufficientSpace) {
+                throw IllegalStateException(check.message)
+            }
         }
         updateItem(driveFile.id) { it.copy(downloadStage = CopyStage.DOWNLOADING) }
         var attempt = 0
@@ -346,10 +386,18 @@ class GPhotosUploadEngine(
             val task = transferRepository.latestForFile(fileId)
             if (task != null) {
                 sawTask = true
+                activeDownloadTaskId = task.id
                 val now = System.currentTimeMillis()
                 if (task.transferredBytes > lastBytes) {
                     lastBytes = task.transferredBytes
                     lastProgressAt = now
+                }
+                if (paused && task.state == TransferState.RUNNING) {
+                    runCatching { transferRepository.pause(task.id) }
+                }
+                if (!paused && task.state == TransferState.PAUSED) {
+                    runCatching { transferRepository.resume(task.id) }
+                    runCatching { transferScheduler.kick(settingsRepository.preferences.first().allowMeteredTransfers) }
                 }
                 updateItem(fileId) { row ->
                     row.copy(
@@ -366,6 +414,7 @@ class GPhotosUploadEngine(
                 }
                 when (task.state) {
                     TransferState.COMPLETED -> {
+                        activeDownloadTaskId = null
                         // The file row is updated right after the transfer completes.
                         val deadline = System.currentTimeMillis() + LOCAL_PATH_GRACE_MS
                         while (System.currentTimeMillis() < deadline) {
@@ -403,7 +452,10 @@ class GPhotosUploadEngine(
         while (true) {
             if (cancelled || cancelledItems.contains(key)) return false
             val item = uploadRepository.queue.value
-                .firstOrNull { it.filePath == local.absolutePath }
+                .firstOrNull {
+                    it.filePath == local.absolutePath ||
+                        it.originalFilePath == local.absolutePath
+                }
             if (item != null) {
                 updateItem(key) { row ->
                     row.copy(
@@ -541,6 +593,7 @@ class GPhotosUploadEngine(
             }
             paused = false
             cancelled = false
+            activeDownloadTaskId = null
             cancelledItems.clear()
             uploadItemIds.clear()
         }

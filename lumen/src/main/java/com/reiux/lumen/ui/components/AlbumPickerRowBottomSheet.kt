@@ -211,6 +211,7 @@ fun AlbumDestinationBottomSheet(
             onRefreshAlbums()
         }
     }
+    @Suppress("DEPRECATION")
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val foldPosture = LocalFoldPosture.current
     val screenHeightDp = LocalConfiguration.current.screenHeightDp.dp

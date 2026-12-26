@@ -116,7 +116,11 @@ data class UploadItem(
     val storageSaver: Boolean = false,
     val useQuota: Boolean = false,
     val allowDeleteAfterBackup: Boolean = false,
-    val isManualTrigger: Boolean = false
+    val isManualTrigger: Boolean = false,
+    // Scotty resumable upload checkpoint so killed/crashed large uploads continue from
+    // the exact server-confirmed byte offset instead of restarting from 0.
+    val resumeUploadToken: String? = null,
+    val resumeOffset: Long = 0L
 )
 
 enum class AuthFailureKind {
