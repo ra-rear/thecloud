@@ -133,6 +133,8 @@ import com.drdisagree.teledrive.presentation.components.glass.GlassBackdrop
 import com.drdisagree.teledrive.presentation.components.glass.GlassStyles
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassBackdrop
 import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
+import com.drdisagree.teledrive.presentation.components.glass.LocalSharedBottomDock
+import com.drdisagree.teledrive.presentation.components.glass.SharedBottomDockController
 import com.drdisagree.teledrive.presentation.components.glass.liquidGlass
 import com.drdisagree.teledrive.presentation.components.glass.glassSource
 import com.drdisagree.teledrive.presentation.components.glass.liquidGlassSupported
@@ -342,6 +344,7 @@ fun TeleDriveApp(
                     else -> {
                         val stateHolder = rememberSaveableStateHolder()
                         val workspaceBackdrop = if (liquidGlass) rememberGlassBackdrop() else null
+                        val sharedDock = remember { SharedBottomDockController() }
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -384,51 +387,128 @@ fun TeleDriveApp(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
-                                    .glassSource(workspaceBackdrop)
                                     .nestedScroll(topBarScrollConnection)
                             ) {
-                                if (lumenContent == null) {
-                                    MainScaffold(
-                                        pendingShare = pendingShare,
-                                        onboardingComplete = state.onboardingComplete,
-                                        notificationDestination = notificationDestination,
-                                        onDestinationHandled = onDestinationHandled,
-                                        onUpdateRequested = { appUpdater?.openAvailableSheet() },
-                                        driveMissing = viewModel.driveMissing,
-                                        openBackupActivityNonce = openTeledriveBackupNonce,
-                                        onConsumedOpenBackupActivity = onConsumeTeledriveBackupActivity,
-                                        onFullscreenViewerChanged = { inTeledriveFullscreen = it }
-                                    )
-                                } else {
-                                    AnimatedContent(
-                                        targetState = activeWorkspace,
-                                        transitionSpec = {
-                                            val forward = targetState == AppWorkspace.LUMEN
-                                            (slideInHorizontally(spring(dampingRatio = 0.78f, stiffness = 420f)) { w ->
-                                                if (forward) w / 6 else -w / 6
-                                            } + fadeIn(tween(180))) togetherWith
-                                                (slideOutHorizontally(tween(180)) { w ->
-                                                    if (forward) -w / 8 else w / 8
-                                                } + fadeOut(tween(150)))
-                                        },
-                                        label = "workspaceSwitch"
-                                    ) { workspace ->
-                                        stateHolder.SaveableStateProvider(workspace.name) {
-                                            when (workspace) {
-                                                AppWorkspace.TELEDRIVE -> MainScaffold(
-                                                    pendingShare = pendingShare,
-                                                    onboardingComplete = state.onboardingComplete,
-                                                    notificationDestination = notificationDestination,
-                                                    onDestinationHandled = onDestinationHandled,
-                                                    onUpdateRequested = { appUpdater?.openAvailableSheet() },
-                                                    driveMissing = viewModel.driveMissing,
-                                                    openBackupActivityNonce = openTeledriveBackupNonce,
-                                                    onConsumedOpenBackupActivity = onConsumeTeledriveBackupActivity,
-                                                    onSwitchToGPhotos = { activeWorkspace = AppWorkspace.LUMEN },
-                                                    onFullscreenViewerChanged = { inTeledriveFullscreen = it }
-                                                )
-                                                AppWorkspace.LUMEN -> lumenContent(openLumenBackupNonce, onConsumeLumenBackupActivity)
+                                CompositionLocalProvider(
+                                    LocalGlassBackdrop provides workspaceBackdrop,
+                                    LocalSharedBottomDock provides (if (lumenContent != null) sharedDock else null)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .glassSource(workspaceBackdrop)
+                                    ) {
+                                        if (lumenContent == null) {
+                                            MainScaffold(
+                                                pendingShare = pendingShare,
+                                                onboardingComplete = state.onboardingComplete,
+                                                notificationDestination = notificationDestination,
+                                                onDestinationHandled = onDestinationHandled,
+                                                onUpdateRequested = { appUpdater?.openAvailableSheet() },
+                                                driveMissing = viewModel.driveMissing,
+                                                openBackupActivityNonce = openTeledriveBackupNonce,
+                                                onConsumedOpenBackupActivity = onConsumeTeledriveBackupActivity,
+                                                onFullscreenViewerChanged = { inTeledriveFullscreen = it }
+                                            )
+                                        } else {
+                                            AnimatedContent(
+                                                targetState = activeWorkspace,
+                                                transitionSpec = {
+                                                    val forward = targetState == AppWorkspace.LUMEN
+                                                    (slideInHorizontally(spring(dampingRatio = 0.78f, stiffness = 420f)) { w ->
+                                                        if (forward) w / 6 else -w / 6
+                                                    } + fadeIn(tween(180))) togetherWith
+                                                        (slideOutHorizontally(tween(180)) { w ->
+                                                            if (forward) -w / 8 else w / 8
+                                                        } + fadeOut(tween(150)))
+                                                },
+                                                label = "workspaceSwitch"
+                                            ) { workspace ->
+                                                stateHolder.SaveableStateProvider(workspace.name) {
+                                                    when (workspace) {
+                                                        AppWorkspace.TELEDRIVE -> MainScaffold(
+                                                            pendingShare = pendingShare,
+                                                            onboardingComplete = state.onboardingComplete,
+                                                            notificationDestination = notificationDestination,
+                                                            onDestinationHandled = onDestinationHandled,
+                                                            onUpdateRequested = { appUpdater?.openAvailableSheet() },
+                                                            driveMissing = viewModel.driveMissing,
+                                                            openBackupActivityNonce = openTeledriveBackupNonce,
+                                                            onConsumedOpenBackupActivity = onConsumeTeledriveBackupActivity,
+                                                            onSwitchToGPhotos = { activeWorkspace = AppWorkspace.LUMEN },
+                                                            onFullscreenViewerChanged = { inTeledriveFullscreen = it }
+                                                        )
+                                                        AppWorkspace.LUMEN -> lumenContent(openLumenBackupNonce, onConsumeLumenBackupActivity)
+                                                    }
+                                                }
                                             }
+                                        }
+                                    }
+                                    if (lumenContent != null) {
+                                        val dockVisible = if (activeWorkspace == AppWorkspace.TELEDRIVE) {
+                                            sharedDock.teledriveVisible && !inTeledriveFullscreen
+                                        } else {
+                                            sharedDock.lumenVisible
+                                        }
+                                        val dockSelectedIndex = if (activeWorkspace == AppWorkspace.TELEDRIVE) {
+                                            sharedDock.teledriveSelectedIndex
+                                        } else {
+                                            sharedDock.lumenSelectedIndex
+                                        }
+                                        val entries = TopLevelDestination.entries
+                                        val homeLabel = stringResource(entries[0].labelRes)
+                                        val filesLabel = stringResource(entries[1].labelRes)
+                                        val galleryLabel = stringResource(entries[2].labelRes)
+                                        val settingsLabel = stringResource(entries[3].labelRes)
+                                        val secondLabel = if (activeWorkspace == AppWorkspace.TELEDRIVE) {
+                                            filesLabel
+                                        } else {
+                                            sharedDock.lumenSecondLabel
+                                        }
+                                        val navItems = remember(homeLabel, secondLabel, galleryLabel, settingsLabel) {
+                                            listOf(
+                                                FloatingNavItem(
+                                                    label = homeLabel,
+                                                    selectedIcon = entries[0].selectedIcon,
+                                                    unselectedIcon = entries[0].icon
+                                                ),
+                                                FloatingNavItem(
+                                                    label = secondLabel,
+                                                    selectedIcon = entries[1].selectedIcon,
+                                                    unselectedIcon = entries[1].icon
+                                                ),
+                                                FloatingNavItem(
+                                                    label = galleryLabel,
+                                                    selectedIcon = entries[2].selectedIcon,
+                                                    unselectedIcon = entries[2].icon
+                                                ),
+                                                FloatingNavItem(
+                                                    label = settingsLabel,
+                                                    selectedIcon = entries[3].selectedIcon,
+                                                    unselectedIcon = entries[3].icon
+                                                )
+                                            )
+                                        }
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = dockVisible,
+                                            enter = slideInVertically(barSlideSpec()) { height -> height } +
+                                                fadeIn(tween(BAR_SLIDE_MS)),
+                                            exit = slideOutVertically(barSlideSpec()) { height -> height } +
+                                                fadeOut(tween(BAR_SLIDE_MS)),
+                                            modifier = Modifier.align(Alignment.BottomCenter)
+                                        ) {
+                                            FloatingGlassNavBar(
+                                                items = navItems,
+                                                selectedIndex = dockSelectedIndex,
+                                                onSelectIndex = { idx ->
+                                                    if (activeWorkspace == AppWorkspace.TELEDRIVE) {
+                                                        sharedDock.onSelectTeledriveTab?.invoke(idx)
+                                                    } else {
+                                                        sharedDock.onSelectLumenTab?.invoke(idx)
+                                                    }
+                                                },
+                                                backdrop = workspaceBackdrop
+                                            )
                                         }
                                     }
                                 }
@@ -610,7 +690,8 @@ private fun MainScaffold(
                 .weight(1f)
                 .fillMaxHeight()
         ) {
-            val navBackdrop = if (LocalLiquidGlass.current) rememberGlassBackdrop() else null
+            val sharedDock = LocalSharedBottomDock.current
+            val navBackdrop = if (sharedDock == null && LocalLiquidGlass.current) rememberGlassBackdrop() else LocalGlassBackdrop.current
             CompositionLocalProvider(
                 LocalBottomBarHeight provides if (showRail) 0.dp else BottomBarHeight,
                 LocalGlassBackdrop provides navBackdrop
@@ -630,8 +711,10 @@ private fun MainScaffold(
                                     WindowInsets.systemBars.union(WindowInsets.displayCutout)
                                         .only(WindowInsetsSides.Start)
                                 )
-                            } else {
+                            } else if (sharedDock == null) {
                                 Modifier.glassSource(navBackdrop)
+                            } else {
+                                Modifier
                             }
                         ),
                     verticalTabMotion = useRail
@@ -645,32 +728,47 @@ private fun MainScaffold(
                 LaunchedEffect(topLevelIndex) {
                     if (topLevelIndex >= 0) selectedNavIndex = topLevelIndex
                 }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = isTopLevel,
-                    enter = slideInVertically(barSlideSpec()) { height -> height } +
-                            fadeIn(tween(BAR_SLIDE_MS)),
-                    exit = slideOutVertically(barSlideSpec()) { height -> height } +
-                            fadeOut(tween(BAR_SLIDE_MS)),
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                ) {
-                    val entries = TopLevelDestination.entries
-                    val navItems = entries.map {
-                        FloatingNavItem(
-                            label = stringResource(it.labelRes),
-                            selectedIcon = it.selectedIcon,
-                            unselectedIcon = it.icon
+                val entries = TopLevelDestination.entries
+                val selectTab: (Int) -> Unit = remember(navController, tabSwitch) {
+                    { idx: Int ->
+                        if (idx != selectedNavIndex && idx in entries.indices) {
+                            navigateTopLevel(navController, tabSwitch, selectedNavIndex, entries[idx])
+                        }
+                    }
+                }
+                if (sharedDock != null) {
+                    LaunchedEffect(isTopLevel, selectedNavIndex, selectTab) {
+                        sharedDock.teledriveVisible = isTopLevel
+                        sharedDock.teledriveSelectedIndex = selectedNavIndex
+                        sharedDock.onSelectTeledriveTab = selectTab
+                    }
+                } else {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isTopLevel,
+                        enter = slideInVertically(barSlideSpec()) { height -> height } +
+                                fadeIn(tween(BAR_SLIDE_MS)),
+                        exit = slideOutVertically(barSlideSpec()) { height -> height } +
+                                fadeOut(tween(BAR_SLIDE_MS)),
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    ) {
+                        val navItems = entries.map {
+                            FloatingNavItem(
+                                label = stringResource(it.labelRes),
+                                selectedIcon = it.selectedIcon,
+                                unselectedIcon = it.icon
+                            )
+                        }
+                        FloatingGlassNavBar(
+                            items = navItems,
+                            selectedIndex = selectedNavIndex,
+                            onSelectIndex = selectTab,
+                            backdrop = navBackdrop
                         )
                     }
-                    FloatingGlassNavBar(
-                        items = navItems,
-                        selectedIndex = selectedNavIndex,
-                        onSelectIndex = { idx ->
-                            if (idx != selectedNavIndex) {
-                                navigateTopLevel(navController, tabSwitch, selectedNavIndex, entries[idx])
-                            }
-                        },
-                        backdrop = navBackdrop
-                    )
+                }
+            } else if (sharedDock != null) {
+                LaunchedEffect(Unit) {
+                    sharedDock.teledriveVisible = false
                 }
             }
             NoticeHost(

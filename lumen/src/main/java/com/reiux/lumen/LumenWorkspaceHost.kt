@@ -78,6 +78,7 @@ import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowMetricsCalculator
 import com.drdisagree.teledrive.presentation.components.ProvideColorOsStretchOverscroll
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassBackdrop
+import com.drdisagree.teledrive.presentation.components.glass.LocalSharedBottomDock
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassMenuBackdrop
 import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
 import com.drdisagree.teledrive.presentation.components.glass.glassSource
@@ -90,7 +91,6 @@ import com.reiux.lumen.ui.GPhotosExploreSection
 import com.reiux.lumen.ui.GPhotosGalleryTab
 import com.reiux.lumen.ui.LumenGalleryViewModel
 import com.reiux.lumen.ui.MainViewModel
-import com.reiux.lumen.ui.components.ExpressiveNavBar
 import com.reiux.lumen.ui.components.ExpressiveNavRail
 import com.reiux.lumen.ui.components.FoldPosture
 import com.reiux.lumen.ui.components.LocalBlurEffectsEnabled
@@ -702,36 +702,73 @@ fun LumenWorkspaceHost(
                             label = "lumenOnboardingTransition"
                         ) { hasCompleted ->
                             if (!hasCompleted) {
+                                val sharedDock = LocalSharedBottomDock.current
+                                if (sharedDock != null) {
+                                    LaunchedEffect(Unit) { sharedDock.lumenVisible = false }
+                                }
                                 OnboardingScreen(
                                     viewModel = viewModel,
                                     onFinish = { viewModel.setHasCompletedOnboarding(true) }
                                 )
                             } else if (!useNavRail) {
-                                val navBackdrop = if (LocalLiquidGlass.current) rememberGlassBackdrop() else null
-                                CompositionLocalProvider(
-                                    LocalGlassBackdrop provides navBackdrop,
-                                    LocalGlassMenuBackdrop provides navBackdrop
-                                ) {
-                                    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                                        AnimatedContent(
-                                            targetState = selectedDestination,
-                                            transitionSpec = tabTransitionSpec,
-                                            label = "lumenScreenTransition",
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .glassSource(navBackdrop)
-                                        ) { destination ->
-                                            ScreenContent(destination)
+                                val sharedDock = LocalSharedBottomDock.current
+                                val foldersLabel = androidx.compose.ui.res.stringResource(com.reiux.lumen.R.string.nav_folders)
+                                val dockVisible = settings.hasCompletedOnboarding && !showDeviceFoldersScreen && !showAccountsScreen
+                                val lumenIdx = NavDestination.entries.indexOf(selectedDestination).coerceAtLeast(0)
+                                val parentBackdrop = LocalGlassBackdrop.current
+                                if (sharedDock != null) {
+                                    LaunchedEffect(dockVisible, lumenIdx, foldersLabel) {
+                                        sharedDock.lumenVisible = dockVisible
+                                        sharedDock.lumenSelectedIndex = lumenIdx
+                                        sharedDock.lumenSecondLabel = foldersLabel
+                                        sharedDock.onSelectLumenTab = { idx ->
+                                            val entries = NavDestination.entries
+                                            if (idx in entries.indices) {
+                                                val dest = entries[idx]
+                                                com.reiux.lumen.util.LumenLogger.i("NavBar", "Selected tab: ${dest.title}")
+                                                viewModel.selectDestination(dest)
+                                            }
                                         }
-                                        ExpressiveNavBar(
-                                            selectedDestination = selectedDestination,
-                                            onDestinationSelected = { viewModel.selectDestination(it) },
-                                            backdrop = navBackdrop,
-                                            modifier = Modifier.align(Alignment.BottomCenter)
-                                        )
+                                    }
+                                    CompositionLocalProvider(
+                                        LocalGlassMenuBackdrop provides parentBackdrop
+                                    ) {
+                                        Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                                            AnimatedContent(
+                                                targetState = selectedDestination,
+                                                transitionSpec = tabTransitionSpec,
+                                                label = "lumenScreenTransition",
+                                                modifier = Modifier.fillMaxSize()
+                                            ) { destination ->
+                                                ScreenContent(destination)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    val navBackdrop = if (LocalLiquidGlass.current) rememberGlassBackdrop() else null
+                                    CompositionLocalProvider(
+                                        LocalGlassBackdrop provides navBackdrop,
+                                        LocalGlassMenuBackdrop provides navBackdrop
+                                    ) {
+                                        Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                                            AnimatedContent(
+                                                targetState = selectedDestination,
+                                                transitionSpec = tabTransitionSpec,
+                                                label = "lumenScreenTransition",
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .glassSource(navBackdrop)
+                                            ) { destination ->
+                                                ScreenContent(destination)
+                                            }
+                                        }
                                     }
                                 }
                             } else {
+                                val sharedDock = LocalSharedBottomDock.current
+                                if (sharedDock != null) {
+                                    LaunchedEffect(Unit) { sharedDock.lumenVisible = false }
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxSize()

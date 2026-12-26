@@ -31,12 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.res.stringResource
-import com.drdisagree.teledrive.presentation.components.glass.FloatingGlassNavBar
-import com.drdisagree.teledrive.presentation.components.glass.FloatingNavItem
-import com.drdisagree.teledrive.presentation.components.glass.GlassBackdrop
 import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.reiux.lumen.R
-import com.reiux.lumen.util.LumenLogger
 
 enum class NavDestination(
     val title: String,
@@ -50,34 +46,6 @@ enum class NavDestination(
     SETTINGS("Settings", R.string.nav_settings, Icons.Rounded.Settings, Icons.Outlined.Settings);
 
     val icon: ImageVector get() = selectedIcon
-}
-
-@Composable
-fun ExpressiveNavBar(
-    selectedDestination: NavDestination,
-    onDestinationSelected: (NavDestination) -> Unit,
-    backdrop: GlassBackdrop? = null,
-    modifier: Modifier = Modifier
-) {
-    val entries = NavDestination.entries
-    val navItems = entries.map {
-        FloatingNavItem(
-            label = stringResource(it.labelRes),
-            selectedIcon = it.selectedIcon,
-            unselectedIcon = it.unselectedIcon
-        )
-    }
-    FloatingGlassNavBar(
-        items = navItems,
-        selectedIndex = entries.indexOf(selectedDestination).coerceAtLeast(0),
-        onSelectIndex = { index ->
-            val dest = entries[index]
-            LumenLogger.i("NavBar", "Selected tab: ${dest.title}")
-            onDestinationSelected(dest)
-        },
-        backdrop = backdrop,
-        modifier = modifier
-    )
 }
 
 @Composable
