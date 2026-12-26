@@ -8,7 +8,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
+import com.drdisagree.teledrive.presentation.common.AppBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -93,10 +93,9 @@ import com.reiux.lumen.ui.LumenGalleryViewModel
 import com.reiux.lumen.ui.MainViewModel
 import com.reiux.lumen.ui.components.ExpressiveNavRail
 import com.reiux.lumen.ui.components.FoldPosture
-import com.reiux.lumen.ui.components.LocalBlurEffectsEnabled
 import com.reiux.lumen.ui.components.LocalFoldPosture
 import com.reiux.lumen.ui.components.NavDestination
-import com.reiux.lumen.ui.components.PredictiveBackScreenContainer
+import com.drdisagree.teledrive.presentation.navigation.NavigationTransitions
 import com.reiux.lumen.ui.screens.AccountsScreen
 import com.reiux.lumen.ui.screens.BackupScreen
 import com.reiux.lumen.ui.screens.DeviceFoldersScreen
@@ -229,13 +228,11 @@ fun LumenWorkspaceHost(
             }
 
             CompositionLocalProvider(
-                LocalBlurEffectsEnabled provides (settings.enableBlurEffects || flowCustom.liquidGlass),
                 LocalFoldPosture provides foldPosture
             ) {
                 var showDeviceFoldersScreen by rememberSaveable { mutableStateOf(false) }
                 var showAccountsScreen by rememberSaveable { mutableStateOf(false) }
                 var pendingPickMediaNonce by rememberSaveable { mutableIntStateOf(0) }
-                var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
 
                 LaunchedEffect(openBackupActivityNonce, settings.hasCompletedOnboarding) {
                     if (openBackupActivityNonce > 0 && settings.hasCompletedOnboarding) {
@@ -267,7 +264,7 @@ fun LumenWorkspaceHost(
                 }
 
                 val selectedDestination by viewModel.selectedDestination.collectAsStateWithLifecycle()
-                BackHandler(
+                AppBackHandler(
                     enabled = settings.hasCompletedOnboarding &&
                         !showDeviceFoldersScreen &&
                         !showAccountsScreen &&
@@ -673,26 +670,15 @@ fun LumenWorkspaceHost(
                     val overlayEnter = if (reducedMotion) {
                         fadeIn(animationSpec = motionScheme.defaultEffectsSpec())
                     } else {
-                        slideInHorizontally(initialOffsetX = { it }, animationSpec = motionScheme.defaultSpatialSpec()) +
-                            fadeIn(animationSpec = motionScheme.defaultEffectsSpec())
+                        NavigationTransitions.sharedAxisEnter(forward = true)
                     }
                     val overlayExit = if (reducedMotion) {
                         fadeOut(animationSpec = motionScheme.defaultEffectsSpec())
                     } else {
-                        slideOutHorizontally(targetOffsetX = { it }, animationSpec = motionScheme.defaultSpatialSpec()) +
-                            fadeOut(animationSpec = motionScheme.defaultEffectsSpec())
+                        NavigationTransitions.sharedAxisExit(forward = false)
                     }
 
-                    val underlyingBlurDp = if (settings.enableBlurEffects) (predictiveBackProgress * 20).dp else 0.dp
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(
-                                if (underlyingBlurDp > 0.dp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                    Modifier.blur(underlyingBlurDp)
-                                } else Modifier
-                            )
-                    ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
                         AnimatedContent(
                             targetState = settings.hasCompletedOnboarding,
                             transitionSpec = {
@@ -803,59 +789,55 @@ fun LumenWorkspaceHost(
                     }
 
                     AnimatedVisibility(visible = showDeviceFoldersScreen, enter = overlayEnter, exit = overlayExit) {
-                        PredictiveBackScreenContainer(
+                        AppBackHandler(
                             enabled = showDeviceFoldersScreen && !showAccountsScreen,
-                            onProgressUpdate = { predictiveBackProgress = it },
-                            onDismiss = { predictiveBackProgress = 0f; showDeviceFoldersScreen = false }
-                        ) {
-                            DeviceFoldersScreen(
-                                discoveredFolders = deviceFolders,
-                                isDiscovering = isDiscoveringFolders,
-                                configuredFolders = settings.folders,
-                                accounts = accounts,
-                                activeAccount = selectedAccount,
-                                remoteAlbums = remoteAlbums,
-                                onRefresh = { viewModel.discoverDeviceFolders() },
-                                onBack = { predictiveBackProgress = 0f; showDeviceFoldersScreen = false },
-                                onToggleDiscoveredFolder = { folder, enabled, email ->
-                                    viewModel.toggleDiscoveredFolder(folder, enabled, email)
-                                },
-                                onAssignAlbum = { folder, mode, customName, customNick, email ->
-                                    viewModel.assignAlbumToDiscoveredFolder(folder, mode, customName, customNick, email)
-                                },
-                                onAddCustomFolder = { viewModel.addFolder(it) },
-                                onAddAlbum = { key, nick, email -> viewModel.addAlbum(key, nick, email) },
-                                onRefreshAlbums = { viewModel.loadAlbums() }
-                            )
-                        }
+                            onBack = { showDeviceFoldersScreen = false }
+                        )
+                        DeviceFoldersScreen(
+                            discoveredFolders = deviceFolders,
+                            isDiscovering = isDiscoveringFolders,
+                            configuredFolders = settings.folders,
+                            accounts = accounts,
+                            activeAccount = selectedAccount,
+                            remoteAlbums = remoteAlbums,
+                            onRefresh = { viewModel.discoverDeviceFolders() },
+                            onBack = { showDeviceFoldersScreen = false },
+                            onToggleDiscoveredFolder = { folder, enabled, email ->
+                                viewModel.toggleDiscoveredFolder(folder, enabled, email)
+                            },
+                            onAssignAlbum = { folder, mode, customName, customNick, email ->
+                                viewModel.assignAlbumToDiscoveredFolder(folder, mode, customName, customNick, email)
+                            },
+                            onAddCustomFolder = { viewModel.addFolder(it) },
+                            onAddAlbum = { key, nick, email -> viewModel.addAlbum(key, nick, email) },
+                            onRefreshAlbums = { viewModel.loadAlbums() }
+                        )
                     }
 
                     AnimatedVisibility(visible = showAccountsScreen, enter = overlayEnter, exit = overlayExit) {
-                        PredictiveBackScreenContainer(
+                        AppBackHandler(
                             enabled = showAccountsScreen,
-                            onProgressUpdate = { predictiveBackProgress = it },
-                            onDismiss = { predictiveBackProgress = 0f; showAccountsScreen = false }
-                        ) {
-                            AccountsScreen(
-                                accounts = accounts,
-                                selectedAccount = selectedAccount,
-                                folders = settings.folders,
-                                albums = remoteAlbums,
-                                onSelectAccount = { viewModel.selectAccount(it) },
-                                onAddAccountToken = { viewModel.addAccountWithToken(it) },
-                                onAddAccountCredential = { viewModel.addAccountWithCredential(it) },
-                                onUpdateDisplayName = { email, name -> viewModel.updateDisplayName(email, name) },
-                                onUpdateAvatar = { email, uri -> viewModel.updateAccountAvatar(email, uri, context) },
-                                onRemoveAccount = { viewModel.removeAccount(it) },
-                                onClearError = { viewModel.clearAddAccountError() },
-                                isAddingAccount = isAddingAccount,
-                                addAccountError = addAccountError,
-                                isUploading = isUploading,
-                                hasAcknowledgedAccountRisk = settings.hasAcknowledgedAccountRisk,
-                                onAcknowledgeRisk = { viewModel.acknowledgeAccountRisk() },
-                                onBack = { predictiveBackProgress = 0f; showAccountsScreen = false }
-                            )
-                        }
+                            onBack = { showAccountsScreen = false }
+                        )
+                        AccountsScreen(
+                            accounts = accounts,
+                            selectedAccount = selectedAccount,
+                            folders = settings.folders,
+                            albums = remoteAlbums,
+                            onSelectAccount = { viewModel.selectAccount(it) },
+                            onAddAccountToken = { viewModel.addAccountWithToken(it) },
+                            onAddAccountCredential = { viewModel.addAccountWithCredential(it) },
+                            onUpdateDisplayName = { email, name -> viewModel.updateDisplayName(email, name) },
+                            onUpdateAvatar = { email, uri -> viewModel.updateAccountAvatar(email, uri, context) },
+                            onRemoveAccount = { viewModel.removeAccount(it) },
+                            onClearError = { viewModel.clearAddAccountError() },
+                            isAddingAccount = isAddingAccount,
+                            addAccountError = addAccountError,
+                            isUploading = isUploading,
+                            hasAcknowledgedAccountRisk = settings.hasAcknowledgedAccountRisk,
+                            onAcknowledgeRisk = { viewModel.acknowledgeAccountRisk() },
+                            onBack = { showAccountsScreen = false }
+                        )
                     }
                 }
             }

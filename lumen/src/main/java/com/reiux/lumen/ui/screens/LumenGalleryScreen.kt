@@ -2,7 +2,7 @@ package com.reiux.lumen.ui.screens
 
 import android.widget.MediaController
 import android.widget.VideoView
-import androidx.activity.compose.BackHandler
+import com.drdisagree.teledrive.presentation.common.AppBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -210,7 +210,7 @@ import com.reiux.lumen.ui.GPhotosExploreSection
 import com.reiux.lumen.ui.GPhotosGalleryTab
 import com.reiux.lumen.ui.LumenGalleryViewModel
 import com.reiux.lumen.ui.components.AccountAvatar
-import com.reiux.lumen.ui.components.PredictiveBackDialogState
+import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
 import com.reiux.lumen.ui.components.GooglePhotosWebSessionDialog
 import java.text.DateFormat
 import java.util.Date
@@ -313,11 +313,11 @@ fun LumenGalleryScreen(
     val keyboard = LocalSoftwareKeyboardController.current
 
     if (state.isAlbumDrilldown) {
-        BackHandler { galleryViewModel.closeAlbum() }
+        AppBackHandler { galleryViewModel.closeAlbum() }
     } else if (state.selectionMode) {
-        BackHandler { galleryViewModel.clearSelection() }
+        AppBackHandler { galleryViewModel.clearSelection() }
     } else if (state.searchOpen) {
-        BackHandler { galleryViewModel.toggleSearchBar(false) }
+        AppBackHandler { galleryViewModel.toggleSearchBar(false) }
     }
 
     // Load next page automatically when scrolling near bottom. The derived state must be
@@ -1520,16 +1520,12 @@ private fun GPhotosFullscreenViewer(
         var dateTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
         var locationTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
 
-        // Android predictive back: the viewer scales down with the gesture, revealing the
-        // gallery behind it, and only dismisses when the gesture commits.
-        val backState = remember { PredictiveBackDialogState(onDismiss = onDismiss, initialScale = 1f) }
-
-        // Back closes the info card first, like the TeleDrive info sheet.
-        BackHandler(enabled = showInfoSheet) {
+        // Back closes the info card first, then dismisses the viewer using TeleDrive's AppBackHandler.
+        AppBackHandler(enabled = showInfoSheet) {
             showInfoSheet = false
             onDismissDetails()
         }
-        backState.BackHandler(enabled = !showInfoSheet)
+        AppBackHandler(enabled = !showInfoSheet, onBack = onDismiss)
 
         LaunchedEffect(pagerState.currentPage) {
             isCurrentPageZoomed = false
@@ -1556,7 +1552,6 @@ private fun GPhotosFullscreenViewer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(backState.modifier)
                     .background(Color.Black)
             ) {
                 HorizontalPager(

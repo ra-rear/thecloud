@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.BottomSheetDefaults
+import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
@@ -32,11 +32,7 @@ import com.drdisagree.teledrive.presentation.common.Formatters
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FolderInfoSheet(folder: DriveFolder, onDismiss: () -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = ColorOsStyle.sheetContainerColor(BottomSheetDefaults.ContainerColor),
-        contentColor = MaterialTheme.colorScheme.onSurface
-    ) {
+    GlassModalBottomSheet(onDismissRequest = onDismiss) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
             FocusRingHost {
                 Column(

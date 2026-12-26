@@ -148,16 +148,14 @@ fun GoogleSignInWebViewDialog(
     Dialog(
         onDismissRequest = handleExplicitDismiss,
         properties = DialogProperties(
-            dismissOnBackPress = false,
+            dismissOnBackPress = true,
             dismissOnClickOutside = false,
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false
         )
     ) {
-        PredictiveBackDialogContainer(
-            onDismiss = handleExplicitDismiss,
-            constrainToTabletop = false
-        ) {
+        com.drdisagree.teledrive.presentation.common.AppBackHandler(onBack = handleExplicitDismiss)
+        Box(modifier = Modifier.fillMaxSize()) {
             val dialogSurface: @Composable (Modifier) -> Unit = { surfaceSizeModifier ->
                 GlassModalCard(
                     modifier = surfaceSizeModifier,

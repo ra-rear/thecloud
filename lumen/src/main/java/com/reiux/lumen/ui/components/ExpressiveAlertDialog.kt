@@ -28,7 +28,46 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
 import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
+
+enum class TabletopDialogPlacement {
+    TOP_HALF,
+    BOTTOM_HALF,
+    CENTER
+}
+
+/**
+ * Shared adapter that delegates directly to TeleDrive's [GlassAlertDialog] so G-photos and
+ * TeleDrive reuse the exact same glass dialog, animation, and system predictive back behavior.
+ */
+@Composable
+fun PredictiveAlertDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null,
+    icon: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    shape: RoundedCornerShape = RoundedCornerShape(28.dp),
+    containerColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+    properties: DialogProperties = DialogProperties(),
+    tabletopPlacement: TabletopDialogPlacement = TabletopDialogPlacement.BOTTOM_HALF,
+    fillTabletopHalf: Boolean = false
+) {
+    GlassAlertDialog(
+        onDismissRequest = onDismissRequest,
+        confirmButton = confirmButton,
+        modifier = modifier,
+        dismissButton = dismissButton,
+        icon = icon,
+        title = title,
+        text = text,
+        tintOverride = containerColor,
+        properties = properties
+    )
+}
 
 enum class ExpressiveDialogTone {
     PRIMARY,
@@ -38,7 +77,7 @@ enum class ExpressiveDialogTone {
 }
 
 /**
- * Material 3 Expressive dialog wrapper around [PredictiveAlertDialog] with a tonal icon badge,
+ * Material 3 Expressive dialog wrapper around TeleDrive's [GlassAlertDialog] with a tonal icon badge,
  * bold titleLarge header, responsive container width, and expressive pill-to-squircle action buttons.
  */
 @Composable
@@ -84,11 +123,9 @@ fun ExpressiveAlertDialog(
         )
     }
 
-    PredictiveAlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        tabletopPlacement = tabletopPlacement,
-        fillTabletopHalf = fillTabletopHalf,
         modifier = if (foldPosture.isTabletop && fillTabletopHalf) {
             modifier
                 .fillMaxWidth()
@@ -109,8 +146,6 @@ fun ExpressiveAlertDialog(
                 .widthIn(min = 312.dp, max = 480.dp)
                 .padding(horizontal = 24.dp, vertical = 16.dp)
         },
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

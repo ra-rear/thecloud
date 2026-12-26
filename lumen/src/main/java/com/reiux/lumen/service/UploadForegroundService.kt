@@ -437,8 +437,8 @@ class UploadForegroundService : Service() {
                         progressIndeterminate = true
                     }
                     UploadStatus.UPLOADING -> {
-                        val uploadedStr = formatBytesStatic(currentFileUploaded)
-                        val totalStr = formatBytesStatic(currentFileSize)
+                        val uploadedStr = com.drdisagree.teledrive.presentation.common.Formatters.bytes(currentFileUploaded)
+                        val totalStr = com.drdisagree.teledrive.presentation.common.Formatters.bytes(currentFileSize)
                         text = context.getString(com.reiux.lumen.R.string.notif_upload_progress, uploadedStr, totalStr, filePercent)
                         progressCurrent = if (totalInQueue > 1) batchPercentByCount else filePercent
                         progressIndeterminate = false
@@ -644,14 +644,6 @@ class UploadForegroundService : Service() {
             }
 
             return builder.build()
-        }
-
-        private fun formatBytesStatic(bytes: Long): String {
-            if (bytes <= 0) return "0 B"
-            val units = arrayOf("B", "KB", "MB", "GB")
-            val digitGroups = (Math.log10(bytes.toDouble()) / Math.log10(1024.0)).toInt().coerceIn(0, units.size - 1)
-            val value = bytes / Math.pow(1024.0, digitGroups.toDouble())
-            return String.format(Locale.US, "%.1f %s", value, units[digitGroups])
         }
 
         fun clearNotification(context: Context) {

@@ -95,7 +95,9 @@ class GPhotosDownloadService : Service() {
         val text = status?.currentFileName
             ?: status?.let { "${it.completedCount} of ${it.totalCount} files" }
             ?: "Preparing…"
-        val speed = status?.speedBytesPerSecond?.takeIf { it > 0L }?.let(::formatSpeed)
+        val speed = status?.speedBytesPerSecond?.takeIf { it > 0L }?.let {
+            com.drdisagree.teledrive.presentation.common.Formatters.speed(it)
+        }
         val openIntent = LumenEngine.createLaunchPendingIntent(this, REQUEST_CODE_OPEN)
 
         if (Build.VERSION.SDK_INT >= 36) {
@@ -169,17 +171,6 @@ class GPhotosDownloadService : Service() {
         }
         if (speed != null) builder.setSubText(speed)
         return builder.build()
-    }
-
-    private fun formatSpeed(bytesPerSecond: Long): String {
-        val bps = bytesPerSecond.coerceAtLeast(0L).toDouble()
-        val kb = 1024.0
-        val mb = kb * 1024.0
-        return when {
-            bps >= mb -> String.format(Locale.US, "%.1f MB/s", bps / mb)
-            bps >= kb -> String.format(Locale.US, "%.0f KB/s", bps / kb)
-            else -> "${bps.toLong()} B/s"
-        }
     }
 
     private companion object {

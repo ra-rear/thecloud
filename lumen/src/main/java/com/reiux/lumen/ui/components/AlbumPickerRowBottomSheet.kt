@@ -225,7 +225,6 @@ fun AlbumDestinationBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
     ) {
-        DialogBlurEffect()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

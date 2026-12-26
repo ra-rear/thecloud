@@ -116,7 +116,6 @@ fun TripAlbumConfigSheet(
     val maxHeight = if (foldPosture.isTabletop) foldPosture.tabletopBottomSheetMaxHeight(540.dp) else 540.dp
 
     GlassModalBottomSheet(onDismissRequest = onDismiss) {
-        DialogBlurEffect()
         TripAlbumConfigSheetBody(
             state = state,
             onSave = onSave,

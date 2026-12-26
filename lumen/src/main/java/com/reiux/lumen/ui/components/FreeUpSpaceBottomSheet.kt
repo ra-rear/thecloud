@@ -76,7 +76,6 @@ fun FreeUpSpaceBottomSheet(
     }
 
     GlassModalBottomSheet(onDismissRequest = onDismiss) {
-        DialogBlurEffect()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
