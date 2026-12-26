@@ -119,8 +119,10 @@ import com.drdisagree.teledrive.presentation.common.add
 import com.drdisagree.teledrive.presentation.components.BackupActivityRowData
 import com.drdisagree.teledrive.presentation.components.BackupActivityStatus
 import com.drdisagree.teledrive.presentation.components.BackupAndActivitySheet
+import com.drdisagree.teledrive.presentation.components.BackupLiveHeroCard
 import com.drdisagree.teledrive.presentation.components.BackupLiveStripData
 import com.drdisagree.teledrive.presentation.components.BottomBarSnackbarHost
+import com.drdisagree.teledrive.presentation.components.rememberUnifiedCopyActivity
 import com.drdisagree.teledrive.presentation.components.ConfirmDialog
 import com.drdisagree.teledrive.presentation.components.ConnectionDot
 import com.drdisagree.teledrive.presentation.components.ConnectionIndicator
@@ -139,9 +141,6 @@ import com.drdisagree.teledrive.presentation.components.glassAwareTopAppBarColor
 import com.drdisagree.teledrive.presentation.components.iconFor
 import com.drdisagree.teledrive.presentation.components.label
 import com.drdisagree.teledrive.presentation.copy.CopyDirection
-import com.drdisagree.teledrive.presentation.copy.GPhotosCopyHomeCard
-import com.drdisagree.teledrive.presentation.copy.LocalGPhotosDownload
-import com.drdisagree.teledrive.presentation.copy.LocalGPhotosUpload
 import com.drdisagree.teledrive.presentation.navigation.LocalBottomBarInset
 import com.drdisagree.teledrive.presentation.platform.LocalFolderPicker
 import com.drdisagree.teledrive.presentation.platform.LocalImagePicker
@@ -208,6 +207,7 @@ fun HomeScreen(
     val activeTransfers by viewModel.activeTransfers.collectAsStateWithLifecycle()
     val pausedTransfers by viewModel.pausedTransfers.collectAsStateWithLifecycle()
     val recentTransfers by viewModel.recentTransfers.collectAsStateWithLifecycle()
+    val unifiedCopy = rememberUnifiedCopyActivity()
     var lastConnectionStatus by remember { mutableStateOf<ConnectionStatus?>(null) }
     val scanning by viewModel.scanning.collectAsStateWithLifecycle()
     val pendingSync by viewModel.pendingSync.collectAsStateWithLifecycle()
@@ -370,6 +370,7 @@ fun HomeScreen(
                 }
             },
             liveStrip = liveStrip,
+            liveStrips = unifiedCopy.liveStrips,
             secondaryLinkLabel = if (capabilities.supportsAutoBackup) "Backup settings & watched folders" else null,
             onSecondaryLink = if (capabilities.supportsAutoBackup) {
                 {
@@ -382,7 +383,7 @@ fun HomeScreen(
                 showBackupActionsSheet = false
                 onOpenTransfers()
             },
-            recentItems = activityItems,
+            recentItems = (unifiedCopy.recentRows + activityItems).take(12),
             emptyActivityMessage = "No recent transfer activity yet",
             onDismiss = { showBackupActionsSheet = false }
         )
@@ -495,48 +496,44 @@ fun HomeScreen(
                     }
                 }
 
-                // ① Hero Action Card: Running/Paused Transfer (Pause/Cancel) OR Idle (Scan Now)
+                // ① Hero Action Card: Running/Paused Transfer, Backup, Copy/Download, OR Idle (Scan Now)
                 item(key = "hero-action") {
                     Box(modifier = Modifier.animateContentSize(spring(dampingRatio = 0.80f, stiffness = 440f))) {
-                        HomeHeroActionCard(
-                        activeTransfers = activeTransfers,
-                        pausedTransfers = pausedTransfers,
-                        activeBackup = state.activeBackup,
-                        failedTransferCount = state.failedTransferCount,
-                        autoBackupEnabled = state.autoBackupEnabled,
-                        lastBackupAt = state.lastBackupAt,
-                        totalFiles = state.totalFiles,
-                        backedUpCount = state.backedUpCount,
-                        scanning = scanning,
-                        supportsAutoBackup = capabilities.supportsAutoBackup,
-                        onOpenTransfers = onOpenTransfers,
-                        onScanNow = viewModel::scanNow,
-                        onPauseTransfers = viewModel::pauseAllTransfers,
-                        onResumeTransfers = viewModel::resumeAllTransfers,
-                        onCancelTransfers = { confirmCancelTransfers = true },
-                        onRetryFailed = viewModel::retryFailedTransfers,
-                        onPauseBackup = viewModel::pauseBackup,
-                        onResumeBackup = viewModel::resumeBackup,
-                        onCancelBackup = { confirmCancelBackup = it },
-                        onExpand = { showBackupActionsSheet = true }
-                        )
+                        val backupStatus = state.activeBackup?.status
+                        val hasLocalLive = activeTransfers.isNotEmpty() || pausedTransfers.isNotEmpty() ||
+                            backupStatus == BackupSessionStatus.RUNNING ||
+                            backupStatus == BackupSessionStatus.PAUSED
+                        val copyHeroStrip = if (!hasLocalLive) unifiedCopy.liveStrips.firstOrNull() else null
+                        if (copyHeroStrip != null) {
+                            BackupLiveHeroCard(
+                                strip = copyHeroStrip,
+                                onExpand = { showBackupActionsSheet = true }
+                            )
+                        } else {
+                            HomeHeroActionCard(
+                                activeTransfers = activeTransfers,
+                                pausedTransfers = pausedTransfers,
+                                activeBackup = state.activeBackup,
+                                failedTransferCount = state.failedTransferCount,
+                                autoBackupEnabled = state.autoBackupEnabled,
+                                lastBackupAt = state.lastBackupAt,
+                                totalFiles = state.totalFiles,
+                                backedUpCount = state.backedUpCount,
+                                scanning = scanning,
+                                supportsAutoBackup = capabilities.supportsAutoBackup,
+                                onOpenTransfers = onOpenTransfers,
+                                onScanNow = viewModel::scanNow,
+                                onPauseTransfers = viewModel::pauseAllTransfers,
+                                onResumeTransfers = viewModel::resumeAllTransfers,
+                                onCancelTransfers = { confirmCancelTransfers = true },
+                                onRetryFailed = viewModel::retryFailedTransfers,
+                                onPauseBackup = viewModel::pauseBackup,
+                                onResumeBackup = viewModel::resumeBackup,
+                                onCancelBackup = { confirmCancelBackup = it },
+                                onExpand = { showBackupActionsSheet = true }
+                            )
+                        }
                     }
-                }
-
-                item(key = "copy-status") {
-                    GPhotosCopyHomeCard(onOpen = onOpenCopyStatus)
-                }
-                item(key = "upload-status") {
-                    GPhotosCopyHomeCard(
-                        onOpen = onOpenCopyStatus,
-                        controller = LocalGPhotosUpload.current?.status
-                    )
-                }
-                item(key = "download-status") {
-                    GPhotosCopyHomeCard(
-                        onOpen = onOpenCopyStatus,
-                        controller = LocalGPhotosDownload.current
-                    )
                 }
 
                 if (pendingSync.visible) {

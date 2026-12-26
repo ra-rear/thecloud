@@ -197,8 +197,10 @@ import com.reiux.lumen.ui.components.ExpressiveTonalButton
 import com.drdisagree.teledrive.presentation.components.BackupActivityRowData
 import com.drdisagree.teledrive.presentation.components.BackupActivityStatus
 import com.drdisagree.teledrive.presentation.components.BackupAndActivitySheet
+import com.drdisagree.teledrive.presentation.components.BackupLiveHeroCard
 import com.drdisagree.teledrive.presentation.components.BackupLiveStripData
 import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
+import com.drdisagree.teledrive.presentation.components.rememberUnifiedCopyActivity
 import com.reiux.lumen.ui.components.GroupPosition
 import com.reiux.lumen.ui.components.LocalFoldPosture
 import com.reiux.lumen.ui.components.NullableStringListSaver
@@ -276,6 +278,7 @@ fun BackupScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val unifiedCopy = rememberUnifiedCopyActivity()
     var showSignInDialog by rememberSaveable { mutableStateOf(false) }
     var showTripAlbumSheet by rememberSaveable { mutableStateOf(false) }
     var hasPendingReauth by rememberSaveable { mutableStateOf(false) }
@@ -611,12 +614,12 @@ fun BackupScreen(
             isUploading || isPaused -> {
                 val accent = if (isPaused) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
                 BackupLiveStripData(
-                    title = if (isPaused) "Backup paused Â· ${(progress * 100).toInt()}%" else "Backing up ${activeItems.size} Â· ${(progress * 100).toInt()}%",
+                    title = if (isPaused) "Backup paused · ${(progress * 100).toInt()}%" else "Backing up ${activeItems.size} · ${(progress * 100).toInt()}%",
                     subtitle = buildString {
                         append(Formatters.bytes(doneBytes))
                         append(" / ")
                         append(Formatters.bytes(totalBytes))
-                        uploadSpeed?.takeIf { !isPaused && it.isNotBlank() }?.let { append(" Â· $it") }
+                        uploadSpeed?.takeIf { !isPaused && it.isNotBlank() }?.let { append(" · $it") }
                     },
                     progress = progress,
                     isPaused = isPaused,
@@ -651,7 +654,7 @@ fun BackupScreen(
             BackupActivityRowData(
                 id = item.id,
                 title = item.fileName,
-                subtitle = "${Formatters.bytes(item.fileSize)} Â· $statusLabel",
+                subtitle = "${Formatters.bytes(item.fileSize)} · $statusLabel",
                 status = status,
                 progressPct = pct,
                 onClick = {
@@ -665,7 +668,7 @@ fun BackupScreen(
         BackupAndActivitySheet(
             subtitle = when {
                 isScanning -> "Scanning folders..."
-                actualIsOffline -> "Offline Â· Connect to back up"
+                actualIsOffline -> "Offline · Connect to back up"
                 selectedAccount == null -> "No Google account connected"
                 else -> selectedAccount.email
             },
@@ -693,6 +696,7 @@ fun BackupScreen(
                 onOpenFolders()
             },
             liveStrip = liveStrip,
+            liveStrips = unifiedCopy.liveStrips,
             secondaryLinkLabel = "Event album",
             onSecondaryLink = {
                 showBackupActionsSheet = false
@@ -708,7 +712,7 @@ fun BackupScreen(
                 hasClearable -> onClearCompleted
                 else -> null
             },
-            recentItems = activityItems,
+            recentItems = (unifiedCopy.recentRows + activityItems).take(12),
             emptyActivityMessage = "No recent backup activity yet",
             onDismiss = { showBackupActionsSheet = false }
         )
@@ -758,9 +762,9 @@ fun BackupScreen(
 
     val statusSubtitle: Pair<Color, String>? = when {
         actualIsOffline -> Color(0xFFEF4444) to "Offline"
-        scanState is ScanState.Scanning -> MaterialTheme.colorScheme.primary to "Scanningâ€¦"
+        scanState is ScanState.Scanning -> MaterialTheme.colorScheme.primary to "Scanning…"
         isPaused -> Color(0xFFF59E0B) to "Paused"
-        isUploading -> MaterialTheme.colorScheme.primary to "Uploadingâ€¦"
+        isUploading -> MaterialTheme.colorScheme.primary to "Uploading…"
         conditionNotice != null -> Color(0xFFF59E0B) to conditionNotice
         else -> null
     }
@@ -858,31 +862,40 @@ fun BackupScreen(
             // â‘  Top Hero Action Card (tap expands to Sync Folder / Pick Media / Pick File / Recent Activity)
             item(key = "hero-action") {
                 Box(modifier = Modifier.animateContentSize(spring(dampingRatio = 0.80f, stiffness = 440f))) {
-                    GPhotosHeroActionCard(
-                        selectedAccount = selectedAccount,
-                        isUploading = isUploading,
-                        isPaused = isPaused,
-                        isOffline = actualIsOffline,
-                        hasMissingAlbum = hasMissingAlbum,
-                        missingAlbum = missingAlbum,
-                        scanState = scanState,
-                        conditionNotice = conditionNotice,
-                        currentUploadingItem = currentUploadingItem,
-                        uploadProgressBytes = uploadProgressBytes,
-                        uploadSpeed = uploadSpeed,
-                        queue = queue,
-                        completedCount = completedCount,
-                        skippedCount = skippedCount,
-                        onExpand = { showBackupActionsSheet = true },
-                        onStartBackup = {
-                            if (selectedAccount == null) onNavigateToAccounts() else onStartBackup()
-                        },
-                        onPauseBackup = onPauseBackup,
-                        onResumeBackup = onResumeBackup,
-                        onCancelBackup = { confirmCancelBackup = true },
-                        onCancelScan = { confirmCancelScan = true },
-                        onRefreshAlbums = onRefreshAlbums
-                    )
+                    val hasLocalLive = isUploading || isPaused || scanState is ScanState.Scanning
+                    val copyHeroStrip = if (!hasLocalLive) unifiedCopy.liveStrips.firstOrNull() else null
+                    if (copyHeroStrip != null) {
+                        BackupLiveHeroCard(
+                            strip = copyHeroStrip,
+                            onExpand = { showBackupActionsSheet = true }
+                        )
+                    } else {
+                        GPhotosHeroActionCard(
+                            selectedAccount = selectedAccount,
+                            isUploading = isUploading,
+                            isPaused = isPaused,
+                            isOffline = actualIsOffline,
+                            hasMissingAlbum = hasMissingAlbum,
+                            missingAlbum = missingAlbum,
+                            scanState = scanState,
+                            conditionNotice = conditionNotice,
+                            currentUploadingItem = currentUploadingItem,
+                            uploadProgressBytes = uploadProgressBytes,
+                            uploadSpeed = uploadSpeed,
+                            queue = queue,
+                            completedCount = completedCount,
+                            skippedCount = skippedCount,
+                            onExpand = { showBackupActionsSheet = true },
+                            onStartBackup = {
+                                if (selectedAccount == null) onNavigateToAccounts() else onStartBackup()
+                            },
+                            onPauseBackup = onPauseBackup,
+                            onResumeBackup = onResumeBackup,
+                            onCancelBackup = { confirmCancelBackup = true },
+                            onCancelScan = { confirmCancelScan = true },
+                            onRefreshAlbums = onRefreshAlbums
+                        )
+                    }
                 }
             }
 
@@ -1067,7 +1080,7 @@ private fun GPhotosHeroActionCard(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (scanState.filesFound > 0) {
-                                    "Scanning Â· ${scanState.filesFound} found"
+                                    "Scanning · ${scanState.filesFound} found"
                                 } else {
                                     stringResource(R.string.title_indexing_folders)
                                 },
@@ -1134,10 +1147,10 @@ private fun GPhotosHeroActionCard(
                             Text(
                                 text = buildString {
                                     if (isPaused) {
-                                        append("Paused Â· $pct%")
+                                        append("Paused · $pct%")
                                     } else {
-                                        append("Uploading $remainingCount Â· $pct%")
-                                        if (!uploadSpeed.isNullOrBlank()) append(" Â· $uploadSpeed")
+                                        append("Uploading $remainingCount · $pct%")
+                                        if (!uploadSpeed.isNullOrBlank()) append(" · $uploadSpeed")
                                     }
                                 },
                                 style = MaterialTheme.typography.titleSmall,
@@ -1150,7 +1163,7 @@ private fun GPhotosHeroActionCard(
                             Text(
                                 text = when {
                                     currentUploadingItem != null && !eta.isNullOrBlank() ->
-                                        "${currentUploadingItem.fileName} Â· $eta"
+                                        "${currentUploadingItem.fileName} · $eta"
                                     currentUploadingItem != null -> currentUploadingItem.fileName
                                     conditionNotice != null -> conditionNotice
                                     else -> stringResource(R.string.backup_paused_subtitle, remainingCount)
@@ -1268,7 +1281,7 @@ private fun GPhotosHeroActionCard(
             val subText = when {
                 isOffline -> "Tap for folders & queue"
                 selectedAccount == null -> "Tap to add an account"
-                completedCount > 0 -> "$completedCount uploaded Â· Tap for options"
+                completedCount > 0 -> "$completedCount uploaded · Tap for options"
                 else -> "Tap for sync folder, pick media & activity"
             }
             val iconTint = when {
@@ -1376,13 +1389,13 @@ private fun GPhotosStorageBubblesCard(
     val suffix = if (hasMoreItems && totalLoaded > 0) "+" else ""
     val countLabel = if (totalLoaded > 0) "$totalLoaded$suffix files" else null
     val headerTitle = if (quota != null) {
-        "Storage Â· ${Formatters.bytes(quota.usedByPhotosBytes)}"
+        "Storage · ${Formatters.bytes(quota.usedByPhotosBytes)}"
     } else {
         "Storage"
     }
     val headerSub = when {
         quota != null && countLabel != null ->
-            "$countLabel Â· ${Formatters.bytes(quota.totalUsedBytes)} / ${Formatters.bytes(quota.totalAvailableBytes)}"
+            "$countLabel · ${Formatters.bytes(quota.totalUsedBytes)} / ${Formatters.bytes(quota.totalAvailableBytes)}"
         quota != null -> "${Formatters.bytes(quota.totalUsedBytes)} / ${Formatters.bytes(quota.totalAvailableBytes)}"
         countLabel != null -> countLabel
         else -> "Quota details"

@@ -41,6 +41,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.drdisagree.teledrive.presentation.common.Formatters
+import com.drdisagree.teledrive.presentation.copy.CopyDirection
+import com.drdisagree.teledrive.presentation.copy.CopyRunUi
+import com.drdisagree.teledrive.presentation.copy.CopyStage
+import com.drdisagree.teledrive.presentation.copy.GPhotosCopyController
+import com.drdisagree.teledrive.presentation.copy.LocalGPhotosCopy
+import com.drdisagree.teledrive.presentation.copy.LocalGPhotosDownload
+import com.drdisagree.teledrive.presentation.copy.LocalGPhotosUpload
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -160,6 +170,7 @@ fun BackupAndActivitySheet(
     onPickFiles: () -> Unit,
     onAddFolder: () -> Unit,
     liveStrip: BackupLiveStripData? = null,
+    liveStrips: List<BackupLiveStripData> = emptyList(),
     secondaryLinkLabel: String? = null,
     onSecondaryLink: (() -> Unit)? = null,
     extraLinkLabel: String? = null,
@@ -306,13 +317,17 @@ fun BackupAndActivitySheet(
                 }
             }
 
-            // Live transfer / backup progress strip
-            if (liveStrip != null) {
+            // Live transfer / backup / copy / download progress strips
+            val allLiveStrips = buildList {
+                if (liveStrip != null) add(liveStrip)
+                addAll(liveStrips)
+            }
+            allLiveStrips.forEach { strip ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
                     color = auroraCardColor(),
-                    border = BorderStroke(1.dp, liveStrip.accentColor.copy(alpha = 0.45f))
+                    border = BorderStroke(1.dp, strip.accentColor.copy(alpha = 0.45f))
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -321,15 +336,15 @@ fun BackupAndActivitySheet(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = liveStrip.title,
+                                    text = strip.title,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = liveStrip.accentColor,
+                                    color = strip.accentColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = liveStrip.subtitle,
+                                    text = strip.subtitle,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -338,15 +353,15 @@ fun BackupAndActivitySheet(
                             }
                             Spacer(Modifier.width(8.dp))
                             FilledTonalButton(
-                                onClick = liveStrip.onPauseResume,
+                                onClick = strip.onPauseResume,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier.height(32.dp)
                             ) {
-                                Text(liveStrip.pauseResumeLabel, style = MaterialTheme.typography.labelMedium)
+                                Text(strip.pauseResumeLabel, style = MaterialTheme.typography.labelMedium)
                             }
                             Spacer(Modifier.width(6.dp))
                             FilledTonalIconButton(
-                                onClick = liveStrip.onCancel,
+                                onClick = strip.onCancel,
                                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                                     containerColor = MaterialTheme.colorScheme.errorContainer,
                                     contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -355,16 +370,16 @@ fun BackupAndActivitySheet(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
-                                    contentDescription = liveStrip.cancelContentDescription,
+                                    contentDescription = strip.cancelContentDescription,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
                         LiquidGlassProgressBar(
-                            progress = { liveStrip.progress.coerceIn(0f, 1f) },
-                            color = liveStrip.accentColor,
+                            progress = { strip.progress.coerceIn(0f, 1f) },
+                            color = strip.accentColor,
                             height = 5.dp,
-                            active = !liveStrip.isPaused
+                            active = !strip.isPaused
                         )
                     }
                 }
@@ -528,5 +543,191 @@ private fun SheetLinkRow(
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(18.dp)
         )
+    }
+}
+
+data class UnifiedCopyActivity(
+    val liveStrips: List<BackupLiveStripData>,
+    val recentRows: List<BackupActivityRowData>
+)
+
+private fun copyDirectionVerb(direction: CopyDirection): String = when (direction) {
+    CopyDirection.TO_TELEDRIVE -> "Copying to TeleDrive"
+    CopyDirection.TO_GPHOTOS -> "Uploading to G-photos"
+    CopyDirection.TO_DEVICE -> "Downloading"
+}
+
+/**
+ * Shared live copy/upload/download state aggregator used by BOTH TeleDrive Home and G-photos Home.
+ * Exposes Pause/Resume/Cancel strips and Recent Activity rows inside the existing Hero card and
+ * Backup & Activity sheet instead of popping up separate cards or screens.
+ */
+@Composable
+fun rememberUnifiedCopyActivity(): UnifiedCopyActivity {
+    val controllers = listOfNotNull(
+        LocalGPhotosCopy.current,
+        LocalGPhotosUpload.current?.status,
+        LocalGPhotosDownload.current
+    )
+    val liveStrips = mutableListOf<BackupLiveStripData>()
+    val recentRows = mutableListOf<BackupActivityRowData>()
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val pausedColor = Color(0xFFF59E0B)
+
+    controllers.forEachIndexed { cIdx, controller ->
+        val uiState = controller.state.collectAsStateWithLifecycle().value
+        val run = uiState.run
+        if (run != null) {
+            val isLive = run.active || run.paused || run.resumable
+            if (isLive) {
+                val accent = if (run.paused || run.resumable) pausedColor else primaryColor
+                val verb = copyDirectionVerb(run.direction)
+                val title = if (run.paused || run.resumable) {
+                    "$verb paused · ${run.percent}%"
+                } else {
+                    "$verb ${run.total} · ${run.percent}%"
+                }
+                val sub = buildString {
+                    run.currentName?.let { append(it) }
+                    if (run.speed > 0L && !run.paused && !run.resumable) {
+                        if (isNotEmpty()) append(" · ")
+                        append(Formatters.speed(run.speed))
+                    } else if (isEmpty()) {
+                        append("${Formatters.bytes(run.doneBytes)} / ${Formatters.bytes(run.totalBytes)}")
+                    }
+                }
+                liveStrips.add(
+                    BackupLiveStripData(
+                        title = title,
+                        subtitle = sub,
+                        progress = (run.percent / 100f).coerceIn(0f, 1f),
+                        isPaused = run.paused || run.resumable,
+                        accentColor = accent,
+                        pauseResumeLabel = if (run.paused || run.resumable) "Resume" else "Pause",
+                        cancelContentDescription = "Cancel",
+                        onPauseResume = if (run.resumable) controller.onResume else controller.onPauseResume,
+                        onCancel = controller.onCancel
+                    )
+                )
+            }
+            // Add items from this run (active, failed, completed, cancelled) into Recent Activity
+            run.items.take(6).forEach { item ->
+                val (status, label) = when (item.stage) {
+                    CopyStage.COMPLETED -> BackupActivityStatus.COMPLETED to "Done"
+                    CopyStage.SKIPPED -> BackupActivityStatus.COMPLETED to "Skipped"
+                    CopyStage.DOWNLOADING -> BackupActivityStatus.RUNNING to "Downloading ${(item.downloadFraction * 100).toInt()}%"
+                    CopyStage.UPLOADING -> BackupActivityStatus.RUNNING to "Uploading ${(item.uploadFraction * 100).toInt()}%"
+                    CopyStage.PAUSED -> BackupActivityStatus.PAUSED to "Paused"
+                    CopyStage.FAILED -> BackupActivityStatus.FAILED to "Failed"
+                    CopyStage.CANCELLED -> BackupActivityStatus.CANCELLED to "Cancelled"
+                    CopyStage.QUEUED -> BackupActivityStatus.QUEUED to "Queued"
+                }
+                val totalB = maxOf(item.downloadTotal, item.uploadTotal)
+                recentRows.add(
+                    BackupActivityRowData(
+                        id = "copy_${cIdx}_${run.id}_${item.key}",
+                        title = item.name,
+                        subtitle = buildString {
+                            append(copyDirectionVerb(run.direction))
+                            if (totalB > 0L) append(" · ${Formatters.bytes(totalB)}")
+                            append(" · $label")
+                        },
+                        status = status,
+                        progressPct = (item.fraction * 100).toInt(),
+                        onClick = {
+                            when {
+                                item.isFailed -> controller.onRetryFailed()
+                                !item.isFinished -> controller.onCancelItem(item.key)
+                                else -> controller.onDismissRun()
+                            }
+                        }
+                    )
+                )
+            }
+        }
+        // Also surface finished copy history summaries
+        uiState.history.take(3).forEachIndexed { hIdx, h ->
+            recentRows.add(
+                BackupActivityRowData(
+                    id = "copy_hist_${cIdx}_${h.finishedAt}_$hIdx",
+                    title = h.destination?.takeIf { it.isNotBlank() } ?: "Copy run",
+                    subtitle = "${h.completed}/${h.total} done" + if (h.failed > 0) " · ${h.failed} failed" else "",
+                    status = if (h.failed > 0) BackupActivityStatus.FAILED else BackupActivityStatus.COMPLETED
+                )
+            )
+        }
+    }
+
+    return UnifiedCopyActivity(liveStrips = liveStrips, recentRows = recentRows)
+}
+
+/** Shared Hero card for an active/paused copy, upload, or download run. */
+@Composable
+fun BackupLiveHeroCard(
+    strip: BackupLiveStripData,
+    onExpand: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .colorOsSpringPress(0.985f)
+            .clickable(role = Role.Button, onClick = onExpand),
+        shape = RoundedCornerShape(24.dp),
+        color = auroraCardColor(),
+        border = BorderStroke(1.dp, strip.accentColor.copy(alpha = 0.55f))
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strip.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = strip.accentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = strip.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                FilledTonalButton(
+                    onClick = strip.onPauseResume,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.height(34.dp)
+                ) {
+                    Text(strip.pauseResumeLabel, style = MaterialTheme.typography.labelMedium)
+                }
+                Spacer(Modifier.width(6.dp))
+                FilledTonalIconButton(
+                    onClick = strip.onCancel,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    ),
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = strip.cancelContentDescription,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            LiquidGlassProgressBar(
+                progress = { strip.progress.coerceIn(0f, 1f) },
+                color = strip.accentColor,
+                height = 5.dp,
+                active = !strip.isPaused
+            )
+        }
     }
 }
