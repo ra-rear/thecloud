@@ -110,7 +110,6 @@ fun EditFolderDialog(
                 .padding(horizontal = 16.dp)
         },
         shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

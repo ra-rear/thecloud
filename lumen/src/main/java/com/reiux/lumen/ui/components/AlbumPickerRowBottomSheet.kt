@@ -44,6 +44,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import com.reiux.lumen.ui.GPhotosImageExtras
 import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
 import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
@@ -223,7 +225,7 @@ fun AlbumDestinationBottomSheet(
         else savedAlbums.filter { it.accountEmail.isNullOrBlank() || it.accountEmail.equals(email, ignoreCase = true) }
     }
     LaunchedEffect(activeAccount?.email) {
-        if (onRefreshAlbums != null && accountAlbums.isEmpty()) {
+        if (onRefreshAlbums != null && (accountAlbums.isEmpty() || accountAlbums.all { it.thumbUrl.isBlank() })) {
             onRefreshAlbums()
         }
     }
@@ -380,6 +382,7 @@ fun AlbumDestinationBottomSheet(
                             subtitle = album.getSubtitle(),
                             thumbUrl = album.thumbUrl,
                             imageLoader = imageLoader,
+                            accountEmail = album.accountEmail ?: activeAccount?.email,
                             isSelected = choice is AlbumChoice.CustomAlbum && choice.album.mediaKey == album.mediaKey,
                             onClick = { onChoiceSelected(AlbumChoice.CustomAlbum(album)) }
                         )
@@ -436,9 +439,23 @@ fun AlbumCoverCardRow(
     subtitle: String?,
     thumbUrl: String,
     imageLoader: ImageLoader,
+    accountEmail: String? = null,
     isSelected: Boolean = false,
     onClick: () -> Unit
 ) {
+    val context = LocalContext.current
+    var loadFailed by remember(thumbUrl, accountEmail) { mutableStateOf(false) }
+    val request = remember(context, thumbUrl, accountEmail) {
+        if (thumbUrl.isBlank()) null
+        else ImageRequest.Builder(context)
+            .data(thumbUrl)
+            .apply {
+                if (!accountEmail.isNullOrBlank()) {
+                    extras[GPhotosImageExtras.AccountEmail] = accountEmail
+                }
+            }
+            .build()
+    }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
@@ -468,12 +485,13 @@ fun AlbumCoverCardRow(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.size(44.dp)
             ) {
-                if (thumbUrl.isNotBlank()) {
+                if (request != null && !loadFailed) {
                     AsyncImage(
-                        model = thumbUrl,
+                        model = request,
                         imageLoader = imageLoader,
                         contentDescription = title,
                         contentScale = ContentScale.Crop,
+                        onError = { loadFailed = true },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -481,6 +499,7 @@ fun AlbumCoverCardRow(
                         Icon(
                             imageVector = Icons.Outlined.PhotoLibrary,
                             contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                     }
