@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
+import com.drdisagree.teledrive.presentation.common.AppBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -150,7 +150,7 @@ fun OnboardingScreen(
     var returningFromAllFilesPermission by rememberSaveable { mutableStateOf(false) }
     var pendingEnableFolderEncoded by rememberSaveable { mutableStateOf<String?>(null) }
 
-    BackHandler(enabled = pagerState.currentPage > 0) {
+    AppBackHandler(enabled = pagerState.currentPage > 0) {
         coroutineScope.launch {
             pagerState.animateScrollToPage(
                 page = pagerState.currentPage - 1,

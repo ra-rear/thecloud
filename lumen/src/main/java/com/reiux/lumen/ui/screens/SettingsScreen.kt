@@ -122,6 +122,12 @@ fun SettingsScreen(
     onUpdateAutoBackup: (Boolean) -> Unit = {},
     onUpdateDeleteAfterBackup: (Boolean) -> Unit = {},
     onUpdateAutoSyncAlbums: (Boolean) -> Unit = {},
+    onUpdateSkipMeteredNetworks: (Boolean) -> Unit = {},
+    onUpdateMinBatteryPercent: (Int) -> Unit = {},
+    onUpdateQuietHours: (Boolean, Int, Int) -> Unit = { _, _, _ -> },
+    onOpenFreeUpSpace: () -> Unit = {},
+    onExportConfig: () -> Unit = {},
+    onImportConfig: () -> Unit = {},
     accountsCount: Int = 0,
     activeAccountEmail: String? = null,
     onOpenAccounts: () -> Unit = {},
@@ -130,6 +136,29 @@ fun SettingsScreen(
     val context = LocalContext.current
     val listState = rememberLazyListState()
     var showAboutDialog by rememberSaveable { mutableStateOf(false) }
+
+    val policyCallbacks = remember(onUpdateSkipMeteredNetworks, onUpdateMinBatteryPercent, onUpdateQuietHours) {
+        BackupPolicyCallbacks(
+            onUpdateSkipMeteredNetworks = onUpdateSkipMeteredNetworks,
+            onUpdateMinBatteryPercent = onUpdateMinBatteryPercent,
+            onUpdateQuietHours = onUpdateQuietHours
+        )
+    }
+    val policyState = remember(
+        settings.skipMeteredNetworks,
+        settings.minBatteryPercent,
+        settings.quietHoursEnabled,
+        settings.quietHoursStartMinute,
+        settings.quietHoursEndMinute
+    ) {
+        BackupPolicyUiState(
+            skipMeteredNetworks = settings.skipMeteredNetworks,
+            minBatteryPercent = settings.minBatteryPercent,
+            quietHoursEnabled = settings.quietHoursEnabled,
+            quietHoursStartMinute = settings.quietHoursStartMinute,
+            quietHoursEndMinute = settings.quietHoursEndMinute
+        )
+    }
 
     if (showAboutDialog) {
         CloudAboutDialog(onDismiss = { showAboutDialog = false })
@@ -204,6 +233,8 @@ fun SettingsScreen(
                         item {
                             NetworkAndSpeedCard(
                                 settings = settings,
+                                policyState = policyState,
+                                policyCallbacks = policyCallbacks,
                                 onUpdateAutoBackup = onUpdateAutoBackup,
                                 onUpdateWifiOnly = onUpdateWifiOnly,
                                 onUpdateChargingOnly = onUpdateChargingOnly,
@@ -225,6 +256,19 @@ fun SettingsScreen(
                                 settings = settings,
                                 onUpdateNotifications = onUpdateNotifications,
                                 onUpdateAutoSyncAlbums = onUpdateAutoSyncAlbums
+                            )
+                        }
+
+                        item {
+                            StorageCleanupAndConfigCard(
+                                onOpenFreeUpSpace = onOpenFreeUpSpace,
+                                onExportConfig = onExportConfig,
+                                onImportConfig = onImportConfig,
+                                onOpenOemGuide = {
+                                    if (!com.reiux.lumen.util.OemIntentHelper.openAutoStartSettings(context)) {
+                                        DeviceConditions.requestIgnoreBatteryOptimizations(context)
+                                    }
+                                }
                             )
                         }
 
@@ -295,6 +339,8 @@ fun SettingsScreen(
 
                     NetworkAndSpeedCard(
                         settings = settings,
+                        policyState = policyState,
+                        policyCallbacks = policyCallbacks,
                         onUpdateAutoBackup = onUpdateAutoBackup,
                         onUpdateWifiOnly = onUpdateWifiOnly,
                         onUpdateChargingOnly = onUpdateChargingOnly,
@@ -312,6 +358,17 @@ fun SettingsScreen(
                         settings = settings,
                         onUpdateNotifications = onUpdateNotifications,
                         onUpdateAutoSyncAlbums = onUpdateAutoSyncAlbums
+                    )
+
+                    StorageCleanupAndConfigCard(
+                        onOpenFreeUpSpace = onOpenFreeUpSpace,
+                        onExportConfig = onExportConfig,
+                        onImportConfig = onImportConfig,
+                        onOpenOemGuide = {
+                            if (!com.reiux.lumen.util.OemIntentHelper.openAutoStartSettings(context)) {
+                                DeviceConditions.requestIgnoreBatteryOptimizations(context)
+                            }
+                        }
                     )
 
                     AboutAndUpdatesCard(onClick = { showAboutDialog = true })
@@ -366,6 +423,8 @@ fun SettingsScreen(
                 item {
                     NetworkAndSpeedCard(
                         settings = settings,
+                        policyState = policyState,
+                        policyCallbacks = policyCallbacks,
                         onUpdateAutoBackup = onUpdateAutoBackup,
                         onUpdateWifiOnly = onUpdateWifiOnly,
                         onUpdateChargingOnly = onUpdateChargingOnly,
@@ -387,6 +446,19 @@ fun SettingsScreen(
                         settings = settings,
                         onUpdateNotifications = onUpdateNotifications,
                         onUpdateAutoSyncAlbums = onUpdateAutoSyncAlbums
+                    )
+                }
+
+                item {
+                    StorageCleanupAndConfigCard(
+                        onOpenFreeUpSpace = onOpenFreeUpSpace,
+                        onExportConfig = onExportConfig,
+                        onImportConfig = onImportConfig,
+                        onOpenOemGuide = {
+                            if (!com.reiux.lumen.util.OemIntentHelper.openAutoStartSettings(context)) {
+                                DeviceConditions.requestIgnoreBatteryOptimizations(context)
+                            }
+                        }
                     )
                 }
 
@@ -610,6 +682,8 @@ private fun StorageAndQualityCard(
 @Composable
 private fun NetworkAndSpeedCard(
     settings: BackupSettings,
+    policyState: BackupPolicyUiState,
+    policyCallbacks: BackupPolicyCallbacks,
     onUpdateAutoBackup: (Boolean) -> Unit,
     onUpdateWifiOnly: (Boolean) -> Unit,
     onUpdateChargingOnly: (Boolean) -> Unit,
@@ -648,7 +722,13 @@ private fun NetworkAndSpeedCard(
             position = GroupPosition.Middle
         )
 
-        // 4. Simultaneous Uploads
+        // 4. Lumen v1.4.0 Backup Policy Rules (metered Wi-Fi, battery floor, quiet hours)
+        BackupPolicyExtraRows(
+            policy = policyState,
+            callbacks = policyCallbacks
+        )
+
+        // 5. Simultaneous Uploads
         var sliderThreads by remember(settings.uploadThreads) {
             mutableFloatStateOf(settings.uploadThreads.toFloat())
         }
@@ -816,6 +896,98 @@ private fun AccountsShortcutCard(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun StorageCleanupAndConfigCard(
+    onOpenFreeUpSpace: () -> Unit,
+    onExportConfig: () -> Unit,
+    onImportConfig: () -> Unit,
+    onOpenOemGuide: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.settings_storage_cleanup_title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 6.dp, bottom = 8.dp)
+        )
+        SettingsActionRow(
+            title = stringResource(R.string.free_up_space_title),
+            subtitle = stringResource(R.string.free_up_space_desc),
+            actionLabel = stringResource(R.string.free_up_space_action),
+            position = GroupPosition.Top,
+            onClick = onOpenFreeUpSpace
+        )
+        SettingsActionRow(
+            title = stringResource(R.string.config_export_title),
+            subtitle = stringResource(R.string.config_export_desc),
+            actionLabel = stringResource(R.string.config_export_action),
+            position = GroupPosition.Middle,
+            onClick = onExportConfig
+        )
+        SettingsActionRow(
+            title = stringResource(R.string.config_import_title),
+            subtitle = stringResource(R.string.config_import_desc),
+            actionLabel = stringResource(R.string.config_import_action),
+            position = GroupPosition.Middle,
+            onClick = onImportConfig
+        )
+        SettingsActionRow(
+            title = stringResource(R.string.pref_oem_guide_title),
+            subtitle = stringResource(R.string.pref_oem_guide_desc),
+            actionLabel = "Open",
+            position = GroupPosition.Bottom,
+            onClick = onOpenOemGuide
+        )
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    title: String,
+    subtitle: String,
+    actionLabel: String,
+    position: GroupPosition,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = groupedCardShape(position),
+        color = ColorOsStyle.cardContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = ColorOsStyle.glassBorder()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            ExpressiveTonalButton(onClick = onClick) {
+                Text(actionLabel)
+            }
         }
     }
 }

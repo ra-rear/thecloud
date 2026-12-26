@@ -110,7 +110,7 @@ android {
             useLegacyPackaging = false
         }
         dex {
-            useLegacyPackaging = true
+            useLegacyPackaging = false
         }
         resources {
             excludes += setOf(

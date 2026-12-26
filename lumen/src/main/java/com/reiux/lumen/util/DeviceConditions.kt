@@ -17,14 +17,39 @@ object DeviceConditions {
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
         val wifiTransport = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-               caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-        // A captive-portal hotspot or a disconnected Wi-Fi network reports the transport
-        // but has no real internet; uploads against it just stall and fail, so require a
-        // validated connection as well.
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
         return wifiTransport &&
-               caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-               caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
+
+    fun isUnmeteredNetwork(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+
+    fun getBatteryPercent(context: Context): Int {
+        val batteryStatus = context.registerReceiver(
+            null,
+            IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        ) ?: return -1
+        val level = batteryStatus.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = batteryStatus.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        if (level < 0 || scale <= 0) return -1
+        return ((level * 100f) / scale.toFloat()).toInt().coerceIn(0, 100)
+    }
+
+    fun snapshot(context: Context): DeviceConditionSnapshot = DeviceConditionSnapshot(
+        isInternetAvailable = isInternetAvailable(context),
+        isWifiConnected = isWifiConnected(context),
+        isUnmeteredNetwork = isUnmeteredNetwork(context),
+        isCharging = isDeviceCharging(context),
+        batteryPercent = getBatteryPercent(context)
+    )
 
     fun isInternetAvailable(context: Context): Boolean {
         return try {
@@ -45,12 +70,12 @@ object DeviceConditions {
 
         val status = batteryStatus.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                         status == BatteryManager.BATTERY_STATUS_FULL
+            status == BatteryManager.BATTERY_STATUS_FULL
 
         val plugged = batteryStatus.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)
         val isPlugged = plugged == BatteryManager.BATTERY_PLUGGED_AC ||
-                        plugged == BatteryManager.BATTERY_PLUGGED_USB ||
-                        plugged == BatteryManager.BATTERY_PLUGGED_WIRELESS
+            plugged == BatteryManager.BATTERY_PLUGGED_USB ||
+            plugged == BatteryManager.BATTERY_PLUGGED_WIRELESS
 
         return isCharging || isPlugged
     }

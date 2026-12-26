@@ -11,12 +11,12 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.FolderCopy
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.FolderCopy
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -31,12 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.res.stringResource
-import com.drdisagree.teledrive.presentation.components.glass.FloatingGlassNavBar
-import com.drdisagree.teledrive.presentation.components.glass.FloatingNavItem
-import com.drdisagree.teledrive.presentation.components.glass.GlassBackdrop
 import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.reiux.lumen.R
-import com.reiux.lumen.util.LumenLogger
 
 enum class NavDestination(
     val title: String,
@@ -44,40 +40,12 @@ enum class NavDestination(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    BACKUP("Backup", R.string.nav_backup, Icons.Rounded.CloudUpload, Icons.Outlined.CloudUpload),
+    BACKUP("Home", R.string.nav_backup, Icons.Rounded.Home, Icons.Outlined.Home),
     FOLDERS("Folders", R.string.nav_folders, Icons.Rounded.FolderCopy, Icons.Outlined.FolderCopy),
     GALLERY("Gallery", R.string.nav_gallery, Icons.Rounded.PhotoLibrary, Icons.Outlined.PhotoLibrary),
     SETTINGS("Settings", R.string.nav_settings, Icons.Rounded.Settings, Icons.Outlined.Settings);
 
     val icon: ImageVector get() = selectedIcon
-}
-
-@Composable
-fun ExpressiveNavBar(
-    selectedDestination: NavDestination,
-    onDestinationSelected: (NavDestination) -> Unit,
-    backdrop: GlassBackdrop? = null,
-    modifier: Modifier = Modifier
-) {
-    val entries = NavDestination.entries
-    val navItems = entries.map {
-        FloatingNavItem(
-            label = stringResource(it.labelRes),
-            selectedIcon = it.selectedIcon,
-            unselectedIcon = it.unselectedIcon
-        )
-    }
-    FloatingGlassNavBar(
-        items = navItems,
-        selectedIndex = entries.indexOf(selectedDestination).coerceAtLeast(0),
-        onSelectIndex = { index ->
-            val dest = entries[index]
-            LumenLogger.i("NavBar", "Selected tab: ${dest.title}")
-            onDestinationSelected(dest)
-        },
-        backdrop = backdrop,
-        modifier = modifier
-    )
 }
 
 @Composable

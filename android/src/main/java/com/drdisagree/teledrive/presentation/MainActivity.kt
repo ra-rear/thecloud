@@ -288,6 +288,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
         )
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.Q..Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
         applyWindowBackground()
         observeWindowTheme()
         observeScreenshotProtection()
@@ -409,6 +414,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             }
 
             val copyUi by gphotosCopy.state.collectAsStateWithLifecycle()
+            val uploadCopyUi by gphotosUpload.state.collectAsStateWithLifecycle()
 
             // Crash report from a previous run, if any: shown once (Copy / Share file /
             // Dismiss) from overlayContent below and consumed by whichever action is taken.
@@ -478,37 +484,18 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 Toast.makeText(this@MainActivity, "Auto Backup disabled (G-photos)", Toast.LENGTH_SHORT).show()
                             }
                         },
-                        liveAlertPill = { activeWorkspace, onSwitchWorkspace ->
-                            UnifiedLiveIsland(
-                                activeWorkspace = activeWorkspace,
-                                onSwitchWorkspace = onSwitchWorkspace,
+                        liveAlertPill = { _, _, onOpenBackupActivity ->
+                            TopActivityPills(
                                 teledriveTransfers = tdActiveTransfers,
                                 teledrivePausedTransfers = tdPausedTransfers,
                                 lumenStatus = lumenLiveStatus,
                                 lumenDownloadStatus = lumenDownloadStatus,
                                 gphotosCopyRun = copyUi.run,
-                                onCancelLumenDownload = { LumenDownloadTracker.requestCancel() },
-                                onPauseTeledrive = {
-                                    GPhotosCopyHolder.current()?.setPaused(true)
-                                    scope.launch(Dispatchers.IO) { transferRepository.pauseAll() }
-                                },
-                                onResumeTeledrive = {
-                                    GPhotosCopyHolder.current()?.setPaused(false)
-                                    scope.launch(Dispatchers.IO) {
-                                        transferRepository.resumeAll()
-                                        val allowMetered = settingsRepository.preferences.first().allowMeteredTransfers
-                                        transferScheduler.kick(allowMetered)
-                                    }
-                                },
-                                onCancelTeledrive = {
-                                    confirmCancelTransfers = true
-                                },
-                                onPauseLumen = { lumenEngine.pauseUploads() },
-                                onResumeLumen = { lumenEngine.resumeUploads() },
-                                onCancelLumen = { confirmCancelLumen = true }
+                                gphotosUploadCopyRun = uploadCopyUi.run,
+                                onOpenBackupActivity = onOpenBackupActivity
                             )
                         },
-                        lumenContent = {
+                        lumenContent = { openLumenBackupNonce, onConsumedLumenBackupActivity ->
                             CompositionLocalProvider(
                                 LocalGPhotosVideoPlayer provides { req, mod ->
                                     val client = remember(req.accountEmail) {
@@ -549,7 +536,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                     onIncomingShareConsumed = { gphotosShareUris.value = emptyList() },
                                     onCopyToTeleDrive = { items, album ->
                                         copyRequest = GPhotosCopyRequest(items, album)
-                                    }
+                                    },
+                                    openBackupActivityNonce = openLumenBackupNonce,
+                                    onConsumedOpenBackupActivity = onConsumedLumenBackupActivity
                                 )
                             }
                         },

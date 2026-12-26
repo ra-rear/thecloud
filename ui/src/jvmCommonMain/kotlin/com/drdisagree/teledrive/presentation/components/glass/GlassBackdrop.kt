@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 
 @Stable
 class GlassBackdrop internal constructor(internal val layer: GraphicsLayer) {
-    internal var origin by mutableStateOf(Offset.Zero)
+    internal var origin: Offset = Offset.Zero
 
     /**
      * When false, [glassSource] skips re-recording its content into [layer] and draws

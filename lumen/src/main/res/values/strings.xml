@@ -29,7 +29,7 @@
     <string name="pick_files_button">Pick Files</string>
     <string name="pick_photos_button">Pick Media</string>
     <!-- Navigation Tabs -->
-    <string name="nav_backup">Backup</string>
+    <string name="nav_backup">Home</string>
     <string name="nav_folders">Folders</string>
     <string name="nav_gallery">Gallery</string>
     <string name="nav_accounts">Accounts</string>
@@ -415,6 +415,74 @@
     <string name="account_block_seconds">%1$ds</string>
     <string name="cd_change_avatar">Change profile picture</string>
     <string name="cd_remove_account">Remove account</string>
+
+    <!-- Lumen v1.4.0 Adoption -->
+    <string name="qs_tile_offline">Offline</string>
+    <string name="condition_waiting_unmetered">Waiting for unmetered Wi-Fi</string>
+    <string name="condition_battery_low">Paused below %1$d%% battery</string>
+    <string name="condition_quiet_hours">Quiet hours (%1$s–%2$s)</string>
+    <string name="pref_skip_metered_title">Skip hotspots and metered Wi-Fi</string>
+    <string name="pref_skip_metered_desc">Pause uploads on tethered hotspots and metered networks</string>
+    <string name="pref_min_battery_desc">Pause uploads on battery below this level</string>
+    <string name="pref_min_battery_slider_title">Pause on low battery</string>
+    <string name="pref_min_battery_chip_off">Off</string>
+    <string name="pref_quiet_hours_title">Quiet hours</string>
+    <string name="pref_quiet_hours_desc">Pause auto-backup from %1$s to %2$s. Manual sync still runs.</string>
+    <string name="pref_quiet_hours_starts">Starts</string>
+    <string name="pref_quiet_hours_ends">Ends</string>
+    <string name="pref_quiet_hours_pick_start">Quiet hours start</string>
+    <string name="pref_quiet_hours_pick_end">Quiet hours end</string>
+    <string name="pref_quiet_hours_toggle_input">Switch clock or keyboard input</string>
+    <string name="folder_filter_label">What to back up</string>
+    <string name="folder_filter_all">Photos &amp; videos</string>
+    <string name="folder_filter_photos">Photos only</string>
+    <string name="folder_filter_videos">Videos only</string>
+    <string name="folder_max_size_label">Skip files larger than</string>
+    <string name="folder_max_size_unlimited">No limit</string>
+    <string name="folder_max_size_mb">%1$d MB</string>
+    <string name="settings_storage_cleanup_title">Storage Cleanup</string>
+    <string name="free_up_space_title">Free up space now</string>
+    <string name="free_up_space_desc">Find photos already backed up and move them to Trash (30-day undo)</string>
+    <string name="free_up_space_action">Scan now</string>
+    <string name="free_up_space_scanning">Checking which local photos are already backed up…</string>
+    <string name="free_up_space_empty_title">Phone is already clear</string>
+    <string name="free_up_space_empty_desc">Every backed-up photo in your enabled folders has already been cleared.</string>
+    <string name="free_up_space_summary">%1$d backed-up items · %2$s</string>
+    <string name="free_up_space_trash_note">Moves local copies to Android Trash for 30 days, so you can undo anytime. Only files that match your backup byte for byte are included.</string>
+    <string name="free_up_space_move_to_trash">Move %1$d to Trash</string>
+    <string name="free_up_space_move_batch_to_trash">Move %1$d of %2$d to Trash</string>
+    <string name="free_up_space_done">Moved %1$d item(s) to Trash (%2$s freed)</string>
+    <string name="free_up_space_no_account">Sign in first so G-photos can check which photos are backed up.</string>
+    <string name="settings_config_backup_title">Backup &amp; Restore Settings</string>
+    <string name="config_export_title">Export settings</string>
+    <string name="config_export_desc">Save your settings, folders, and album links to a file. Sign-ins are never included.</string>
+    <string name="config_import_title">Import settings</string>
+    <string name="config_import_desc">Load settings and folder rules from a backup JSON file</string>
+    <string name="config_import_confirm_title">Import settings?</string>
+    <string name="config_import_confirm_summary">Ready to import %1$d folder(s) and %2$d album link(s). Choose whether to merge or replace your folders.</string>
+    <string name="config_import_merge_folders">Merge folders</string>
+    <string name="config_import_replace_folders">Replace folders</string>
+    <string name="config_import_allow_auto_delete">Also allow auto-delete after backup (file requests it)</string>
+    <string name="config_export_action">Export</string>
+    <string name="config_import_action">Import</string>
+    <string name="config_export_success">Settings saved (no sign-ins included)</string>
+    <string name="config_import_success">Restored %1$d folder(s) and %2$d album link(s)</string>
+    <string name="config_portability_failed">Couldn\'t read or save settings: %1$s</string>
+    <string name="trip_album_title">Event album</string>
+    <string name="trip_album_chip_label">Event album</string>
+    <string name="trip_album_desc">Send new backups to one album until a set date, then go back to your usual folders.</string>
+    <string name="trip_album_name_label">Album name</string>
+    <string name="trip_album_duration_label">Stop automatically after</string>
+    <string name="trip_album_days">%1$d days</string>
+    <string name="trip_album_activate">Start event album</string>
+    <string name="trip_album_active_until">Sending new backups here until %1$s</string>
+    <string name="trip_album_edit">Edit</string>
+    <string name="trip_album_end">End</string>
+    <string name="pref_oem_guide_title">Manufacturer Background Setup</string>
+    <string name="pref_oem_guide_desc">Guides for MIUI, HyperOS, One UI, and ColorOS</string>
+    <string name="settings_delete_after_backup_global_hint">Applies per folder in Folders</string>
+    <string name="settings_save_logs_title">Save logs to disk</string>
+    <string name="settings_save_logs_desc">Keep rotated diagnostic logs for troubleshooting G-photos</string>
 
     <!-- What's New -->
 </resources>

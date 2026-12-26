@@ -560,6 +560,12 @@
     <string name="collection_hidden_empty">Hidden files are excluded from browsing and the gallery.</string>
     <string name="collection_hidden_subtitle">Only visible here</string>
     <string name="collection_hidden_title">Hidden</string>
+    <string name="collection_pinned_title">Pinned</string>
+    <string name="collection_pinned_subtitle">Kept on top across your drive</string>
+    <string name="collection_pinned_empty">Pin files or folders to find them quickly here.</string>
+    <string name="collection_notes_title">Notes</string>
+    <string name="collection_notes_subtitle">All markdown and text notes</string>
+    <string name="collection_notes_empty">Create a note from any folder to see it here.</string>
     <string name="collection_offline_title">Offline files</string>
     <string name="collection_offline_subtitle">Open without internet</string>
     <string name="collection_offline_empty">Make a file or folder available offline to open it without internet.</string>

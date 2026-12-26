@@ -1652,7 +1652,7 @@ private fun FolderRowItem(
                         val albumNickname = when (folder.targetAlbumMode) {
                             AlbumTargetMode.AUTO_FOLDER_NAME -> folder.displayName
                             AlbumTargetMode.CUSTOM_NAME -> folder.customAlbumNickname ?: folder.customAlbumName ?: folder.displayName
-                            else -> ""
+                            AlbumTargetMode.NONE -> ""
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

@@ -136,7 +136,7 @@ class TransferQueueWorker(
         val uploading = running.any { it.type.isUpload }
         val downloading = running.any { !it.type.isUpload }
 
-        val title = com.reiux.lumen.util.TransferLabel.active ?: when {
+        val title = when {
             uploading && downloading -> applicationContext.getString(
                 R.string.notification_transferring_many, position, total
             )
@@ -216,10 +216,12 @@ class TransferQueueWorker(
     ): Notification {
         val builder = Notification.Builder(applicationContext, AppNotifications.CHANNEL_TRANSFERS)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFF2563EB.toInt())
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setGroup(GROUP_KEY)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setProgress(100, percent, indeterminate)
             .setContentIntent(
@@ -299,6 +301,7 @@ class TransferQueueWorker(
             .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setGroup(GROUP_KEY)
             .setContentIntent(
                 appNotifications.screenIntent(
                     AppNotifications.DESTINATION_TRANSFERS,
@@ -321,6 +324,7 @@ class TransferQueueWorker(
 
     companion object {
         const val UNIQUE_NAME = "transfer_queue"
+        private const val GROUP_KEY = "teledrive_transfers"
         private const val QUEUE_REQUEST_CODE = 3
         private const val REQ_PAUSE = 301
         private const val REQ_CANCEL = 302

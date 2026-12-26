@@ -50,6 +50,8 @@ internal class LiquidGlassNode(
     private var outline = Path()
     private var highlightKey: Any? = null
     private var highlightBrush: Brush? = null
+    private var sheenKey: Any? = null
+    private var sheenBrush: Brush? = null
     private var shadowRadius = -1f
     private var shadowEffect: RenderEffect? = null
     private var shadowKey: Any? = null
@@ -69,11 +71,19 @@ internal class LiquidGlassNode(
     }
 
     fun update(backdrop: GlassBackdrop, style: GlassStyle) {
+        val shapeChanged = this.style.cornerRadius != style.cornerRadius
+        val highlightChanged = this.style.highlightColor != style.highlightColor || shapeChanged
+        val sheenChanged = this.style.sheenAlpha != style.sheenAlpha
+        val shadowChanged = this.style.shadowColor != style.shadowColor ||
+            this.style.shadowRadius != style.shadowRadius ||
+            this.style.shadowOffsetY != style.shadowOffsetY ||
+            shapeChanged
         this.backdrop = backdrop
         this.style = style
-        shapeKey = null
-        highlightKey = null
-        shadowKey = null
+        if (shapeChanged) shapeKey = null
+        if (highlightChanged) highlightKey = null
+        if (sheenChanged) sheenKey = null
+        if (shadowChanged) shadowKey = null
         invalidateDraw()
     }
 
@@ -95,7 +105,7 @@ internal class LiquidGlassNode(
     }
 
     private fun DrawScope.updateShape(corner: Float) {
-        val key = Triple(size, corner, style)
+        val key = Pair(size, corner)
         if (key == shapeKey) return
         shapeKey = key
         outline = roundedPath(Offset.Zero, corner)
@@ -180,16 +190,23 @@ internal class LiquidGlassNode(
                 drawRect(tint)
             }
 
-            // 2. Optional top-down glass sheen (sheets / cards)
+            // 2. Optional top-down glass sheen (cached to avoid per-frame gradient allocations)
             if (style.sheenAlpha > 0f) {
                 val sheenHeight = min(72.dp.toPx(), size.height)
-                drawRect(
-                    brush = Brush.verticalGradient(
+                val key = Pair(sheenHeight, style.sheenAlpha)
+                val cachedSheen = if (key == sheenKey && sheenBrush != null) {
+                    sheenBrush!!
+                } else {
+                    sheenKey = key
+                    Brush.verticalGradient(
                         0f to Color.White.copy(alpha = style.sheenAlpha),
                         1f to Color.Transparent,
                         startY = 0f,
                         endY = sheenHeight
-                    ),
+                    ).also { sheenBrush = it }
+                }
+                drawRect(
+                    brush = cachedSheen,
                     size = Size(size.width, sheenHeight)
                 )
             }

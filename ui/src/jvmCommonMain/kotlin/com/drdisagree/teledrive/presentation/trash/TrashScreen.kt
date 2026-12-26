@@ -158,6 +158,7 @@ fun TrashScreen(
 
     GlassScaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        backdropScrollActive = { listState.isScrollInProgress },
         topBar = {
             if (state.selectionMode) {
                 TopAppBar(

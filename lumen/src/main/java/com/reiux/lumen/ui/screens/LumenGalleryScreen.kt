@@ -2,7 +2,7 @@ package com.reiux.lumen.ui.screens
 
 import android.widget.MediaController
 import android.widget.VideoView
-import androidx.activity.compose.BackHandler
+import com.drdisagree.teledrive.presentation.common.AppBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -56,6 +56,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridPrefetchStrategy
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -170,6 +171,8 @@ import com.drdisagree.teledrive.presentation.common.Formatters
 import com.drdisagree.teledrive.presentation.components.BlockingProgressDialog
 import com.drdisagree.teledrive.presentation.components.EmptyState
 import com.drdisagree.teledrive.presentation.components.ErrorState
+import com.drdisagree.teledrive.presentation.components.FastScroller
+import com.drdisagree.teledrive.presentation.components.LineModel
 import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import com.drdisagree.teledrive.presentation.components.glass.GlassAlertDialog
@@ -181,6 +184,7 @@ import com.drdisagree.teledrive.presentation.components.glass.GlassStyles
 import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarItem
 import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarTitle
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassBackdrop
+import com.drdisagree.teledrive.presentation.components.glass.LocalGlassCapturePage
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassMenuBackdrop
 import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
 import com.drdisagree.teledrive.presentation.components.glass.SlidingGlassSegmentBar
@@ -188,10 +192,6 @@ import com.drdisagree.teledrive.presentation.components.glass.glassSource
 import com.drdisagree.teledrive.presentation.components.glass.liquidGlass
 import com.drdisagree.teledrive.presentation.components.glass.rememberGlassBackdrop
 import com.drdisagree.teledrive.presentation.components.liftedTopAppBarColors
-import com.drdisagree.teledrive.presentation.copy.CopyDirection
-import com.drdisagree.teledrive.presentation.copy.CopyStatusScreen
-import com.drdisagree.teledrive.presentation.copy.GPhotosCopyHomeCard
-import com.drdisagree.teledrive.presentation.copy.LocalGPhotosDownload
 import com.drdisagree.teledrive.presentation.components.pinchZoom
 import com.drdisagree.teledrive.presentation.components.rememberDragSelect
 import com.drdisagree.teledrive.presentation.components.rememberToolbarLift
@@ -210,7 +210,7 @@ import com.reiux.lumen.ui.GPhotosExploreSection
 import com.reiux.lumen.ui.GPhotosGalleryTab
 import com.reiux.lumen.ui.LumenGalleryViewModel
 import com.reiux.lumen.ui.components.AccountAvatar
-import com.reiux.lumen.ui.components.PredictiveBackDialogState
+import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
 import com.reiux.lumen.ui.components.GooglePhotosWebSessionDialog
 import java.text.DateFormat
 import java.util.Date
@@ -252,7 +252,7 @@ private sealed interface WebGalleryRow {
     }
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun LumenGalleryScreen(
     onOpenAccounts: () -> Unit,
@@ -265,7 +265,8 @@ fun LumenGalleryScreen(
     val selectedAccount by galleryViewModel.selectedAccount.collectAsStateWithLifecycle()
     val imageLoader = galleryViewModel.authenticatedImageLoader
 
-    val gridState = rememberLazyGridState()
+    val gridPrefetch = remember { LazyGridPrefetchStrategy(nestedPrefetchItemCount = 6) }
+    val gridState = rememberLazyGridState(prefetchStrategy = gridPrefetch)
     val albumsGridState = rememberLazyGridState()
     // Pause backdrop recording (this screen's scaffold backdrop via GlassScaffold param,
     // and the host nav backdrop via the flag below) while either grid scrolls: recording
@@ -307,17 +308,16 @@ fun LumenGalleryScreen(
 
     var showAccountMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
-    var showDownloadStatus by remember { mutableStateOf(false) }
     var pendingPermanentDelete by remember { mutableStateOf<List<GooglePhotosWebItem>>(emptyList()) }
     var albumPickerItems by remember { mutableStateOf<List<GooglePhotosWebItem>>(emptyList()) }
     val keyboard = LocalSoftwareKeyboardController.current
 
     if (state.isAlbumDrilldown) {
-        BackHandler { galleryViewModel.closeAlbum() }
+        AppBackHandler { galleryViewModel.closeAlbum() }
     } else if (state.selectionMode) {
-        BackHandler { galleryViewModel.clearSelection() }
+        AppBackHandler { galleryViewModel.clearSelection() }
     } else if (state.searchOpen) {
-        BackHandler { galleryViewModel.toggleSearchBar(false) }
+        AppBackHandler { galleryViewModel.toggleSearchBar(false) }
     }
 
     // Load next page automatically when scrolling near bottom. The derived state must be
@@ -680,11 +680,6 @@ fun LumenGalleryScreen(
                     )
                 }
 
-                GPhotosCopyHomeCard(
-                    onOpen = { showDownloadStatus = true },
-                    controller = LocalGPhotosDownload.current,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                )
 
                 // Inline Search Bar & Explore Topics
                 AnimatedVisibility(visible = state.searchOpen) {
@@ -1023,7 +1018,37 @@ fun LumenGalleryScreen(
                                 )
                             }
 
-                            else -> {
+                            else -> Box(modifier = Modifier.fillMaxSize()) {
+                                val lineModel = remember(rows, state.gridColumns) {
+                                    val counts = mutableListOf<Int>()
+                                    var current = 0
+                                    for (row in rows) {
+                                        if (row is WebGalleryRow.DayHeader) {
+                                            if (current > 0) counts += current
+                                            current = 0
+                                        } else {
+                                            current++
+                                        }
+                                    }
+                                    if (current > 0) counts += current
+                                    if (counts.isNotEmpty() && rows.firstOrNull() is WebGalleryRow.DayHeader) {
+                                        LineModel.days(counts, state.gridColumns)
+                                    } else {
+                                        LineModel.uniform(rows.size, state.gridColumns)
+                                    }
+                                }
+                                val dateLabel = remember(rows) {
+                                    { index: Int ->
+                                        val row = rows.getOrNull(index)
+                                        val millis = when (row) {
+                                            is WebGalleryRow.DayHeader -> row.dayStartMillis
+                                            is WebGalleryRow.Media -> row.item.timestampMs.takeIf { it > 0L }
+                                                ?: row.item.creationTimestampMs
+                                            null -> null
+                                        }
+                                        millis?.takeIf { it > 0L }?.let { Formatters.date(it) }
+                                    }
+                                }
                                 val gridDragSelect = rememberDragSelect(
                                     gridState = gridState,
                                     onStart = galleryViewModel::startRangeSelection,
@@ -1069,7 +1094,12 @@ fun LumenGalleryScreen(
                                                 selected = row.item.mediaKey in state.selection,
                                                 selectionMode = state.selectionMode,
                                                 imageLoader = imageLoader,
-                                                thumbPx = state.thumbnailQuality.thumbPx,
+                                                thumbPx = when {
+                                                    state.gridColumns >= 5 -> minOf(state.thumbnailQuality.thumbPx, 240)
+                                                    state.gridColumns == 4 -> minOf(state.thumbnailQuality.thumbPx, 360)
+                                                    state.gridColumns == 3 -> minOf(state.thumbnailQuality.thumbPx, 480)
+                                                    else -> state.thumbnailQuality.thumbPx
+                                                },
                                                 onClick = {
                                                     if (state.selectionMode) {
                                                         galleryViewModel.toggleSelection(row.item.mediaKey)
@@ -1094,6 +1124,17 @@ fun LumenGalleryScreen(
                                         }
                                     }
                                 }
+                                FastScroller(
+                                    state = gridState,
+                                    model = lineModel,
+                                    label = dateLabel,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(
+                                            top = 8.dp + contentTop,
+                                            bottom = 8.dp + contentBottom
+                                        )
+                                )
                             }
                         }
                     }
@@ -1185,22 +1226,6 @@ fun LumenGalleryScreen(
         )
     }
 
-    if (showDownloadStatus) {
-        Dialog(
-            onDismissRequest = { showDownloadStatus = false },
-            properties = DialogProperties(
-                dismissOnBackPress = true,
-                dismissOnClickOutside = false,
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
-            CopyStatusScreen(
-                direction = CopyDirection.TO_DEVICE,
-                onBack = { showDownloadStatus = false }
-            )
-        }
-    }
 
     if (albumPickerItems.isNotEmpty()) {
         GPhotosAddToAlbumSheet(
@@ -1495,16 +1520,12 @@ private fun GPhotosFullscreenViewer(
         var dateTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
         var locationTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
 
-        // Android predictive back: the viewer scales down with the gesture, revealing the
-        // gallery behind it, and only dismisses when the gesture commits.
-        val backState = remember { PredictiveBackDialogState(onDismiss = onDismiss, initialScale = 1f) }
-
-        // Back closes the info card first, like the TeleDrive info sheet.
-        BackHandler(enabled = showInfoSheet) {
+        // Back closes the info card first, then dismisses the viewer using TeleDrive's AppBackHandler.
+        AppBackHandler(enabled = showInfoSheet) {
             showInfoSheet = false
             onDismissDetails()
         }
-        backState.BackHandler(enabled = !showInfoSheet)
+        AppBackHandler(enabled = !showInfoSheet, onBack = onDismiss)
 
         LaunchedEffect(pagerState.currentPage) {
             isCurrentPageZoomed = false
@@ -1531,7 +1552,6 @@ private fun GPhotosFullscreenViewer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(backState.modifier)
                     .background(Color.Black)
             ) {
                 HorizontalPager(
@@ -2603,7 +2623,8 @@ private fun CompositionLocalProviderHost(
 ) {
     androidx.compose.runtime.CompositionLocalProvider(
         LocalGlassBackdrop provides backdrop,
-        LocalGlassMenuBackdrop provides backdrop
+        LocalGlassMenuBackdrop provides backdrop,
+        LocalGlassCapturePage provides false
     ) {
         content()
     }

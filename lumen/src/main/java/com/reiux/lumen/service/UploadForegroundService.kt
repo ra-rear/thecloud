@@ -271,7 +271,10 @@ class UploadForegroundService : Service() {
 
     companion object {
         const val CHANNEL_ID = "lumen_backup_channel"
-        const val NOTIFICATION_ID = 1001
+        // Distinct from TeleDrive's transfer notification ID (1001) so both tasks show
+        // separate notifications and separate Live Alert status chips simultaneously.
+        const val NOTIFICATION_ID = 2001
+        private const val GROUP_KEY = "lumen_uploads"
         const val ACTION_PAUSE_BACKUP = "com.reiux.lumen.action.PAUSE_BACKUP"
         const val ACTION_RESUME_BACKUP = "com.reiux.lumen.action.RESUME_BACKUP"
         const val ACTION_CANCEL_BACKUP = "com.reiux.lumen.action.CANCEL_BACKUP"
@@ -434,8 +437,8 @@ class UploadForegroundService : Service() {
                         progressIndeterminate = true
                     }
                     UploadStatus.UPLOADING -> {
-                        val uploadedStr = formatBytesStatic(currentFileUploaded)
-                        val totalStr = formatBytesStatic(currentFileSize)
+                        val uploadedStr = com.drdisagree.teledrive.presentation.common.Formatters.bytes(currentFileUploaded)
+                        val totalStr = com.drdisagree.teledrive.presentation.common.Formatters.bytes(currentFileSize)
                         text = context.getString(com.reiux.lumen.R.string.notif_upload_progress, uploadedStr, totalStr, filePercent)
                         progressCurrent = if (totalInQueue > 1) batchPercentByCount else filePercent
                         progressIndeterminate = false
@@ -481,9 +484,9 @@ class UploadForegroundService : Service() {
                 createConfirmCancelPendingIntent(context, REQUEST_CODE_CANCEL)
             } else null
 
-            // A copy in progress is one operation (download + upload): show it as such
-            // instead of "uploading".
-            val displayTitle = com.reiux.lumen.util.TransferLabel.active ?: title
+            // Each running task shows its own true title so concurrent copy/upload/download
+            // notifications stay distinct in the shade and status bar.
+            val displayTitle = title
 
             if (Build.VERSION.SDK_INT >= 36) {
                 return createApi36ProgressNotification(
@@ -523,6 +526,7 @@ class UploadForegroundService : Service() {
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(publicNotification)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                .setGroup(GROUP_KEY)
                 .setContentIntent(openIntent)
 
             if (!subText.isNullOrEmpty()) {
@@ -591,6 +595,7 @@ class UploadForegroundService : Service() {
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setPublicVersion(publicNotification)
                 .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+                .setGroup(GROUP_KEY)
                 .setContentIntent(openIntent)
                 .setShortCriticalText(chipText)
                 .addExtras(Bundle().apply {
@@ -639,14 +644,6 @@ class UploadForegroundService : Service() {
             }
 
             return builder.build()
-        }
-
-        private fun formatBytesStatic(bytes: Long): String {
-            if (bytes <= 0) return "0 B"
-            val units = arrayOf("B", "KB", "MB", "GB")
-            val digitGroups = (Math.log10(bytes.toDouble()) / Math.log10(1024.0)).toInt().coerceIn(0, units.size - 1)
-            val value = bytes / Math.pow(1024.0, digitGroups.toDouble())
-            return String.format(Locale.US, "%.1f %s", value, units[digitGroups])
         }
 
         fun clearNotification(context: Context) {

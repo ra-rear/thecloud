@@ -26,16 +26,18 @@ class GoogleAuthClient(
         .followSslRedirects(false)
         .build()
 ) {
-    private val httpClient: OkHttpClient = if (!httpClient.followRedirects && !httpClient.followSslRedirects) {
-        httpClient
-    } else {
-        httpClient.newBuilder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build()
-    }
+    private val httpClient: OkHttpClient = httpClient.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .addInterceptor(
+            com.reiux.lumen.util.HardenedModePolicy.createHostGuardInterceptor(
+                com.reiux.lumen.util.HardenedModePolicy.AUTH_ALLOWED_HOSTS
+            )
+        )
+        .build()
     private val tokenCache = ConcurrentHashMap<String, CachedToken>()
     private val refreshLocks = ConcurrentHashMap<String, Mutex>()
+    private val refreshGenerations = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
 
     data class CachedToken(
         val bearerToken: String,
@@ -119,7 +121,7 @@ class GoogleAuthClient(
     }
 
     suspend fun getBearerToken(account: GoogleAccount): String = withContext(Dispatchers.IO) {
-        val cacheKey = account.email.lowercase()
+        val cacheKey = account.email.lowercase(java.util.Locale.ROOT)
         val fastCached = tokenCache[cacheKey]
         val fastNow = System.currentTimeMillis() / 1000
         if (fastCached != null && fastCached.expiresAtEpochSec > fastNow + 60) {
@@ -127,12 +129,14 @@ class GoogleAuthClient(
         }
 
         val mutex = refreshLocks.computeIfAbsent(cacheKey) { Mutex() }
+        val genCounter = refreshGenerations.computeIfAbsent(cacheKey) { java.util.concurrent.atomic.AtomicLong(0L) }
         mutex.withLock {
             val cached = tokenCache[cacheKey]
             val now = System.currentTimeMillis() / 1000
             if (cached != null && cached.expiresAtEpochSec > now + 60) {
                 return@withLock cached.bearerToken
             }
+            val startGen = genCounter.get()
 
             LumenLogger.d("Auth", "Refreshing Google Photos bearer token for ${account.email}...")
             val formValues = parseQueryString(account.credentialString)
@@ -201,14 +205,18 @@ class GoogleAuthClient(
             val bearerToken = parsed["Auth"] ?: throw AuthFailureException(AuthFailureKind.SIGN_IN_REQUIRED, rawDetail = "Missing Auth field in response")
             val expirySec = parsed["Expiry"]?.toLongOrNull() ?: (now + 3600)
 
-            tokenCache[cacheKey] = CachedToken(bearerToken, expirySec)
+            if (genCounter.get() == startGen) {
+                tokenCache[cacheKey] = CachedToken(bearerToken, expirySec)
+            }
             LumenLogger.d("Auth", "Acquired Photos bearer token for ${account.email} (expires in ${expirySec - now}s)")
             bearerToken
         }
     }
 
     fun invalidateCache(email: String) {
-        tokenCache.remove(email.lowercase())
+        val cacheKey = email.lowercase(java.util.Locale.ROOT)
+        refreshGenerations.computeIfAbsent(cacheKey) { java.util.concurrent.atomic.AtomicLong(0L) }.incrementAndGet()
+        tokenCache.remove(cacheKey)
         LumenLogger.d("Auth", "Invalidated token cache for $email")
     }
 

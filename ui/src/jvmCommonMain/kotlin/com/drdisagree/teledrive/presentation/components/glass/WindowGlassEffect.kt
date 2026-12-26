@@ -7,6 +7,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -19,6 +20,13 @@ import androidx.compose.ui.unit.dp
  * Uses PixelCopy + RenderEffect (API 31+) or fast 3-pass box blur (Android 8-11 / API 26-30) on Android,
  * aligning the blurred backdrop to screen coordinates so dragging sheets keeps the background pinned.
  */
+/**
+ * Controls whether [GlassModalCard] captures the host Activity window via PixelCopy.
+ * Set to false inside fullscreen Dialog viewers (e.g., G-photos video/photo viewer) so nested
+ * sheets like Video Quality do not copy the wrong underlying Gallery grid window.
+ */
+val LocalGlassCapturePage = compositionLocalOf { true }
+
 @Composable
 expect fun WindowGlassBackdrop(
     modifier: Modifier = Modifier,
@@ -26,7 +34,7 @@ expect fun WindowGlassBackdrop(
     topCornersOnly: Boolean = false,
     showSheen: Boolean = true,
     tintOverride: Color = Color.Unspecified,
-    capturePage: Boolean = true
+    capturePage: Boolean = LocalGlassCapturePage.current
 )
 
 @Composable
@@ -36,7 +44,7 @@ fun GlassModalCard(
     topCornersOnly: Boolean = false,
     showSheen: Boolean = true,
     tintOverride: Color = Color.Unspecified,
-    capturePage: Boolean = true,
+    capturePage: Boolean = LocalGlassCapturePage.current,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     content: @Composable BoxScope.() -> Unit
 ) {

@@ -85,7 +85,15 @@ private fun GlassScaffoldContent(
         },
         bottomBar = bottomBar,
         snackbarHost = snackbarHost,
-        floatingActionButton = floatingActionButton,
+        floatingActionButton = {
+            if (backdrop == null) {
+                floatingActionButton()
+            } else {
+                CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
+                    floatingActionButton()
+                }
+            }
+        },
         floatingActionButtonPosition = floatingActionButtonPosition,
         containerColor = containerColor,
         contentColor = contentColor,

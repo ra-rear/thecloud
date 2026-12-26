@@ -23,6 +23,7 @@ import com.reiux.lumen.data.model.UploadStatus
 import com.reiux.lumen.data.repository.AccountRepository
 import com.reiux.lumen.data.repository.UploadRepository
 import com.reiux.lumen.util.LumenLogger
+import com.reiux.lumen.util.TransferPreflight
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -36,9 +37,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Keeps one bridge engine per process so a run survives activity recreation. */
 object GPhotosUploadHolder {
@@ -92,19 +96,26 @@ class GPhotosUploadEngine(
     private val _state = MutableStateFlow(GPhotosCopyUiState())
     val state: StateFlow<GPhotosCopyUiState> = _state.asStateFlow()
 
+    private val storeFile = File(context.filesDir, ".gphotos_upload/run.json")
     private var job: Job? = null
 
     @Volatile private var paused = false
     @Volatile private var cancelled = false
     @Volatile private var pausedUploadQueue = false
+    @Volatile private var activeDownloadTaskId: String? = null
     private val cancelledItems = ConcurrentHashMap.newKeySet<String>()
     private val uploadItemIds = ConcurrentHashMap<String, String>()
     /** Local copies by drive file id, kept across runs so a retry does not re-download. */
     private val knownLocal = ConcurrentHashMap<String, String>()
     private var lastAlbumKey: String? = null
     private var lastAlbumTitle: String? = null
+    private var lastAccountEmail: String? = null
 
     val isRunning: Boolean get() = job?.isActive == true
+
+    init {
+        restore()
+    }
 
     fun start(request: UploadToGPhotosRequest, albumKey: String?, albumNickname: String?): Boolean {
         if (isRunning) return false
@@ -116,6 +127,7 @@ class GPhotosUploadEngine(
         uploadItemIds.clear()
         lastAlbumKey = albumKey
         lastAlbumTitle = albumNickname
+        lastAccountEmail = account.email
         job = scope.launch {
             try {
                 run(request, albumKey, albumNickname, account)
@@ -138,11 +150,37 @@ class GPhotosUploadEngine(
         if (paused) {
             uploadRepository.pauseQueue()
             pausedUploadQueue = true
+            activeDownloadTaskId?.let { id ->
+                scope.launch { runCatching { transferRepository.pause(id) } }
+            }
         } else {
+            activeDownloadTaskId?.let { id ->
+                scope.launch {
+                    runCatching { transferRepository.resume(id) }
+                    runCatching { transferScheduler.kick(settingsRepository.preferences.first().allowMeteredTransfers) }
+                }
+            }
             accountRepository.selectedAccount.value?.let {
                 uploadRepository.resumeQueue(it, storageSaver = false)
             }
             pausedUploadQueue = false
+        }
+        scope.launch { persist() }
+    }
+
+    /** Wakes waiting download/upload tasks immediately when internet connectivity returns. */
+    fun onNetworkRestored() {
+        if (paused) return
+        if (isRunning) {
+            scope.launch {
+                runCatching { transferScheduler.kick(settingsRepository.preferences.first().allowMeteredTransfers) }
+                accountRepository.selectedAccount.value?.let { acc ->
+                    uploadRepository.onNetworkRestored()
+                    if (uploadItemIds.isNotEmpty() && !uploadRepository.isUploading.value) {
+                        uploadRepository.startQueue(acc, storageSaver = false, useQuota = false)
+                    }
+                }
+            }
         }
     }
 
@@ -151,6 +189,7 @@ class GPhotosUploadEngine(
         cancelled = true
         uploadRepository.cancelItems(uploadItemIds.values.toSet())
         uploadItemIds.clear()
+        clearStore()
         job?.cancel()
     }
 
@@ -181,6 +220,7 @@ class GPhotosUploadEngine(
     fun dismissRun() {
         if (isRunning) return
         _state.update { it.copy(run = null) }
+        clearStore()
     }
 
     // ---------------------------------------------------------------------------------------
@@ -212,6 +252,7 @@ class GPhotosUploadEngine(
                 )
             )
         }
+        persist()
 
         // Enqueue as each file becomes local, then wait for the uploads at the end: the
         // G-photos upload workers can then run several files in parallel.
@@ -244,12 +285,16 @@ class GPhotosUploadEngine(
                 customAlbumNickname = albumNickname
             )
             uploadRepository.queue.value
-                .firstOrNull { it.filePath == local.absolutePath }
+                .firstOrNull {
+                    it.filePath == local.absolutePath ||
+                        it.originalFilePath == local.absolutePath
+                }
                 ?.let { queueItem ->
                     uploadItemIds[driveFile.id] = queueItem.id
                     updateItem(driveFile.id) {
                         it.copy(uploadStage = CopyStage.UPLOADING, uploadTotal = local.length())
                     }
+                    persist()
                 }
             queued += driveFile to local
         }
@@ -285,6 +330,16 @@ class GPhotosUploadEngine(
         driveFile.localPath?.let(::File)?.takeIf { it.isFile }?.let { existing ->
             markLocal(driveFile.id, existing)
             return existing
+        }
+        if (driveFile.sizeBytes > 0L) {
+            val check = TransferPreflight.evaluate(
+                availableBytes = TransferPreflight.availableBytes(context.filesDir),
+                estimatedTransferBytes = driveFile.sizeBytes,
+                isOnline = true
+            )
+            if (check is TransferPreflight.CheckResult.InsufficientSpace) {
+                throw IllegalStateException(check.message)
+            }
         }
         updateItem(driveFile.id) { it.copy(downloadStage = CopyStage.DOWNLOADING) }
         var attempt = 0
@@ -331,10 +386,18 @@ class GPhotosUploadEngine(
             val task = transferRepository.latestForFile(fileId)
             if (task != null) {
                 sawTask = true
+                activeDownloadTaskId = task.id
                 val now = System.currentTimeMillis()
                 if (task.transferredBytes > lastBytes) {
                     lastBytes = task.transferredBytes
                     lastProgressAt = now
+                }
+                if (paused && task.state == TransferState.RUNNING) {
+                    runCatching { transferRepository.pause(task.id) }
+                }
+                if (!paused && task.state == TransferState.PAUSED) {
+                    runCatching { transferRepository.resume(task.id) }
+                    runCatching { transferScheduler.kick(settingsRepository.preferences.first().allowMeteredTransfers) }
                 }
                 updateItem(fileId) { row ->
                     row.copy(
@@ -351,6 +414,7 @@ class GPhotosUploadEngine(
                 }
                 when (task.state) {
                     TransferState.COMPLETED -> {
+                        activeDownloadTaskId = null
                         // The file row is updated right after the transfer completes.
                         val deadline = System.currentTimeMillis() + LOCAL_PATH_GRACE_MS
                         while (System.currentTimeMillis() < deadline) {
@@ -388,7 +452,10 @@ class GPhotosUploadEngine(
         while (true) {
             if (cancelled || cancelledItems.contains(key)) return false
             val item = uploadRepository.queue.value
-                .firstOrNull { it.filePath == local.absolutePath }
+                .firstOrNull {
+                    it.filePath == local.absolutePath ||
+                        it.originalFilePath == local.absolutePath
+                }
             if (item != null) {
                 updateItem(key) { row ->
                     row.copy(
@@ -518,10 +585,143 @@ class GPhotosUploadEngine(
                             ).take(MAX_HISTORY)
                 )
             }
+            val allDone = _state.value.run?.items?.all { it.isFinished } == true
+            if (cancelled || allDone) {
+                clearStore()
+            } else {
+                persist()
+            }
             paused = false
             cancelled = false
+            activeDownloadTaskId = null
             cancelledItems.clear()
             uploadItemIds.clear()
+        }
+    }
+
+    @Synchronized
+    private fun persist() {
+        val run = _state.value.run ?: return
+        if (!run.active && run.items.all { it.isFinished }) {
+            clearStore()
+            return
+        }
+        runCatching {
+            storeFile.parentFile?.mkdirs()
+            val json = JSONObject().apply {
+                put("id", run.id)
+                put("startedAt", run.startedAt)
+                put("accountEmail", lastAccountEmail ?: JSONObject.NULL)
+                put("albumKey", lastAlbumKey ?: JSONObject.NULL)
+                put("albumNickname", lastAlbumTitle ?: JSONObject.NULL)
+                put("userPaused", paused)
+                put("items", JSONArray().apply {
+                    run.items.forEach { row ->
+                        put(JSONObject().apply {
+                            put("key", row.key)
+                            put("name", row.name)
+                            put("isVideo", row.isVideo)
+                            put("localPath", knownLocal[row.key] ?: JSONObject.NULL)
+                            put("uploadItemId", uploadItemIds[row.key] ?: JSONObject.NULL)
+                            put("downloadStage", row.downloadStage.name)
+                            put("uploadStage", row.uploadStage.name)
+                            put("downloadedBytes", row.downloadedBytes)
+                            put("downloadTotal", row.downloadTotal)
+                            put("uploadedBytes", row.uploadedBytes)
+                            put("uploadTotal", row.uploadTotal)
+                            put("error", row.error ?: JSONObject.NULL)
+                        })
+                    }
+                })
+            }
+            val tmp = File(storeFile.parentFile, "${storeFile.name}.tmp")
+            tmp.writeText(json.toString())
+            if (!tmp.renameTo(storeFile)) {
+                storeFile.delete()
+                tmp.renameTo(storeFile)
+            }
+        }
+    }
+
+    private fun clearStore() {
+        runCatching { if (storeFile.exists()) storeFile.delete() }
+    }
+
+    private fun restore() {
+        val json = runCatching {
+            if (!storeFile.isFile) return
+            JSONObject(storeFile.readText())
+        }.getOrNull() ?: return
+        val itemsArr = json.optJSONArray("items") ?: return
+        if (itemsArr.length() == 0) {
+            clearStore()
+            return
+        }
+        val runId = json.optLong("id", System.currentTimeMillis())
+        val startedAt = json.optLong("startedAt", System.currentTimeMillis())
+        val accountEmail = if (json.isNull("accountEmail")) null else json.optString("accountEmail").takeIf { it.isNotEmpty() }
+        val albumKey = if (json.isNull("albumKey")) null else json.optString("albumKey").takeIf { it.isNotEmpty() }
+        val albumNickname = if (json.isNull("albumNickname")) null else json.optString("albumNickname").takeIf { it.isNotEmpty() }
+        val userPaused = json.optBoolean("userPaused", false)
+        lastAccountEmail = accountEmail
+        lastAlbumKey = albumKey
+        lastAlbumTitle = albumNickname
+
+        val restoredItems = mutableListOf<CopyItemUi>()
+        for (i in 0 until itemsArr.length()) {
+            val row = itemsArr.optJSONObject(i) ?: continue
+            val key = row.getString("key")
+            val localPath = if (row.isNull("localPath")) null else row.optString("localPath").takeIf { it.isNotEmpty() }
+            val uploadId = if (row.isNull("uploadItemId")) null else row.optString("uploadItemId").takeIf { it.isNotEmpty() }
+            if (localPath != null) knownLocal[key] = localPath
+            if (uploadId != null) uploadItemIds[key] = uploadId
+            val dl = runCatching { CopyStage.valueOf(row.getString("downloadStage")) }.getOrDefault(CopyStage.QUEUED)
+            val ul = runCatching { CopyStage.valueOf(row.getString("uploadStage")) }.getOrDefault(CopyStage.QUEUED)
+            restoredItems += CopyItemUi(
+                key = key,
+                name = row.optString("name", "File"),
+                isVideo = row.optBoolean("isVideo", false),
+                downloadStage = if (dl.isTerminal || dl == CopyStage.COMPLETED) dl else CopyStage.QUEUED,
+                uploadStage = if (ul.isTerminal) ul else CopyStage.QUEUED,
+                downloadedBytes = row.optLong("downloadedBytes"),
+                downloadTotal = row.optLong("downloadTotal"),
+                uploadedBytes = row.optLong("uploadedBytes"),
+                uploadTotal = row.optLong("uploadTotal"),
+                error = if (row.isNull("error")) null else row.optString("error").takeIf { it.isNotEmpty() }
+            )
+        }
+        val unfinishedIds = restoredItems.filter { !it.isFinished }.map { it.key }
+        if (unfinishedIds.isEmpty()) {
+            clearStore()
+            return
+        }
+        _state.value = GPhotosCopyUiState(
+            run = CopyRunUi(
+                id = runId,
+                active = false,
+                paused = userPaused,
+                resumable = true,
+                direction = CopyDirection.TO_GPHOTOS,
+                destination = albumNickname ?: albumKey ?: "G-photos",
+                startedAt = startedAt,
+                items = restoredItems
+            )
+        )
+        if (!userPaused) {
+            scope.launch {
+                val loaded = accountRepository.accounts.value.takeIf { it.isNotEmpty() }
+                    ?: accountRepository.accounts.firstOrNull { it.isNotEmpty() }
+                    ?: return@launch
+                if (isRunning) return@launch
+                val account = accountEmail?.let { email ->
+                    loaded.firstOrNull { it.email.equals(email, ignoreCase = true) }
+                } ?: accountRepository.selectedAccount.value ?: loaded.first()
+                if (accountRepository.selectedAccount.value == null) {
+                    accountRepository.selectAccount(account.email)
+                }
+                LumenLogger.i(TAG) { "Auto-resuming ${unfinishedIds.size} interrupted TeleDrive -> G-photos copy items" }
+                start(UploadToGPhotosRequest(fileIds = unfinishedIds), albumKey, albumNickname)
+            }
         }
     }
 

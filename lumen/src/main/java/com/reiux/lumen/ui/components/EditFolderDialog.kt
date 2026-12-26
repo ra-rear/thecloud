@@ -45,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import com.reiux.lumen.R
 import com.reiux.lumen.data.model.AlbumTargetMode
 import com.reiux.lumen.data.model.BackupFolder
+import com.reiux.lumen.data.model.FolderMediaFilter
 import com.reiux.lumen.data.model.GoogleAccount
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -63,6 +64,8 @@ fun EditFolderDialog(
     var displayName by rememberSaveable(folder.path, folder.accountEmail) { mutableStateOf(folder.displayName) }
     var includeSubfolders by rememberSaveable(folder.path, folder.accountEmail) { mutableStateOf(folder.includeSubfolders) }
     var deleteAfterBackup by remember(folder) { mutableStateOf(folder.deleteAfterBackup) }
+    var mediaFilter by rememberSaveable(folder.path, folder.accountEmail) { mutableStateOf(folder.mediaFilter) }
+    var maxFileSizeMb by rememberSaveable(folder.path, folder.accountEmail) { mutableStateOf(folder.maxFileSizeMb) }
     var assignedAccountEmail by rememberSaveable(folder.path, folder.accountEmail) { mutableStateOf(folder.accountEmail ?: activeAccount?.email) }
     val selectedAccount = remember(assignedAccountEmail, activeAccount, accounts) {
         accounts.firstOrNull { !assignedAccountEmail.isNullOrBlank() && it.email.equals(assignedAccountEmail, ignoreCase = true) }
@@ -223,6 +226,13 @@ fun EditFolderDialog(
                     }
                 }
 
+                FolderFilterSection(
+                    mediaFilter = mediaFilter,
+                    maxFileSizeMb = maxFileSizeMb,
+                    onMediaFilterChange = { mediaFilter = it },
+                    onMaxFileSizeMbChange = { maxFileSizeMb = it }
+                )
+
                 val toggleDeleteAfterBackup: (Boolean) -> Unit = { next ->
                     try { editHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
                     deleteAfterBackup = next
@@ -298,6 +308,8 @@ fun EditFolderDialog(
                             displayName = displayName.ifBlank { folder.displayName },
                             includeSubfolders = includeSubfolders,
                             deleteAfterBackup = deleteAfterBackup,
+                            mediaFilter = mediaFilter,
+                            maxFileSizeMb = maxFileSizeMb,
                             targetAlbumMode = mode,
                             customAlbumName = albumName,
                             customAlbumNickname = albumNickname,

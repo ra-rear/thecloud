@@ -134,6 +134,7 @@ fun ExclusionsScreen(
     val lifted by rememberToolbarLift(listState)
 
     GlassScaffold(
+        backdropScrollActive = { listState.isScrollInProgress },
         topBar = {
             TopAppBar(
                 colors = liftedTopAppBarColors(lifted),

@@ -24,6 +24,7 @@ import com.reiux.lumen.data.network.GooglePhotosWebClient
 import com.reiux.lumen.data.network.GooglePhotosWebItem
 import com.reiux.lumen.service.GPhotosDownloadService
 import com.reiux.lumen.util.LumenLogger
+import com.reiux.lumen.util.TransferPreflight
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -40,6 +41,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -110,7 +112,29 @@ class GPhotosDownloadRepository(
             store.delete()
             return
         }
-        val account = accountRepository.accounts.value
+        val immediateAccounts = accountRepository.accounts.value
+        if (immediateAccounts.isEmpty()) {
+            // Accounts may not be hydrated yet at cold launch; wait before deciding to drop the batch.
+            scope.launch {
+                val loaded = accountRepository.accounts.firstOrNull { it.isNotEmpty() } ?: return@launch
+                if (running) return@launch
+                val matching = loaded.firstOrNull { it.email.equals(saved.accountEmail, ignoreCase = true) }
+                if (matching == null) {
+                    LumenLogger.w(TAG) { "Dropping pending downloads: account ${saved.accountEmail} is gone" }
+                    store.delete()
+                    return@launch
+                }
+                batch = saved
+                LumenLogger.i(TAG) { "Resuming interrupted G-photos downloads (after account load)" }
+                publishRun(saved)
+                LumenDownloadTracker.start(saved.items.count { !it.done })
+                startService()
+                running = true
+                runBatch(matching)
+            }
+            return
+        }
+        val account = immediateAccounts
             .firstOrNull { it.email.equals(saved.accountEmail, ignoreCase = true) }
         if (account == null) {
             LumenLogger.w(TAG) { "Dropping pending downloads: account ${saved.accountEmail} is gone" }
@@ -210,11 +234,12 @@ class GPhotosDownloadRepository(
             .filter { it.item.mediaKey in failed }
             .map { PendingItem(it.item) }
         if (retryItems.isEmpty()) return false
-        batch = Batch(previous.accountEmail, previous.album, previous.folder, retryItems.toMutableList())
+        val retryBatch = Batch(previous.accountEmail, previous.album, previous.folder, retryItems.toMutableList())
+        batch = retryBatch
         paused = false
         cancelledItems.clear()
         persist()
-        publishRun(batch!!)
+        publishRun(retryBatch)
         LumenDownloadTracker.start(retryItems.size)
         startService()
         running = true
@@ -227,6 +252,15 @@ class GPhotosDownloadRepository(
         _state.update { it.copy(run = null) }
         batch = null
         store.delete()
+    }
+
+    /** Automatically resumes any persisted pending download batch when network returns. */
+    fun onNetworkRestored() {
+        if (running || paused) return
+        if (store.isFile) {
+            LumenLogger.i(TAG) { "Network restored — checking pending G-photos downloads" }
+            resumePending()
+        }
     }
 
     // ---------------------------------------------------------------------------------------
@@ -255,6 +289,7 @@ class GPhotosDownloadRepository(
 
     private suspend fun runBatch(account: GoogleAccount) {
         val current = batch ?: return
+        var completedCleanly = false
         try {
             // An album batch may still have to be expanded after a restart.
             if (current.items.isEmpty() && current.album != null) {
@@ -262,6 +297,10 @@ class GPhotosDownloadRepository(
             }
             for (pending in current.items) {
                 if (pending.done) continue
+                if (LumenDownloadTracker.isCancelRequested()) break
+                while (paused && !LumenDownloadTracker.isCancelRequested()) {
+                    kotlinx.coroutines.delay(PAUSE_MS)
+                }
                 if (LumenDownloadTracker.isCancelRequested()) break
                 val key = pending.item.mediaKey
                 if (cancelledItems.contains(key)) continue
@@ -291,12 +330,14 @@ class GPhotosDownloadRepository(
                     }
                 }
             }
+            completedCleanly = true
         } finally {
             withContext(NonCancellable) {
                 running = false
                 paused = false
                 LumenDownloadTracker.finish()
-                store.delete()
+                val canClear = completedCleanly || LumenDownloadTracker.isCancelRequested()
+                if (canClear) store.delete()
                 finalizeRun()
             }
         }
@@ -374,6 +415,16 @@ class GPhotosDownloadRepository(
             try {
                 ctx.contentResolver.openOutputStream(uri)?.use { out ->
                     webClient.openAuthenticatedDownload(account, plan.url) { input, _, length, headerName ->
+                        if (length > 0L) {
+                            val check = TransferPreflight.evaluate(
+                                availableBytes = TransferPreflight.availableBytes(ctx.filesDir),
+                                estimatedTransferBytes = length,
+                                isOnline = true
+                            )
+                            if (check is TransferPreflight.CheckResult.InsufficientSpace) {
+                                throw IllegalStateException(check.message)
+                            }
+                        }
                         headerName?.takeIf { it.isNotBlank() }?.let { name ->
                             if (name != plan.name) {
                                 ctx.contentResolver.update(

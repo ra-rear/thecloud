@@ -103,7 +103,8 @@ fun FloatingGlassNavBar(
     val barHeight = 62.dp
     val barPadding = 6.dp
     val pillHeight = 50.dp
-    val pillSpec = spring<Dp>(dampingRatio = 0.68f, stiffness = 460f)
+    // Slightly slower, velvety spring transition for both TeleDrive and G-photos bottom docks.
+    val pillSpec = spring<Dp>(dampingRatio = 0.80f, stiffness = 250f)
 
     var trackWidthPx by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
@@ -328,9 +329,24 @@ fun SlidingGlassSegmentBar(
     val haptic = LocalHapticFeedback.current
     val liquidGlass = LocalColorOsMode.current
     val slotRects = remember(labels.size) { mutableStateMapOf<Int, NavSlotRect>() }
-    val pillSpec = spring<Dp>(dampingRatio = 0.68f, stiffness = 480f)
+    val pillSpec = spring<Dp>(dampingRatio = 0.78f, stiffness = 300f)
+    var trackWidthPx by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragCenterPx by remember { mutableFloatStateOf(0f) }
+
     val selectedSlot = slotRects[selectedIndex]
-    val pillX by animateDpAsState(targetValue = selectedSlot?.left ?: 0.dp, animationSpec = pillSpec, label = "segX")
+    val dragLeftDp = if (isDragging && selectedSlot != null && trackWidthPx > 0f) {
+        val halfW = selectedSlot.width / 2f
+        val maxLeft = (with(density) { trackWidthPx.toDp() } - selectedSlot.width).coerceAtLeast(0.dp)
+        (with(density) { dragCenterPx.toDp() } - halfW).coerceIn(0.dp, maxLeft)
+    } else {
+        null
+    }
+    val pillX by animateDpAsState(
+        targetValue = dragLeftDp ?: selectedSlot?.left ?: 0.dp,
+        animationSpec = if (isDragging) snap() else pillSpec,
+        label = "segX"
+    )
     val pillWidth by animateDpAsState(targetValue = selectedSlot?.width ?: 0.dp, animationSpec = pillSpec, label = "segW")
     val travelDelta = if (selectedSlot != null) abs(pillX.value - selectedSlot.left.value) else 0f
 
@@ -356,13 +372,31 @@ fun SlidingGlassSegmentBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(4.dp),
+                .padding(4.dp)
+                .onSizeChanged { trackWidthPx = it.width.toFloat() }
+                .glideTabSelection(
+                    itemCount = labels.size,
+                    trackWidthPx = trackWidthPx,
+                    selectedIndex = selectedIndex,
+                    onSelectIndex = { idx ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectIndex(idx)
+                    },
+                    onDragState = { dragging, cx ->
+                        isDragging = dragging
+                        dragCenterPx = cx
+                    }
+                ),
             contentAlignment = Alignment.CenterStart
         ) {
             if (selectedSlot != null && pillWidth > 0.dp) {
                 val lensScale by animateFloatAsState(
-                    targetValue = if (travelDelta > 2f) 1.06f else 1f,
-                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 520f),
+                    targetValue = when {
+                        isDragging -> 1.12f
+                        travelDelta > 2f -> 1.06f
+                        else -> 1f
+                    },
+                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
                     label = "segScale"
                 )
                 val indicatorTint = MaterialTheme.colorScheme.primaryContainer.copy(
@@ -371,7 +405,7 @@ fun SlidingGlassSegmentBar(
                 Box(
                     modifier = Modifier
                         .offset(x = pillX)
-                        .width(pillWidth + (travelDelta * 0.35f).dp)
+                        .width(pillWidth + if (isDragging) 2.dp else (travelDelta * 0.30f).dp)
                         .height(36.dp)
                         .graphicsLayer {
                             scaleX = lensScale
@@ -383,6 +417,16 @@ fun SlidingGlassSegmentBar(
                                 Modifier.liquidGlass(backdrop, GlassStyles.indicator(indicatorTint))
                             } else {
                                 Modifier.background(indicatorTint, CircleShape)
+                            }
+                        )
+                        .then(
+                            if (isDragging) {
+                                Modifier.border(
+                                    BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
+                                    CircleShape
+                                )
+                            } else {
+                                Modifier
                             }
                         )
                 )

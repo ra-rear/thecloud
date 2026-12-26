@@ -355,13 +355,14 @@ class FolderWatcherManager(
                                             val dateAdded = if (dateCol >= 0) cursor.getLong(dateCol) else 0L
 
                                             if (shouldHoldWatermark(fileReady, dateAdded, nowSec)) {
-                                                if (firstNotReadyId == null || mediaId < firstNotReadyId!!) firstNotReadyId = mediaId
+                                                val prev = firstNotReadyId
+                                                if (prev == null || mediaId < prev) firstNotReadyId = mediaId
                                                 continue
                                             }
                                             if (mediaId > maxId) {
                                                 maxId = mediaId
                                             }
-                                            if (fileReady && file != null && file.extension.lowercase() in supportedExts) {
+                                            if (fileReady && file.extension.lowercase() in supportedExts) {
                                                 folderMatchedCount++
                                                 totalMatchedCount++
                                                 queueFileForBackup(file)

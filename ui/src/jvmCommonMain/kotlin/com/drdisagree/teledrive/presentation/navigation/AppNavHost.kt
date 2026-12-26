@@ -21,6 +21,7 @@ import com.drdisagree.teledrive.presentation.files.FilesScreen
 import com.drdisagree.teledrive.presentation.gallery.GalleryScreen
 import com.drdisagree.teledrive.presentation.gallery.ARCHIVED_ALBUM_ID
 import com.drdisagree.teledrive.presentation.gallery.FAVORITES_ALBUM_ID
+import com.drdisagree.teledrive.presentation.gallery.GalleryTab
 import com.drdisagree.teledrive.presentation.gallery.HIDDEN_ALBUM_ID
 import com.drdisagree.teledrive.presentation.gallery.OFFLINE_ALBUM_ID
 import com.drdisagree.teledrive.presentation.gallery.TRANSFERS_ALBUM_ID
@@ -48,6 +49,8 @@ fun AppNavHost(
     tabSwitch: TabSwitch,
     modifier: Modifier = Modifier,
     verticalTabMotion: Boolean = false,
+    openBackupActivityNonce: Int = 0,
+    onConsumedOpenBackupActivity: () -> Unit = {},
     onSwitchToGPhotos: (() -> Unit)? = null
 ) {
     val currentEntry by navController.currentBackStackEntryAsState()
@@ -127,7 +130,18 @@ fun AppNavHost(
                     },
                     onOpenCopyStatus = { direction ->
                         navController.navigateOnce(Route.CopyStatus(direction.name))
-                    }
+                    },
+                    onOpenAlbums = {
+                        tabSwitch.requestGalleryTab(GalleryTab.ALBUMS)
+                        navigateTopLevel(
+                            navController,
+                            tabSwitch,
+                            TopLevelDestination.HOME.ordinal,
+                            TopLevelDestination.GALLERY
+                        )
+                    },
+                    openBackupActivityNonce = openBackupActivityNonce,
+                    onConsumedOpenBackupActivity = onConsumedOpenBackupActivity
                 )
             }
         }
@@ -168,7 +182,9 @@ fun AppNavHost(
         composable<Route.Gallery> {
             UnderBottomBar {
                 val unfiledAlbumName = stringResource(Res.string.album_not_in_folder)
+                val requestedTab = tabSwitch.consumeGalleryTab()
                 GalleryScreen(
+                    initialTab = requestedTab,
                     onOpenFile = { id, sequence ->
                         navController.navigateOnce(sequence.routeFor(id))
                     },

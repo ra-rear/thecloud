@@ -3,6 +3,7 @@ package com.drdisagree.teledrive.presentation.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.drdisagree.teledrive.core.common.AppResult
+import com.drdisagree.teledrive.core.files.FileImporter
 import com.drdisagree.teledrive.core.network.NetworkMonitor
 import com.drdisagree.teledrive.core.network.NetworkStatus
 import com.drdisagree.teledrive.core.permissions.PermissionChecker
@@ -17,6 +18,7 @@ import com.drdisagree.teledrive.domain.model.DriveChannel
 import com.drdisagree.teledrive.domain.model.StorageSlice
 import com.drdisagree.teledrive.domain.model.TransferProgress
 import com.drdisagree.teledrive.domain.model.TransferSection
+import com.drdisagree.teledrive.domain.model.TransferTask
 import com.drdisagree.teledrive.domain.model.UserPreferences
 import com.drdisagree.teledrive.domain.repository.BackupRepository
 import com.drdisagree.teledrive.domain.repository.ChannelRepository
@@ -68,7 +70,8 @@ class HomeViewModel(
     private val channelRepository: ChannelRepository,
     private val powerMonitor: PowerMonitor,
     private val folderDao: FolderDao,
-    private val publishScheduler: PublishScheduler
+    private val publishScheduler: PublishScheduler,
+    private val fileImporter: FileImporter
 ) : ViewModel() {
 
     private val missingPermissions = MutableStateFlow(permissionChecker.missingCritical())
@@ -204,28 +207,6 @@ class HomeViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
-    /** A folder scan never reaches files added by hand, or canceled or failed on their way up. */
-    fun backUpPending() {
-        if (_scanning.value) return
-        viewModelScope.launch {
-            _scanning.value = true
-            val message = when (val result = transferRepository.enqueuePendingUploads()) {
-                is AppResult.Success -> if (result.value == 0) {
-                    UiText.Resource(Res.string.home_nothing_new_to_back_up)
-                } else {
-                    UiText.PluralResource(
-                        Res.plurals.home_queued_files, result.value,
-                        result.value
-                    )
-                }
-
-                is AppResult.Failure -> result.error.toUiText()
-            }
-            _scanning.value = false
-            _messages.tryEmit(message)
-        }
-    }
-
     val pendingSync: StateFlow<PendingSync> = combine(
         fileDao.observePendingPublishCount(),
         folderDao.observePendingPublishCount()
@@ -233,6 +214,63 @@ class HomeViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PendingSync())
 
     fun syncNow() = publishScheduler.kick()
+
+    val activeTransfers: StateFlow<List<TransferTask>> =
+        transferRepository.observeSection(TransferSection.ACTIVE, 20)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val pausedTransfers: StateFlow<List<TransferTask>> =
+        transferRepository.observeSection(TransferSection.PAUSED, 20)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val recentTransfers: StateFlow<List<TransferTask>> = combine(
+        transferRepository.observeSection(TransferSection.ACTIVE, 10),
+        transferRepository.observeSection(TransferSection.PAUSED, 10),
+        transferRepository.observeSection(TransferSection.FAILED, 10),
+        transferRepository.observeSection(TransferSection.COMPLETED, 10)
+    ) { active, paused, failed, completed ->
+        (active + paused + failed + completed)
+            .distinctBy { it.id }
+            .sortedByDescending { it.updatedAt }
+            .take(12)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun importAndUpload(uris: List<String>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            var queued = 0
+            for (uri in uris) {
+                for (source in fileImporter.expand(uri)) {
+                    val destination = fileRepository.resolveImportFolder(source.relativeFolder, null)
+                    val file = fileImporter.import(source.reference) ?: continue
+                    val result = fileRepository.importLocalFile(file.path, destination, file.name)
+                    if (result is AppResult.Success && !result.value.hasRemoteCopy) {
+                        transferRepository.enqueueUpload(result.value.id)
+                        queued++
+                    } else if (result is AppResult.Failure) {
+                        fileImporter.discard(file)
+                    }
+                }
+            }
+            if (queued > 0) {
+                _messages.tryEmit(
+                    UiText.PluralResource(Res.plurals.home_queued_files, queued, queued)
+                )
+            }
+        }
+    }
+
+    fun pauseAllTransfers() {
+        viewModelScope.launch { transferRepository.pauseAll() }
+    }
+
+    fun resumeAllTransfers() {
+        viewModelScope.launch { transferRepository.resumeAll() }
+    }
+
+    fun cancelAllTransfers() {
+        viewModelScope.launch { transferRepository.cancelAll() }
+    }
 
     fun retryFailedTransfers() {
         viewModelScope.launch { transferRepository.retryFailed() }
@@ -244,20 +282,6 @@ class HomeViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeSections.of(UserPreferences()))
 
     fun claimFirstConnect(): Boolean = firstConnectClaimed.compareAndSet(false, true)
-
-    private val lockedPromptDismissed = MutableStateFlow(false)
-
-    val lockedFilesPrompt: StateFlow<Int> = combine(
-        activeChannel.observe(),
-        syncRepository.lockedFileCounts,
-        lockedPromptDismissed
-    ) { chatId, counts, dismissed ->
-        if (dismissed || chatId == null) 0 else counts[chatId] ?: 0
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
-
-    fun dismissLockedFilesPrompt() {
-        lockedPromptDismissed.value = true
-    }
 
     fun scanNow() {
         if (_scanning.value) return

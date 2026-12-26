@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -101,19 +102,8 @@ class UploadSpeedTracker {
         lastCalculationTime = System.currentTimeMillis()
     }
 
-    private fun formatSpeed(bytesPerSec: Double): String {
-        return when {
-            bytesPerSec >= 1024.0 * 1024.0 -> {
-                String.format(Locale.US, "%.1f MB/s", bytesPerSec / (1024.0 * 1024.0))
-            }
-            bytesPerSec >= 1024.0 -> {
-                String.format(Locale.US, "%.1f KB/s", bytesPerSec / 1024.0)
-            }
-            else -> {
-                String.format(Locale.US, "%.0f B/s", bytesPerSec)
-            }
-        }
-    }
+    private fun formatSpeed(bytesPerSec: Double): String =
+        com.drdisagree.teledrive.presentation.common.Formatters.speed(bytesPerSec.toLong())
 }
 
 class UploadRepository(
@@ -140,7 +130,51 @@ class UploadRepository(
     private val albumFailureUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val remoteDedupMutex = Mutex()
     private var lastRemoteDedupTime = 0L
-    private val queueStore = File(context.filesDir, "upload_queue.json")
+    private val queueStore = UploadQueueStore(File(context.filesDir, "upload_queue.json"))
+
+    private val _queue = MutableStateFlow<List<UploadItem>>(emptyList())
+    val queue: StateFlow<List<UploadItem>> = _queue.asStateFlow()
+
+    private val _isUploading = MutableStateFlow(false)
+    val isUploading: StateFlow<Boolean> = _isUploading.asStateFlow()
+
+    private val pausedFlag = AtomicBoolean(false)
+    private val _isPaused = MutableStateFlow(false)
+    val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
+
+    private val _uploadSpeed = MutableStateFlow<String?>(null)
+    val uploadSpeed: StateFlow<String?> = _uploadSpeed.asStateFlow()
+
+    private val _conditionNotice = MutableStateFlow<String?>(null)
+    val conditionNotice: StateFlow<String?> = _conditionNotice.asStateFlow()
+
+    private val _currentUploadingItem = MutableStateFlow<UploadItem?>(null)
+    val currentUploadingItem: StateFlow<UploadItem?> = _currentUploadingItem.asStateFlow()
+
+    /**
+     * Live per-item byte progress kept outside [_queue] so progress ticks never copy the
+     * entire queue list (O(1) per 250ms tick instead of O(N) over hundreds of items).
+     */
+    private val _uploadProgressBytes = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val uploadProgressBytes: StateFlow<Map<String, Long>> = _uploadProgressBytes.asStateFlow()
+
+    /** Per-item wall clock of the last queue progress emission (client reports per 32KB chunk). */
+    private val lastProgressEmitAt = ConcurrentHashMap<String, Long>()
+
+    private val _completedCount = MutableStateFlow(0)
+    val completedCount: StateFlow<Int> = _completedCount.asStateFlow()
+
+    private val _skippedCount = MutableStateFlow(0)
+    val skippedCount: StateFlow<Int> = _skippedCount.asStateFlow()
+
+    private val _accountBlock = MutableStateFlow<AccountBlock?>(null)
+    val accountBlock: StateFlow<AccountBlock?> = _accountBlock.asStateFlow()
+
+    private val _albumSyncState = MutableStateFlow<AlbumSyncState>(AlbumSyncState.Idle)
+    val albumSyncState: StateFlow<AlbumSyncState> = _albumSyncState.asStateFlow()
+    private var albumSyncJob: Job? = null
+    private val albumSyncJobLock = Any()
+    private val pendingSyncFolders = LinkedHashMap<String, BackupFolder>()
 
     init {
         scope.launch {
@@ -201,34 +235,32 @@ class UploadRepository(
                 delay(QUEUE_SNAPSHOT_INTERVAL_MS)
                 val snapshot = synchronized(_queue) { _queue.value }
                 if (snapshot.isEmpty()) {
-                    if (queueStore.exists()) queueStore.delete()
+                    if (queueStore.exists()) queueStore.clear()
                     lastSignature = null
                     continue
                 }
-                val signature = StringBuilder(snapshot.size * 48).apply {
+                val signature = StringBuilder(snapshot.size * 64).apply {
                     for (item in snapshot) {
                         append(item.id).append('|')
                         append(item.status.name).append('|')
                         append(item.filePath).append('|')
                         append(item.error).append('|')
                         append(item.mediaKey).append('|')
-                        append(item.accountEmail).append('\n')
+                        append(item.accountEmail).append('|')
+                        append(item.resumeUploadToken).append('|')
+                        append(item.resumeOffset / (1024 * 1024)).append('\n')
                     }
                 }.toString()
                 if (signature == lastSignature) continue
                 lastSignature = signature
-                val json = queueToJson(snapshot).toString()
-                runCatching {
-                    queueStore.parentFile?.mkdirs()
-                    val tmp = File(queueStore.parentFile, "${queueStore.name}.tmp")
-                    tmp.writeText(json)
-                    if (!tmp.renameTo(queueStore)) {
-                        queueStore.delete()
-                        tmp.renameTo(queueStore)
-                    }
-                }
+                queueStore.saveAtomic(snapshot)
             }
         }
+    }
+
+    private fun persistQueueSnapshotNow() {
+        val snapshot = synchronized(_queue) { _queue.value }
+        queueStore.saveAtomic(snapshot)
     }
 
     fun pruneQueuedItemsForDisabledFolders(disabledFolders: List<com.reiux.lumen.data.model.BackupFolder>) {
@@ -271,43 +303,6 @@ class UploadRepository(
         }
         pruneQueuedItemsForDisabledFolders(folders)
     }
-
-    private val _queue = MutableStateFlow<List<UploadItem>>(emptyList())
-    val queue: StateFlow<List<UploadItem>> = _queue.asStateFlow()
-
-    private val _isUploading = MutableStateFlow(false)
-    val isUploading: StateFlow<Boolean> = _isUploading.asStateFlow()
-
-    private val pausedFlag = AtomicBoolean(false)
-    private val _isPaused = MutableStateFlow(false)
-    val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
-
-    private val _uploadSpeed = MutableStateFlow<String?>(null)
-    val uploadSpeed: StateFlow<String?> = _uploadSpeed.asStateFlow()
-
-    private val _conditionNotice = MutableStateFlow<String?>(null)
-    val conditionNotice: StateFlow<String?> = _conditionNotice.asStateFlow()
-
-    private val _currentUploadingItem = MutableStateFlow<UploadItem?>(null)
-    val currentUploadingItem: StateFlow<UploadItem?> = _currentUploadingItem.asStateFlow()
-
-    /** Per-item wall clock of the last queue progress emission (client reports per 32KB chunk). */
-    private val lastProgressEmitAt = ConcurrentHashMap<String, Long>()
-
-    private val _completedCount = MutableStateFlow(0)
-    val completedCount: StateFlow<Int> = _completedCount.asStateFlow()
-
-    private val _skippedCount = MutableStateFlow(0)
-    val skippedCount: StateFlow<Int> = _skippedCount.asStateFlow()
-
-    private val _accountBlock = MutableStateFlow<AccountBlock?>(null)
-    val accountBlock: StateFlow<AccountBlock?> = _accountBlock.asStateFlow()
-
-    private val _albumSyncState = MutableStateFlow<AlbumSyncState>(AlbumSyncState.Idle)
-    val albumSyncState: StateFlow<AlbumSyncState> = _albumSyncState.asStateFlow()
-    private var albumSyncJob: Job? = null
-    private val albumSyncJobLock = Any()
-    private val pendingSyncFolders = LinkedHashMap<String, BackupFolder>()
 
     /** Pure lookup safe to call inside StateFlow combine blocks without mutating _accountBlock. */
     fun peekAccountBlock(email: String): AccountBlock? {
@@ -539,10 +534,15 @@ class UploadRepository(
 
     private fun getActiveUploadingItem(): UploadItem? {
         val q = _queue.value
-        return q.firstOrNull { it.status == UploadStatus.UPLOADING }
+        val active = q.firstOrNull { it.status == UploadStatus.UPLOADING }
             ?: q.firstOrNull { it.status == UploadStatus.COMMITTING }
             ?: q.firstOrNull { it.status == UploadStatus.CHECKING }
             ?: q.firstOrNull { it.status == UploadStatus.HASHING }
+            ?: return null
+        val liveBytes = _uploadProgressBytes.value[active.id]
+        return if (liveBytes != null && liveBytes > active.bytesUploaded) {
+            active.copy(bytesUploaded = liveBytes)
+        } else active
     }
 
     fun enqueueFiles(
@@ -554,7 +554,8 @@ class UploadRepository(
         customAlbumName: String? = null,
         customAlbumNickname: String? = null,
         originalFilePaths: List<String?>? = null,
-        allowDeleteAfterBackup: Boolean = false
+        allowDeleteAfterBackup: Boolean = false,
+        isManualTrigger: Boolean = false
     ) {
         val scanned = files.mapIndexed { index, file ->
             ScannedFile(file, file.length(), originalFilePaths?.getOrNull(index) ?: file.absolutePath)
@@ -567,9 +568,15 @@ class UploadRepository(
             targetAlbumMode = targetAlbumMode,
             customAlbumName = customAlbumName,
             customAlbumNickname = customAlbumNickname,
-            allowDeleteAfterBackup = allowDeleteAfterBackup
+            allowDeleteAfterBackup = allowDeleteAfterBackup,
+            isManualTrigger = isManualTrigger
         )
     }
+
+    fun getHashCache(): UploadHashCache = hashCache
+
+    suspend fun getCachedMediaCounts(accountEmail: String): CachedMediaCounts =
+        hashCache.getCountsByMediaType(accountEmail)
 
     fun enqueueScannedFiles(
         scannedFiles: List<ScannedFile>,
@@ -579,9 +586,24 @@ class UploadRepository(
         targetAlbumMode: com.reiux.lumen.data.model.AlbumTargetMode = com.reiux.lumen.data.model.AlbumTargetMode.NONE,
         customAlbumName: String? = null,
         customAlbumNickname: String? = null,
-        allowDeleteAfterBackup: Boolean = false
+        allowDeleteAfterBackup: Boolean = false,
+        isManualTrigger: Boolean = false
     ) {
         if (scannedFiles.isEmpty()) return
+
+        val accountFolders = settingsRepository.getFoldersForAccount(account.email)
+        val filteredBatch = if (targetAlbumMode != com.reiux.lumen.data.model.AlbumTargetMode.NONE) {
+            scannedFiles
+        } else {
+            scannedFiles.filter { sf ->
+                val matchPath = sf.originalFilePath ?: sf.file.absolutePath
+                val folder = accountFolders.firstOrNull { f ->
+                    com.reiux.lumen.util.FolderWatcherManager.isPathMatchingFolder(matchPath, f)
+                }
+                folder == null || com.reiux.lumen.util.FolderFilterMatcher.matches(sf.file.name, sf.size, folder)
+            }
+        }
+        if (filteredBatch.isEmpty()) return
 
         var enqueuedCount = 0
         var totalBytes = 0L
@@ -601,7 +623,7 @@ class UploadRepository(
                 .toSet()
 
             val seenInBatch = HashSet<String>()
-            val uniqueFiles = scannedFiles.filter { sf ->
+            val uniqueFiles = filteredBatch.filter { sf ->
                 val key = "${account.email.lowercase()}:${sf.file.absolutePath}"
                 key !in activeKeys && seenInBatch.add(key)
             }
@@ -625,7 +647,8 @@ class UploadRepository(
                         // so workers must read the flags from the item, not the queue args.
                         storageSaver = storageSaver,
                         useQuota = useQuota,
-                        allowDeleteAfterBackup = allowDeleteAfterBackup
+                        allowDeleteAfterBackup = allowDeleteAfterBackup,
+                        isManualTrigger = isManualTrigger
                     )
                 }
 
@@ -644,6 +667,7 @@ class UploadRepository(
         }
 
         if (enqueuedCount > 0) {
+            persistQueueSnapshotNow()
             LumenLogger.i("UploadEngine") {
                 "Enqueued $enqueuedCount files for ${LumenLogger.redact(account.email)} (${totalBytes / (1024 * 1024)}MB total). Total queue size: $newQueueSize"
             }
@@ -963,41 +987,32 @@ class UploadRepository(
                             "Worker #$workerIndex picked item file='${nextItem.fileName}' size=${nextItem.fileSize}B queueRemaining=$queueRemaining"
                         }
 
-                        // Enforce Wi-Fi and Charging constraints
+                        // Enforce Wi-Fi, metered, charging, battery floor, and quiet hours constraints
                         var conditionLogged = false
+                        var lastNotice: String? = null
                         while (isActive) {
                             val settings = settingsRepository.settings.value
-                            val isWifiRequired = settings.wifiOnly
-                            val isChargingRequired = settings.chargingOnly
-
-                            val wifiOk = !isWifiRequired || DeviceConditions.isWifiConnected(context)
-                            val chargingOk = !isChargingRequired || DeviceConditions.isDeviceCharging(context)
-
-                            if (!wifiOk) {
-                                _conditionNotice.value = context.getString(R.string.condition_waiting_wifi)
-                                if (!conditionLogged) {
+                            val blockReason = com.reiux.lumen.util.BackupPolicyEvaluator.evaluate(
+                                settings = settings,
+                                snapshot = DeviceConditions.snapshot(context),
+                                isManualTrigger = nextItem.isManualTrigger
+                            )
+                            if (blockReason != null) {
+                                val msg = blockReason.toDisplayMessage(context)
+                                _conditionNotice.value = msg
+                                if (!conditionLogged || lastNotice != msg) {
                                     LumenLogger.w("UploadEngine", opId = opId) {
-                                        "Worker #$workerIndex waiting: Wi-Fi required but device is on cellular or offline"
+                                        "Worker #$workerIndex waiting: $msg"
                                     }
                                     conditionLogged = true
-                                }
-                                delay(2000)
-                                continue
-                            }
-                            if (!chargingOk) {
-                                _conditionNotice.value = context.getString(R.string.condition_waiting_charger)
-                                if (!conditionLogged) {
-                                    LumenLogger.w("UploadEngine", opId = opId) {
-                                        "Worker #$workerIndex waiting: Charging required but device is running on battery"
-                                    }
-                                    conditionLogged = true
+                                    lastNotice = msg
                                 }
                                 delay(2000)
                                 continue
                             }
                             if (conditionLogged) {
                                 LumenLogger.i("UploadEngine", opId = opId) {
-                                    "Worker #$workerIndex: Device constraints satisfied (wifiOk=$wifiOk, chargingOk=$chargingOk), proceeding"
+                                    "Worker #$workerIndex: Device constraints satisfied, proceeding"
                                 }
                             }
                             _conditionNotice.value = null
@@ -1115,7 +1130,17 @@ class UploadRepository(
             }
         }
 
+        val nonMediaKind = com.reiux.lumen.util.MediaFileFormatValidator.detectNonMediaKind(file)
+        if (nonMediaKind != null) {
+            LumenLogger.w("UploadEngine", opId = opId) {
+                "Skipping '${item.fileName}': detected $nonMediaKind masquerading as media"
+            }
+            updateItemError(item.id, "Unsupported file ($nonMediaKind)")
+            return
+        }
+
         val albumMatchPath = item.originalFilePath ?: item.filePath
+        val inferredMediaType = com.reiux.lumen.util.FolderFilterMatcher.inferMediaType(item.fileName)
         try {
             // Step 1: Hashing
             val hashStart = System.currentTimeMillis()
@@ -1199,7 +1224,8 @@ class UploadRepository(
                     sha1B64 = sha1Result.base64,
                     mediaKey = existingMediaKey,
                     fileSize = file.length(),
-                    mtime = file.lastModified() / 1000
+                    mtime = file.lastModified() / 1000,
+                    mediaType = inferredMediaType
                 )
                 updateItemCompleted(item.id, existingMediaKey, isSkipped = true)
                 return
@@ -1257,7 +1283,8 @@ class UploadRepository(
                                 sha1B64 = sha1Result.base64,
                                 mediaKey = retryCheckKey,
                                 fileSize = file.length(),
-                                mtime = file.lastModified() / 1000
+                                mtime = file.lastModified() / 1000,
+                                mediaType = inferredMediaType
                             )
 
                             handleAlbumAssignmentWithTokenRefresh(tokenProvider, accountEmail, albumMatchPath, item, retryCheckKey, opId)
@@ -1270,22 +1297,46 @@ class UploadRepository(
 
                     waitIfPaused()
 
-                    // Stage 4a: Acquire upload token
+                    // Stage 4a: Resume Scotty session if a checkpoint exists, else acquire a fresh upload token
                     updateItemStatus(item.id, UploadStatus.UPLOADING)
-                    LumenLogger.d("UploadEngine", opId = opId) {
-                        "Requesting upload token attempt=$currentAttempt/$maxAttempts size=${file.length()}B"
+                    val savedCheckpointToken = synchronized(_queue) {
+                        _queue.value.firstOrNull { it.id == item.id }?.resumeUploadToken
+                    } ?: item.resumeUploadToken
+                    var resumeOffset = 0L
+                    var uploadToken: String? = null
+                    if (!savedCheckpointToken.isNullOrBlank() && file.length() > 0L) {
+                        val serverOffset = photosClient.queryUploadOffset(savedCheckpointToken, activeToken, opId)
+                        if (serverOffset != null && serverOffset in 1L until file.length()) {
+                            uploadToken = savedCheckpointToken
+                            resumeOffset = serverOffset
+                            LumenLogger.i("UploadEngine", opId = opId) {
+                                "Resuming upload at byte $resumeOffset/${file.length()} (${(resumeOffset * 100L) / file.length()}%)"
+                            }
+                        } else if (serverOffset == 0L) {
+                            uploadToken = savedCheckpointToken
+                            resumeOffset = 0L
+                        }
                     }
-
-                    val uploadToken = photosClient.getUploadToken(activeToken, sha1Result.base64, file.length(), opId)
-                    LumenLogger.d("UploadEngine", opId = opId) { "Upload token acquired successfully" }
+                    if (uploadToken == null) {
+                        LumenLogger.d("UploadEngine", opId = opId) {
+                            "Requesting upload token attempt=$currentAttempt/$maxAttempts size=${file.length()}B"
+                        }
+                        uploadToken = photosClient.getUploadToken(activeToken, sha1Result.base64, file.length(), opId)
+                        LumenLogger.d("UploadEngine", opId = opId) { "Upload token acquired successfully" }
+                        updateItemCheckpoint(item.id, uploadToken, 0L)
+                        persistQueueSnapshotNow()
+                    } else if (resumeOffset > 0L) {
+                        updateItemProgress(item.id, resumeOffset)
+                    }
 
                     // Stage 4b: Stream file bytes
                     LumenLogger.i("UploadEngine", opId = opId) {
-                        "Streaming binary bytes (${file.length()} bytes)..."
+                        "Streaming binary bytes (from $resumeOffset of ${file.length()} bytes)..."
                     }
 
-                    var lastSentBytes = 0L
-                    var lastLoggedPercent = 0
+                    var lastSentBytes = resumeOffset
+                    var lastCheckpointBytes = resumeOffset
+                    var lastLoggedPercent = if (file.length() > 0L) ((resumeOffset * 100) / file.length()).toInt() else 0
                     val streamStartTime = System.currentTimeMillis()
 
                     val commitToken = photosClient.uploadFile(
@@ -1293,6 +1344,7 @@ class UploadRepository(
                         file = file,
                         bearerToken = activeToken,
                         opId = opId,
+                        initialOffset = resumeOffset,
                         isPaused = { pausedFlag.get() },
                         tokenProvider = tokenProvider,
                         onInvalidateToken = { authClient.invalidateCache(accountEmail) }
@@ -1302,6 +1354,11 @@ class UploadRepository(
                             speedTracker.addBytes(delta)
                             lastSentBytes = bytesSent
                             updateItemProgress(item.id, bytesSent)
+                            // Persist checkpoint every 2 MiB so a kill loses at most ~2 MiB of transfer.
+                            if (bytesSent - lastCheckpointBytes >= 2L * 1024L * 1024L) {
+                                lastCheckpointBytes = bytesSent
+                                updateItemCheckpoint(item.id, uploadToken, bytesSent)
+                            }
                         }
 
                         val percent = if (total > 0) ((bytesSent * 100) / total).toInt() else 0
@@ -1324,7 +1381,8 @@ class UploadRepository(
                     waitIfPaused()
                     if (getAccountBlock(accountEmail) != null) return
 
-                    // Stage 5: Commit upload
+                    // Stage 5: Commit upload (clear resumable checkpoint now that upload finalized)
+                    updateItemCheckpoint(item.id, null, 0L)
                     updateItemStatus(item.id, UploadStatus.COMMITTING)
                     hadPriorCommitAttempt = true
                     LumenLogger.d("UploadEngine", opId = opId) {
@@ -1367,7 +1425,8 @@ class UploadRepository(
                         sha1B64 = sha1Result.base64,
                         mediaKey = mediaKey,
                         fileSize = file.length(),
-                        mtime = file.lastModified() / 1000
+                        mtime = file.lastModified() / 1000,
+                        mediaType = inferredMediaType
                     )
 
                     handleAlbumAssignmentWithTokenRefresh(tokenProvider, accountEmail, albumMatchPath, item, mediaKey, opId)
@@ -1380,6 +1439,12 @@ class UploadRepository(
                     handlePostBackupDeletion(item, file, opId)
                     return // Success!
 
+                } catch (e: com.reiux.lumen.util.MediaRejectedException) {
+                    LumenLogger.w("UploadEngine", opId = opId) {
+                        "Google Photos rejected '${item.fileName}': ${e.message}"
+                    }
+                    updateItemError(item.id, e.message ?: "Unsupported or corrupted media file")
+                    return
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     lastError = e
@@ -1412,7 +1477,8 @@ class UploadRepository(
                                 sha1B64 = sha1Result.base64,
                                 mediaKey = postCommitKey,
                                 fileSize = file.length(),
-                                mtime = file.lastModified() / 1000
+                                mtime = file.lastModified() / 1000,
+                                mediaType = inferredMediaType
                             )
                             try {
                                 handleAlbumAssignmentWithTokenRefresh(tokenProvider, accountEmail, albumMatchPath, item, postCommitKey, opId)
@@ -1429,7 +1495,7 @@ class UploadRepository(
                         }
                     }
 
-                    val activeErr = lastError ?: e
+                    val activeErr = lastError
                     if (activeErr is com.reiux.lumen.util.AuthFailureException) {
                         if (activeErr.kind == AuthFailureKind.TOKEN_EXPIRED) {
                             LumenLogger.w("UploadEngine", opId = opId) { "Token expired. Invalidating cache and retrying..." }
@@ -1662,7 +1728,8 @@ class UploadRepository(
                                             sha1B64 = sha1.base64,
                                             mediaKey = mediaKey,
                                             fileSize = readable.length(),
-                                            mtime = readable.lastModified() / 1000
+                                            mtime = readable.lastModified() / 1000,
+                                            mediaType = com.reiux.lumen.util.FolderFilterMatcher.inferMediaType(scanned.file.name)
                                         )
                                     }
                                 }
@@ -1697,23 +1764,42 @@ class UploadRepository(
                         }
 
                         if (matchedKeys.isNotEmpty()) {
-                            batchAssignMediaKeysToAlbum(
-                                tokenProvider = tokenProvider,
-                                accountEmail = account.email,
-                                rawTitle = rawTitle,
-                                customNickname = folder.customAlbumNickname,
-                                mediaKeys = matchedKeys.toList(),
-                                opId = opId,
-                                onBatchAdded = { delta ->
-                                    totalAdded += delta
-                                    _albumSyncState.value = AlbumSyncState.Syncing(
-                                        currentFolderName = folder.displayName,
-                                        processedFiles = filesToCheck.size,
-                                        totalFiles = filesToCheck.size,
-                                        addedCount = totalAdded
-                                    )
+                            try {
+                                batchAssignMediaKeysToAlbum(
+                                    tokenProvider = tokenProvider,
+                                    accountEmail = account.email,
+                                    rawTitle = rawTitle,
+                                    customNickname = folder.customAlbumNickname,
+                                    mediaKeys = matchedKeys.toList(),
+                                    opId = opId,
+                                    onBatchAdded = { delta ->
+                                        totalAdded += delta
+                                        _albumSyncState.value = AlbumSyncState.Syncing(
+                                            currentFolderName = folder.displayName,
+                                            processedFiles = filesToCheck.size,
+                                            totalFiles = filesToCheck.size,
+                                            addedCount = totalAdded
+                                        )
+                                    }
+                                )
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (ae: com.reiux.lumen.util.AuthFailureException) {
+                                if (ae.kind == AuthFailureKind.SIGN_IN_REQUIRED ||
+                                    ae.kind == AuthFailureKind.ACCOUNT_RESTRICTED ||
+                                    ae.kind == AuthFailureKind.RATE_LIMITED
+                                ) {
+                                    throw ae
                                 }
-                            )
+                                LumenLogger.w("AlbumSync", opId = opId) {
+                                    "Continuing after album error on '${folder.displayName}': ${ae.message}"
+                                }
+                            } catch (albumErr: Exception) {
+                                // Do not let a single missing/404 album abort the remaining folders in Album Sync.
+                                LumenLogger.w("AlbumSync", opId = opId) {
+                                    "Skipping missing/failed album for '${folder.displayName}': ${albumErr.message}"
+                                }
+                            }
                         }
                         syncedFolderCount++
                     }
@@ -1983,8 +2069,16 @@ class UploadRepository(
         opId: String? = null
     ) {
         var matchedFolderDisplayName: String? = null
+        val activeOverride = settingsRepository.settings.value.activeAlbumOverride
+        val overrideApplies = activeOverride != null &&
+            activeOverride.isActive() &&
+            (activeOverride.accountEmail.isNullOrBlank() ||
+                activeOverride.accountEmail.equals(accountEmail, ignoreCase = true))
+
         val (albumMode, customName, customNickname) = if (item.targetAlbumMode != com.reiux.lumen.data.model.AlbumTargetMode.NONE) {
             Triple(item.targetAlbumMode, item.customAlbumName, item.customAlbumNickname)
+        } else if (overrideApplies) {
+            Triple(com.reiux.lumen.data.model.AlbumTargetMode.CUSTOM_NAME, activeOverride.albumTitle, null)
         } else {
             val folders = settingsRepository.getFoldersForAccount(accountEmail)
             val matchingFolder = folders.firstOrNull { f ->
@@ -2016,7 +2110,7 @@ class UploadRepository(
                 val fallback = matchedFolderDisplayName?.ifBlank { "Uploads" } ?: "Uploads"
                 customName?.ifBlank { fallback } ?: fallback
             }
-            else -> return
+            com.reiux.lumen.data.model.AlbumTargetMode.NONE -> return
         }
 
         var albumTitleOrKey = photosClient.resolveAlbumInput(rawTitle)
@@ -2200,7 +2294,7 @@ class UploadRepository(
         if (!albumMediaKey.isNullOrEmpty()) {
             LumenLogger.i("UploadEngine", opId = opId) { "Adding mediaKey=$mediaKey to existing album '$albumTitleOrKey' albumMediaKey=$albumMediaKey..." }
             try {
-                photosClient.addMediaToAlbum(token, albumMediaKey!!, listOf(mediaKey), opId = opId)
+                photosClient.addMediaToAlbum(token, albumMediaKey, listOf(mediaKey), opId = opId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -2215,18 +2309,7 @@ class UploadRepository(
     // ---------------------------------------------------------------------------------------
 
     private fun restoreQueue() {
-        val restored = if (!queueStore.isFile) {
-            emptyList()
-        } else {
-            runCatching {
-                val arr = org.json.JSONArray(queueStore.readText())
-                buildList {
-                    for (i in 0 until arr.length()) {
-                        arr.optJSONObject(i)?.let { add(itemFromJson(it)) }
-                    }
-                }
-            }.getOrNull().orEmpty()
-        }
+        val restored = queueStore.load()
 
         val alive = restored
             // Keep items whose staged source is gone but whose original media still
@@ -2243,7 +2326,11 @@ class UploadRepository(
                         it.status == UploadStatus.CHECKING ||
                         it.status == UploadStatus.UPLOADING ||
                         it.status == UploadStatus.COMMITTING
-                if (claimed) it.copy(status = UploadStatus.QUEUED, bytesUploaded = 0L) else it
+                if (claimed) {
+                    // Preserve resumable checkpoint offset when a Scotty upload token is present.
+                    val preservedBytes = if (!it.resumeUploadToken.isNullOrBlank()) it.resumeOffset else 0L
+                    it.copy(status = UploadStatus.QUEUED, bytesUploaded = preservedBytes)
+                } else it
             }
 
         // Sweep staging left behind by dead processes, but keep whatever the restored
@@ -2258,67 +2345,64 @@ class UploadRepository(
 
         if (restored.isEmpty()) return
         if (alive.isEmpty()) {
-            queueStore.delete()
+            queueStore.clear()
             return
         }
         _queue.value = alive
         LumenLogger.i("UploadEngine") { "Restored ${alive.size} uploads after a restart" }
-        val account = accountRepository?.selectedAccount?.value ?: return
         if (alive.any { it.status == UploadStatus.QUEUED }) {
-            startQueue(
-                account,
-                settingsRepository.settings.value.storageSaverQuality,
-                settingsRepository.settings.value.useQuota
-            )
+            val repo = accountRepository ?: return
+            val immediateAccount = repo.selectedAccount.value ?: repo.accounts.value.firstOrNull()
+            if (immediateAccount != null) {
+                startQueue(
+                    immediateAccount,
+                    settingsRepository.settings.value.storageSaverQuality,
+                    settingsRepository.settings.value.useQuota
+                )
+            } else {
+                scope.launch {
+                    val account = repo.accounts
+                        .firstOrNull { it.isNotEmpty() }
+                        ?.let { list -> repo.selectedAccount.value ?: list.first() }
+                        ?: return@launch
+                    if (synchronized(_queue) { _queue.value.any { it.status == UploadStatus.QUEUED } }) {
+                        LumenLogger.i("UploadEngine") { "Auto-resuming restored uploads after account loaded" }
+                        startQueue(
+                            account,
+                            settingsRepository.settings.value.storageSaverQuality,
+                            settingsRepository.settings.value.useQuota
+                        )
+                    }
+                }
+            }
         }
     }
 
-    private fun queueToJson(queue: List<UploadItem>): org.json.JSONArray =
-        org.json.JSONArray().apply { queue.forEach { put(itemToJson(it)) } }
-
-    private fun itemToJson(item: UploadItem): org.json.JSONObject = org.json.JSONObject().apply {
-        put("id", item.id)
-        put("filePath", item.filePath)
-        put("fileName", item.fileName)
-        put("fileSize", item.fileSize)
-        put("status", item.status.name)
-        put("bytesUploaded", item.bytesUploaded)
-        put("error", item.error ?: org.json.JSONObject.NULL)
-        put("mediaKey", item.mediaKey ?: org.json.JSONObject.NULL)
-        put("targetAlbumMode", item.targetAlbumMode.name)
-        put("customAlbumName", item.customAlbumName ?: org.json.JSONObject.NULL)
-        put("customAlbumNickname", item.customAlbumNickname ?: org.json.JSONObject.NULL)
-        put("accountEmail", item.accountEmail ?: org.json.JSONObject.NULL)
-        put("originalFilePath", item.originalFilePath ?: org.json.JSONObject.NULL)
-        put("storageSaver", item.storageSaver)
-        put("useQuota", item.useQuota)
-        put("allowDeleteAfterBackup", item.allowDeleteAfterBackup)
+    /** Wakes any queued uploads immediately when network connectivity is restored. */
+    fun onNetworkRestored() {
+        val repo = accountRepository ?: return
+        if (pausedFlag.get()) return
+        val hasPending = synchronized(_queue) {
+            _queue.value.any { it.status == UploadStatus.QUEUED }
+        }
+        if (!hasPending) return
+        val account = repo.selectedAccount.value ?: repo.accounts.value.firstOrNull() ?: return
+        if (synchronized(jobLock) { uploadJob?.isActive == true }) return
+        LumenLogger.i("UploadEngine") { "Network restored — kicking queued uploads" }
+        startQueue(
+            account,
+            settingsRepository.settings.value.storageSaverQuality,
+            settingsRepository.settings.value.useQuota
+        )
     }
 
-    private fun itemFromJson(json: org.json.JSONObject): UploadItem = UploadItem(
-        id = json.getString("id"),
-        filePath = json.getString("filePath"),
-        fileName = json.optString("fileName"),
-        fileSize = json.optLong("fileSize"),
-        status = runCatching { UploadStatus.valueOf(json.optString("status")) }
-            .getOrDefault(UploadStatus.QUEUED),
-        bytesUploaded = json.optLong("bytesUploaded"),
-        error = json.optStringOrNull("error"),
-        mediaKey = json.optStringOrNull("mediaKey"),
-        targetAlbumMode = runCatching {
-            com.reiux.lumen.data.model.AlbumTargetMode.valueOf(json.optString("targetAlbumMode"))
-        }.getOrDefault(com.reiux.lumen.data.model.AlbumTargetMode.NONE),
-        customAlbumName = json.optStringOrNull("customAlbumName"),
-        customAlbumNickname = json.optStringOrNull("customAlbumNickname"),
-        accountEmail = json.optStringOrNull("accountEmail"),
-        originalFilePath = json.optStringOrNull("originalFilePath"),
-        storageSaver = json.optBoolean("storageSaver"),
-        useQuota = json.optBoolean("useQuota"),
-        allowDeleteAfterBackup = json.optBoolean("allowDeleteAfterBackup")
-    )
-
-    private fun org.json.JSONObject.optStringOrNull(key: String): String? =
-        if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+    private fun updateItemCheckpoint(id: String, uploadToken: String?, offset: Long) {
+        synchronized(_queue) {
+            _queue.value = _queue.value.map {
+                if (it.id == id) it.copy(resumeUploadToken = uploadToken, resumeOffset = offset.coerceAtLeast(0L)) else it
+            }
+        }
+    }
 
     private fun albumMemoKey(accountEmail: String, albumRef: String): String =
         "${accountEmail.lowercase()}:${albumRef.lowercase().trim()}"
@@ -2369,12 +2453,20 @@ class UploadRepository(
             status == UploadStatus.FAILED ||
             status == UploadStatus.STOPPED
         synchronized(_queue) {
+            val savedBytes = if (isTerminalTarget) _uploadProgressBytes.value[id] else null
             var changed = false
             _queue.value = _queue.value.map {
                 if (it.id == id && (isTerminalTarget || (it.status != UploadStatus.FAILED && it.status != UploadStatus.STOPPED))) {
                     changed = true
-                    it.copy(status = status)
+                    it.copy(
+                        status = status,
+                        bytesUploaded = savedBytes ?: it.bytesUploaded
+                    )
                 } else it
+            }
+            if (isTerminalTarget) {
+                lastProgressEmitAt.remove(id)
+                _uploadProgressBytes.update { cur -> if (id in cur) cur - id else cur }
             }
             if (changed) {
                 _currentUploadingItem.value = getActiveUploadingItem()
@@ -2383,23 +2475,30 @@ class UploadRepository(
     }
 
     private fun updateItemProgress(id: String, bytesUploaded: Long) {
-        synchronized(_queue) {
-            // Called once per 32KB chunk by the upload client. Rebuilding the whole queue
-            // (O(N) .map + active-item scan + StateFlow re-emit) per chunk made the UI jank
-            // on large batches, so throttle to one emission per item per ~250ms. Status
-            // transitions still go through updateItemStatus(), which emits immediately.
-            val current = _queue.value.firstOrNull { it.id == id } ?: return
-            if (current.status == UploadStatus.FAILED || current.status == UploadStatus.STOPPED) return
-            val now = System.currentTimeMillis()
-            val last = lastProgressEmitAt[id] ?: 0L
-            if (now - last < 250L) return
+        // Fast-path throttle BEFORE acquiring the lock (called per 32KB chunk).
+        val now = System.currentTimeMillis()
+        val last = lastProgressEmitAt[id] ?: 0L
+        if (now - last < 250L) return
+        val activeId = _currentUploadingItem.value?.id
+        if (activeId != null && activeId != id) {
+            // Still record latest byte progress in O(1) for non-lead active items
             lastProgressEmitAt[id] = now
-            _queue.value = _queue.value.map {
-                if (it.id == id && it.status != UploadStatus.FAILED && it.status != UploadStatus.STOPPED) {
-                    it.copy(bytesUploaded = bytesUploaded)
-                } else it
+            _uploadProgressBytes.update { cur -> if (cur[id] == bytesUploaded) cur else cur + (id to bytesUploaded) }
+            return
+        }
+        synchronized(_queue) {
+            val lockedLast = lastProgressEmitAt[id] ?: 0L
+            if (now - lockedLast < 250L) return
+            lastProgressEmitAt[id] = now
+            // O(1) progress update: never copy the whole _queue list on progress ticks.
+            _uploadProgressBytes.update { cur -> if (cur[id] == bytesUploaded) cur else cur + (id to bytesUploaded) }
+            _currentUploadingItem.update { cur ->
+                if (cur?.id == id && cur.status != UploadStatus.FAILED && cur.status != UploadStatus.STOPPED) {
+                    cur.copy(bytesUploaded = bytesUploaded)
+                } else {
+                    cur
+                }
             }
-            _currentUploadingItem.value = getActiveUploadingItem()
         }
     }
 
@@ -2407,6 +2506,7 @@ class UploadRepository(
         val status = if (isSkipped) UploadStatus.SKIPPED else UploadStatus.COMPLETED
         synchronized(_queue) {
             lastProgressEmitAt.remove(id)
+            _uploadProgressBytes.update { cur -> if (id in cur) cur - id else cur }
             _queue.value = _queue.value.map {
                 if (it.id == id) it.copy(status = status, mediaKey = mediaKey, bytesUploaded = it.fileSize) else it
             }
@@ -2422,8 +2522,14 @@ class UploadRepository(
     private fun updateItemError(id: String, error: String) {
         synchronized(_queue) {
             lastProgressEmitAt.remove(id)
+            val savedBytes = _uploadProgressBytes.value[id]
+            _uploadProgressBytes.update { cur -> if (id in cur) cur - id else cur }
             _queue.value = _queue.value.map {
-                if (it.id == id) it.copy(status = UploadStatus.FAILED, error = error) else it
+                if (it.id == id) it.copy(
+                    status = UploadStatus.FAILED,
+                    error = error,
+                    bytesUploaded = savedBytes ?: it.bytesUploaded
+                ) else it
             }
             _currentUploadingItem.value = getActiveUploadingItem()
         }

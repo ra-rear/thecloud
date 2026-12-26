@@ -112,6 +112,9 @@ data class GPhotosGalleryUiState(
     val gridColumns: Int = 3,
     val selection: Set<String> = emptySet(),
     val quota: GooglePhotosQuota? = null,
+    val cachedPhotosCount: Int = 0,
+    val cachedVideosCount: Int = 0,
+    val cachedHasMoreItems: Boolean = false,
     val showQuotaDialog: Boolean = false,
     val viewerIndex: Int? = null,
     val itemDetails: GooglePhotosItemDetails? = null,
@@ -259,6 +262,8 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                         lastLoadedKey = null
                     } else if (lastLoadedKey != acc.email) {
                         lastLoadedKey = acc.email
+                        val cachedQuota = readCachedQuota(acc.email)
+                        val cachedCounts = readCachedCounts(acc.email)
                         _uiState.update {
                             it.copy(
                                 activeAlbum = null,
@@ -269,11 +274,17 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                                 selection = emptySet(),
                                 viewerIndex = null,
                                 itemDetails = null,
-                                quota = null
+                                quota = cachedQuota,
+                                cachedPhotosCount = cachedCounts.first,
+                                cachedVideosCount = cachedCounts.second,
+                                cachedHasMoreItems = cachedCounts.third
                             )
                         }
                         viewModelScope.launch {
                             webClient.warmupConnection(acc)
+                        }
+                        viewModelScope.launch {
+                            fetchAndCacheQuota(acc)
                         }
                         reload(forceRefresh = false)
                     }
@@ -297,6 +308,82 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         when (tab) {
             GPhotosGalleryTab.ALBUMS -> if (_uiState.value.albums.isEmpty()) loadAlbums(refresh = false)
             else -> if (_uiState.value.rawItems.isEmpty()) reload(forceRefresh = false)
+        }
+    }
+
+    fun openTab(tab: GPhotosGalleryTab) {
+        val needsReload = _uiState.value.explore != GPhotosExploreSection.LIBRARY ||
+            _uiState.value.submittedQuery != null ||
+            (tab != GPhotosGalleryTab.ALBUMS && _uiState.value.rawItems.isEmpty())
+        _uiState.update {
+            it.copy(
+                tab = tab,
+                explore = GPhotosExploreSection.LIBRARY,
+                submittedQuery = null,
+                searchQuery = "",
+                searchOpen = false,
+                activeAlbum = null,
+                selection = emptySet(),
+                error = null
+            )
+        }
+        when (tab) {
+            GPhotosGalleryTab.ALBUMS -> if (_uiState.value.albums.isEmpty()) loadAlbums(refresh = false)
+            else -> if (needsReload) reload(forceRefresh = false)
+        }
+    }
+
+    private var quotaFetchJob: Job? = null
+
+    private fun readCachedQuota(email: String): GooglePhotosQuota? {
+        val key = email.lowercase()
+        val used = galleryPrefs.getLong("quota_used_$key", -1L)
+        val avail = galleryPrefs.getLong("quota_avail_$key", -1L)
+        val photos = galleryPrefs.getLong("quota_photos_$key", 0L)
+        return if (used >= 0L && avail > 0L) {
+            GooglePhotosQuota(used, avail, photos)
+        } else null
+    }
+
+    private fun writeCachedQuota(email: String, quota: GooglePhotosQuota) {
+        val key = email.lowercase()
+        galleryPrefs.edit()
+            .putLong("quota_used_$key", quota.totalUsedBytes)
+            .putLong("quota_avail_$key", quota.totalAvailableBytes)
+            .putLong("quota_photos_$key", quota.usedByPhotosBytes)
+            .apply()
+    }
+
+    private fun readCachedCounts(email: String): Triple<Int, Int, Boolean> {
+        val key = email.lowercase()
+        val photos = galleryPrefs.getInt("count_photos_$key", 0)
+        val videos = galleryPrefs.getInt("count_videos_$key", 0)
+        val hasMore = galleryPrefs.getBoolean("count_more_$key", false)
+        return Triple(photos, videos, hasMore)
+    }
+
+    private fun writeCachedCounts(email: String, photos: Int, videos: Int, hasMore: Boolean) {
+        val key = email.lowercase()
+        galleryPrefs.edit()
+            .putInt("count_photos_$key", photos)
+            .putInt("count_videos_$key", videos)
+            .putBoolean("count_more_$key", hasMore)
+            .apply()
+    }
+
+    private suspend fun fetchAndCacheQuota(account: GoogleAccount) {
+        val quota = runCatching { webClient.getStorageQuota(account) }.getOrNull() ?: return
+        writeCachedQuota(account.email, quota)
+        if (selectedAccount.value?.email.equals(account.email, ignoreCase = true)) {
+            _uiState.update { it.copy(quota = quota) }
+        }
+    }
+
+    fun refreshQuotaIfNeeded() {
+        val account = selectedAccount.value ?: return
+        if (quotaFetchJob?.isActive == true) return
+        quotaFetchJob = viewModelScope.launch {
+            fetchAndCacheQuota(account)
         }
     }
 
@@ -451,8 +538,20 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             }.onSuccess { page ->
                 _uiState.update { cur ->
                     val items = page.items.distinctBy { it.mediaKey }
+                    val isLibraryRoot = cur.explore == GPhotosExploreSection.LIBRARY &&
+                        cur.submittedQuery == null &&
+                        cur.activeAlbum == null
+                    val photos = if (isLibraryRoot) items.count { !it.isVideo } else cur.cachedPhotosCount
+                    val videos = if (isLibraryRoot) items.count { it.isVideo } else cur.cachedVideosCount
+                    val hasMore = if (isLibraryRoot) page.nextPageId != null else cur.cachedHasMoreItems
+                    if (isLibraryRoot) {
+                        writeCachedCounts(account.email, photos, videos, hasMore)
+                    }
                     cur.copy(
                         rawItems = items,
+                        cachedPhotosCount = photos,
+                        cachedVideosCount = videos,
+                        cachedHasMoreItems = hasMore,
                         viewerIndex = cur.viewerIndex?.takeIf { it in items.indices },
                         itemDetails = null,
                         nextPageId = page.nextPageId,

@@ -2,7 +2,9 @@ package com.drdisagree.teledrive.presentation.collection
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.OfflinePin
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -16,9 +18,15 @@ import com.drdisagree.teledrive.resources.collection_favorites_title
 import com.drdisagree.teledrive.resources.collection_hidden_empty
 import com.drdisagree.teledrive.resources.collection_hidden_subtitle
 import com.drdisagree.teledrive.resources.collection_hidden_title
+import com.drdisagree.teledrive.resources.collection_notes_empty
+import com.drdisagree.teledrive.resources.collection_notes_subtitle
+import com.drdisagree.teledrive.resources.collection_notes_title
 import com.drdisagree.teledrive.resources.collection_offline_empty
 import com.drdisagree.teledrive.resources.collection_offline_subtitle
 import com.drdisagree.teledrive.resources.collection_offline_title
+import com.drdisagree.teledrive.resources.collection_pinned_empty
+import com.drdisagree.teledrive.resources.collection_pinned_subtitle
+import com.drdisagree.teledrive.resources.collection_pinned_title
 import org.jetbrains.compose.resources.StringResource
 
 enum class CollectionType(
@@ -50,5 +58,17 @@ enum class CollectionType(
         subtitleRes = Res.string.collection_hidden_subtitle,
         icon = Icons.Filled.VisibilityOff,
         emptyMessageRes = Res.string.collection_hidden_empty
+    ),
+    PINNED(
+        titleRes = Res.string.collection_pinned_title,
+        subtitleRes = Res.string.collection_pinned_subtitle,
+        icon = Icons.Filled.PushPin,
+        emptyMessageRes = Res.string.collection_pinned_empty
+    ),
+    NOTES(
+        titleRes = Res.string.collection_notes_title,
+        subtitleRes = Res.string.collection_notes_subtitle,
+        icon = Icons.Filled.EditNote,
+        emptyMessageRes = Res.string.collection_notes_empty
     )
 }

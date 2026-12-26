@@ -223,6 +223,7 @@ fun ChannelsScreen(
 
     GlassScaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        backdropScrollActive = { listState.isScrollInProgress },
         topBar = {
             TopAppBar(
                 colors = liftedTopAppBarColors(lifted),

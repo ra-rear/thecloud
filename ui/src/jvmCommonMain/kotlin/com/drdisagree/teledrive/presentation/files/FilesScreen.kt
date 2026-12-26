@@ -4,16 +4,34 @@ import com.drdisagree.teledrive.presentation.components.FolderIconDialog
 import com.drdisagree.teledrive.presentation.components.IconTooltip
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassBackdrop
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.heightIn
 import com.drdisagree.teledrive.presentation.components.glass.GlassDropdownMenu
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
+import com.drdisagree.teledrive.presentation.components.glass.GlassStyles
+import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
+import com.drdisagree.teledrive.presentation.components.glass.liquidGlass
+import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,6 +47,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridPrefetchStrategy
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -527,7 +546,8 @@ fun FilesScreen(
         ) { onNewNote(state.folderId) }
     )
 
-    val gridState = rememberLazyGridState()
+    val gridPrefetch = remember { LazyGridPrefetchStrategy(nestedPrefetchItemCount = 6) }
+    val gridState = rememberLazyGridState(prefetchStrategy = gridPrefetch)
     gridState.rememberPosition(viewModel.listPosition, state.folders.size + files.itemCount)
     var fabVisible by remember { mutableStateOf(true) }
     val listScrolls by remember {
@@ -765,68 +785,159 @@ fun FilesScreen(
                 floatingActionButton = {
                     AnimatedVisibility(
                         visible = fabVisible && (!state.selectionMode || plainClick),
-                        enter = scaleIn() + fadeIn(),
-                        exit = scaleOut() + fadeOut()
+                        enter = scaleIn(spring(dampingRatio = 0.62f, stiffness = 420f)) + fadeIn(tween(150)),
+                        exit = scaleOut(tween(130)) + fadeOut(tween(120))
                     ) {
-                        FloatingActionButtonMenu(
-                            expanded = showAddMenu,
-                            modifier = Modifier.padding(
-                                bottom = fabLift + if (LocalBottomBarInset.current > 0.dp) {
-                                    FabBottomBarInset
-                                } else {
-                                    0.dp
-                                }
-                            ),
-                            button = {
-                                ToggleFloatingActionButton(
-                                    checked = showAddMenu,
-                                    onCheckedChange = { showAddMenu = it }
+                        val fabBackdrop = LocalGlassBackdrop.current
+                        val useGlassFab = fabBackdrop != null && LocalLiquidGlass.current
+                        val fabBottomPad = fabLift + if (LocalBottomBarInset.current > 0.dp) {
+                            FabBottomBarInset
+                        } else {
+                            0.dp
+                        }
+                        val plusRotation by animateFloatAsState(
+                            targetValue = if (showAddMenu) 45f else 0f,
+                            animationSpec = spring(dampingRatio = 0.56f, stiffness = 440f),
+                            label = "fabPlusRotate"
+                        )
+                        val menuItems = listOf(
+                            Triple(stringResource(Res.string.note_new), Icons.Filled.EditNote) {
+                                showAddMenu = false
+                                onNewNote(state.folderId)
+                            },
+                            Triple(stringResource(Res.string.files_add_folder), Icons.Filled.DriveFolderUpload) {
+                                showAddMenu = false
+                                onPickUploadFolder()
+                            },
+                            Triple(stringResource(Res.string.files_add_files), Icons.Filled.Upload) {
+                                showAddMenu = false
+                                onPickUploads()
+                            }
+                        )
+                        Column(
+                            modifier = Modifier.padding(bottom = fabBottomPad),
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            menuItems.forEachIndexed { idx, (label, icon, action) ->
+                                // Bubble pop-in staggered from bottom (closest to FAB first)
+                                val reverseIdx = menuItems.lastIndex - idx
+                                AnimatedVisibility(
+                                    visible = showAddMenu,
+                                    enter = scaleIn(
+                                        animationSpec = spring(
+                                            dampingRatio = 0.56f,
+                                            stiffness = (460f - reverseIdx * 45f).coerceAtLeast(320f)
+                                        ),
+                                        initialScale = 0.45f,
+                                        transformOrigin = TransformOrigin(0.9f, 1f)
+                                    ) + slideInVertically(
+                                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+                                        initialOffsetY = { (it * 0.6f).toInt() }
+                                    ) + fadeIn(tween(150, delayMillis = reverseIdx * 28)),
+                                    exit = scaleOut(
+                                        animationSpec = tween(120, delayMillis = idx * 18),
+                                        targetScale = 0.55f,
+                                        transformOrigin = TransformOrigin(0.9f, 1f)
+                                    ) + slideOutVertically(
+                                        animationSpec = tween(130, delayMillis = idx * 18),
+                                        targetOffsetY = { (it * 0.45f).toInt() }
+                                    ) + fadeOut(tween(100, delayMillis = idx * 18))
                                 ) {
-                                    Icon(
-                                        imageVector = if (showAddMenu) {
-                                            Icons.Filled.Close
-                                        } else {
-                                            Icons.Filled.Add
-                                        },
-                                        contentDescription = stringResource(Res.string.common_add),
-                                        tint = if (showAddMenu) {
-                                            MaterialTheme.colorScheme.onPrimary
-                                        } else {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                    val pillShape = CircleShape
+                                    val pillBg = if (useGlassFab) {
+                                        Color.Transparent
+                                    } else {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    }
+                                    val pillGlassStyle = if (useGlassFab) {
+                                        GlassStyles.bar(24.dp, MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    } else null
+                                    Surface(
+                                        shape = pillShape,
+                                        color = pillBg,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        border = ColorOsStyle.glassBorder(emphasized = false)
+                                            ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                                        modifier = Modifier
+                                            .colorOsSpringPress(0.92f, pullStrength = 1.25f)
+                                            .clip(pillShape)
+                                            .let { m ->
+                                                if (pillGlassStyle != null && fabBackdrop != null) {
+                                                    m.liquidGlass(fabBackdrop, pillGlassStyle)
+                                                } else m
+                                            }
+                                            .clickable(onClick = action)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelLarge
+                                            )
                                         }
+                                    }
+                                }
+                            }
+
+                            // Main floating + bubble with Liquid Glass & rubber spring physics
+                            val fabShape = RoundedCornerShape(18.dp)
+                            val fabBg = if (useGlassFab) {
+                                Color.Transparent
+                            } else if (showAddMenu) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            }
+                            val fabTint by animateColorAsState(
+                                targetValue = if (useGlassFab) {
+                                    if (showAddMenu) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                } else if (showAddMenu) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                                label = "fabIconTint"
+                            )
+                            val fabGlassStyle = if (useGlassFab) {
+                                GlassStyles.toolbarButton().copy(cornerRadius = 18.dp)
+                            } else null
+                            Surface(
+                                shape = fabShape,
+                                color = fabBg,
+                                border = ColorOsStyle.glassBorder(emphasized = true)
+                                    ?: BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .colorOsSpringPress(0.86f, pullStrength = 1.45f)
+                                    .clip(fabShape)
+                                    .let { m ->
+                                        if (fabGlassStyle != null && fabBackdrop != null) {
+                                            m.liquidGlass(fabBackdrop, fabGlassStyle)
+                                        } else m
+                                    }
+                                    .clickable { showAddMenu = !showAddMenu }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Add,
+                                        contentDescription = stringResource(Res.string.common_add),
+                                        tint = fabTint,
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .graphicsLayer { rotationZ = plusRotation }
                                     )
                                 }
                             }
-                        ) {
-                            FloatingActionButtonMenuItem(
-                                onClick = {
-                                    showAddMenu = false
-                                    onPickUploads()
-                                },
-                                icon = { Icon(Icons.Filled.Upload, contentDescription = null) },
-                                text = { Text(stringResource(Res.string.files_add_files)) }
-                            )
-                            FloatingActionButtonMenuItem(
-                                onClick = {
-                                    showAddMenu = false
-                                    onPickUploadFolder()
-                                },
-                                icon = {
-                                    Icon(
-                                        Icons.Filled.DriveFolderUpload,
-                                        contentDescription = null
-                                    )
-                                },
-                                text = { Text(stringResource(Res.string.files_add_folder)) }
-                            )
-                            FloatingActionButtonMenuItem(
-                                onClick = {
-                                    showAddMenu = false
-                                    onNewNote(state.folderId)
-                                },
-                                icon = { Icon(Icons.Filled.EditNote, contentDescription = null) },
-                                text = { Text(stringResource(Res.string.note_new)) }
-                            )
                         }
                     }
                 }

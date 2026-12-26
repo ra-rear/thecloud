@@ -16,6 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.drdisagree.teledrive.presentation.platform.LocalDeviceOwnerGate
 import com.drdisagree.teledrive.resources.Res
+import com.drdisagree.teledrive.resources.common_cancel
 import com.drdisagree.teledrive.resources.lock_prompt_title
 import com.drdisagree.teledrive.resources.lock_screen_title
 import com.drdisagree.teledrive.resources.lock_unlock
@@ -35,15 +37,20 @@ import org.jetbrains.compose.resources.stringResource
 
 /** Falls back to the device credential when biometrics are unavailable or locked out. */
 @Composable
-fun LockScreen(onUnlocked: () -> Unit) {
+fun LockScreen(
+    onUnlocked: () -> Unit,
+    title: String? = null,
+    promptTitle: String? = null,
+    onCancel: (() -> Unit)? = null
+) {
     val deviceOwnerGate = LocalDeviceOwnerGate.current
     var statusText by remember { mutableStateOf<String?>(null) }
     var promptTrigger by remember { mutableIntStateOf(0) }
-    val promptTitle = stringResource(Res.string.lock_prompt_title)
+    val resolvedPromptTitle = promptTitle ?: stringResource(Res.string.lock_prompt_title)
 
     LaunchedEffect(promptTrigger) {
         deviceOwnerGate.require(
-            title = promptTitle,
+            title = resolvedPromptTitle,
             subtitle = "",
             onDenied = { error -> statusText = error },
             onConfirmed = onUnlocked
@@ -67,7 +74,7 @@ fun LockScreen(onUnlocked: () -> Unit) {
             )
             Spacer(Modifier.height(20.dp))
             Text(
-                text = stringResource(Res.string.lock_screen_title),
+                text = title ?: stringResource(Res.string.lock_screen_title),
                 style = MaterialTheme.typography.titleLarge
             )
             statusText?.let { message ->
@@ -83,6 +90,12 @@ fun LockScreen(onUnlocked: () -> Unit) {
                 Icon(Icons.Filled.Fingerprint, contentDescription = null)
                 Spacer(Modifier.size(8.dp))
                 Text(stringResource(Res.string.lock_unlock))
+            }
+            onCancel?.let { cancel ->
+                Spacer(Modifier.height(12.dp))
+                TextButton(onClick = cancel) {
+                    Text(stringResource(Res.string.common_cancel))
+                }
             }
         }
     }

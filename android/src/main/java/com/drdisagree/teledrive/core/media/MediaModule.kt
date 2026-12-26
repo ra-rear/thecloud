@@ -24,7 +24,7 @@ val mediaModule = module {
             }
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(ctx, 0.20)
+                    .maxSizePercent(ctx, 0.15)
                     .build()
             }
             .allowHardware(true)

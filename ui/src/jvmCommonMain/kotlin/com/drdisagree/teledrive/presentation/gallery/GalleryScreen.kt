@@ -362,8 +362,14 @@ fun GalleryScreen(
     onOpenAlbum: (MediaAlbum) -> Unit = {},
     onOpenFolder: (String, String) -> Unit = { _, _ -> },
     onBack: (() -> Unit)? = null,
+    initialTab: GalleryTab? = null,
     viewModel: GalleryViewModel = koinViewModel()
 ) {
+    LaunchedEffect(initialTab) {
+        if (initialTab != null) {
+            viewModel.setTab(initialTab)
+        }
+    }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val media = viewModel.pagedMedia.collectAsLazyPagingItems()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
