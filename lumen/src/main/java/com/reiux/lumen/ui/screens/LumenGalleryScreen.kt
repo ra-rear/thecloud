@@ -1630,7 +1630,7 @@ private fun GPhotosFullscreenViewer(
             viewerOpenProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = 245,
+                    durationMillis = 220,
                     easing = PredictiveBackDefaults.EmphasizedDecelerate
                 )
             )
@@ -1642,7 +1642,7 @@ private fun GPhotosFullscreenViewer(
                     viewerOpenProgress.animateTo(
                         targetValue = 0f,
                         animationSpec = tween(
-                            durationMillis = 175,
+                            durationMillis = 165,
                             easing = PredictiveBackDefaults.EmphasizedAccelerate
                         )
                     )
@@ -1659,11 +1659,16 @@ private fun GPhotosFullscreenViewer(
         var dateTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
         var locationTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
 
-        // Back closes the info card first; photo/video dismiss uses PredictiveBackSurface below.
+        // Back closes the info card first; photo/video closing uses a lightweight hero zoom-out
+        // + fade animation instead of the sideways predictive-back card peel.
         AppBackHandler(enabled = showInfoSheet) {
             showInfoSheet = false
             onDismissDetails()
         }
+        AppBackHandler(
+            enabled = !showInfoSheet && captionTarget == null && dateTarget == null && locationTarget == null && !isClosingViewer,
+            onBack = animateDismissViewer
+        )
 
         LaunchedEffect(pagerState.currentPage) {
             isCurrentPageZoomed = false
@@ -1674,11 +1679,10 @@ private fun GPhotosFullscreenViewer(
         val currentItem = items.getOrNull(safePage) ?: return@Dialog
         val backdrop: GlassBackdrop? = if (LocalLiquidGlass.current) rememberGlassBackdrop() else null
         val liquidGlass = LocalLiquidGlass.current
-        // Pause glass backdrop recording during pager swipe, open/close animation, and back drag
+        // Pause glass backdrop recording during pager swipe and open/close animation
         // so the GPU never re-records the full photo/video frame mid-transition.
         val viewerScrolling = pagerState.isScrollInProgress
-        var viewerBackDragging by remember { mutableStateOf(false) }
-        val pauseBlur = viewerScrolling || isClosingViewer || viewerOpenProgress.isRunning || viewerBackDragging
+        val pauseBlur = viewerScrolling || isClosingViewer || viewerOpenProgress.isRunning
         SideEffect {
             backdrop?.recordingEnabled = !pauseBlur
         }
@@ -1689,42 +1693,37 @@ private fun GPhotosFullscreenViewer(
         }
 
         CompositionLocalProviderHost(backdrop) {
-            PredictiveBackSurface(
-                enabled = !showInfoSheet && captionTarget == null && dateTarget == null && locationTarget == null && !isClosingViewer,
-                onBack = onDismiss,
-                minScale = 0.89f,
-                travelFraction = 0.54f,
-                fadeOutFactor = 0.24f,
-                showUnderlayScrim = true,
-                onTransitionActive = { active -> viewerBackDragging = active }
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val t = viewerOpenProgress.value
-                            val origin = originBounds
-                            if (origin != null && size.width > 0f && size.height > 0f) {
-                                val startScale = (origin.width / size.width).coerceIn(0.18f, 0.92f)
-                                val s = startScale + (1f - startScale) * t
-                                val dx = (origin.center.x - size.width * 0.5f) * (1f - t)
-                                val dy = (origin.center.y - size.height * 0.5f) * (1f - t)
-                                scaleX = s
-                                scaleY = s
-                                translationX = dx
-                                translationY = dy
-                                val cornerPx = ((1f - t) * 20.dp.toPx()).coerceAtLeast(0f)
-                                shape = RoundedCornerShape(cornerPx)
-                                clip = t < 0.995f
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val t = viewerOpenProgress.value
+                        val origin = originBounds
+                        if (origin != null && size.width > 0f && size.height > 0f) {
+                            val startScale = (origin.width / size.width).coerceIn(0.18f, 0.92f)
+                            val s = startScale + (1f - startScale) * t
+                            val dx = (origin.center.x - size.width * 0.5f) * (1f - t)
+                            val dy = (origin.center.y - size.height * 0.5f) * (1f - t)
+                            scaleX = s
+                            scaleY = s
+                            translationX = dx
+                            translationY = dy
+                            if (t < 0.99f) {
+                                shape = RoundedCornerShape(((1f - t) * 18.dp.toPx()).coerceAtLeast(0f))
+                                clip = true
                             } else {
-                                val s = 0.90f + 0.10f * t
-                                scaleX = s
-                                scaleY = s
+                                clip = false
                             }
-                            alpha = (t * 1.35f).coerceIn(0f, 1f)
+                        } else {
+                            val s = 0.91f + 0.09f * t
+                            scaleX = s
+                            scaleY = s
+                            clip = false
                         }
-                        .background(Color.Black)
-                ) {
+                        alpha = (t * 1.4f).coerceIn(0f, 1f)
+                    }
+                    .background(Color.Black)
+            ) {
                 HorizontalPager(
                     state = pagerState,
                     userScrollEnabled = !isCurrentPageZoomed,
@@ -2296,7 +2295,6 @@ private fun GPhotosFullscreenViewer(
                         Spacer(Modifier.height(16.dp))
                     }
                 }
-            }
             }
         }
 

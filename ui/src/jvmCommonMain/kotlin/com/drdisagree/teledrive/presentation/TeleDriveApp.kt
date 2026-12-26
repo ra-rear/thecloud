@@ -160,6 +160,7 @@ import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.drdisagree.teledrive.presentation.theme.FlowCustomization
 import com.drdisagree.teledrive.presentation.theme.LocalColorOsMode
 import com.drdisagree.teledrive.presentation.theme.LocalFlowCustomization
+import com.drdisagree.teledrive.presentation.theme.LocalHapticEnabled
 import com.drdisagree.teledrive.presentation.theme.LocalOverscrollStretch
 import com.drdisagree.teledrive.presentation.theme.LocalPureBlack
 import com.drdisagree.teledrive.presentation.theme.LocalStretchEffect
@@ -244,6 +245,7 @@ fun TeleDriveApp(
             livingFlow = state.colorOsMode,
             stretchEffect = state.stretchEffect,
             overscrollStretch = state.overscrollStretch,
+            hapticFeedback = state.hapticFeedback,
             pureBlack = state.pureBlack && darkTheme,
             liquidGlass = liquidGlass,
             themeColor = state.themeColor,
@@ -325,6 +327,12 @@ fun TeleDriveApp(
         pureBlack = state.pureBlack,
         colorOsMode = state.colorOsMode
     ) {
+        val realHaptic = LocalHapticFeedback.current
+        val effectiveHaptic = remember(state.hapticFeedback, realHaptic) {
+            if (state.hapticFeedback) realHaptic else object : androidx.compose.ui.hapticfeedback.HapticFeedback {
+                override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
+            }
+        }
         CompositionLocalProvider(
             (LocalLocaleList as ProvidableCompositionLocal<LocaleList>) provides targetLocaleList,
             LocalDensity provides scaledDensity,
@@ -333,6 +341,8 @@ fun TeleDriveApp(
             LocalColorOsMode provides state.colorOsMode,
             LocalStretchEffect provides state.stretchEffect,
             LocalOverscrollStretch provides state.overscrollStretch,
+            LocalHapticEnabled provides state.hapticFeedback,
+            LocalHapticFeedback provides effectiveHaptic,
             LocalPureBlack provides (state.pureBlack && darkTheme),
             LocalFlowCustomization provides flowCustom
         ) {

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Opacity
 import androidx.compose.material.icons.outlined.OpenWith
+import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material.icons.outlined.SwapVert
@@ -254,6 +255,15 @@ fun RedesignedAppearanceSection(
                 subtitle = stringResource(Res.string.settings_overscroll_stretch_summary),
                 checked = prefs.overscrollStretch,
                 onChange = { value -> viewModel.update { it.copy(overscrollStretch = value) } }
+            )
+        }
+        add {
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Vibration,
+                title = "Haptic feedback",
+                subtitle = "Subtle vibrations on taps, switches, and gestures",
+                checked = prefs.hapticFeedback,
+                onChange = { value -> viewModel.update { it.copy(hapticFeedback = value) } }
             )
         }
         add {

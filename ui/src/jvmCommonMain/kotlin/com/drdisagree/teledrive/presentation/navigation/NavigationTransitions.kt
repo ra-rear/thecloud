@@ -29,8 +29,8 @@ object NavigationTransitions {
     private const val EXIT_MS = PredictiveBackDefaults.EXIT_MS
     private const val ALBUM_ENTER_MS = 295
     private const val ALBUM_EXIT_MS = 210
-    private const val PREVIEW_ENTER_MS = 250
-    private const val PREVIEW_EXIT_MS = 185
+    private const val PREVIEW_ENTER_MS = 220
+    private const val PREVIEW_EXIT_MS = 165
 
     // Cached specs avoid per-navigation allocations.
     private val enterOffsetSpec = tween<IntOffset>(ENTER_MS, easing = EmphasizedDecelerate)
@@ -119,14 +119,14 @@ object NavigationTransitions {
             scaleOut(targetScale = 0.975f, animationSpec = exitFloatSpec) +
             fadeOut(exitFloatSpec)
 
-    /** Lightweight, silky photo/video viewer open & close transitions. */
+    /** Lightweight centered zoom/fade for photo/video viewer (separate from card predictive back). */
     fun previewEnter(): EnterTransition =
         fadeIn(previewEnterFloatSpec) +
-            scaleIn(initialScale = 0.90f, animationSpec = previewEnterFloatSpec)
+            scaleIn(initialScale = 0.91f, animationSpec = previewEnterFloatSpec)
 
     fun previewExit(): ExitTransition =
         fadeOut(previewExitFloatSpec) +
-            scaleOut(targetScale = 0.91f, animationSpec = previewExitFloatSpec)
+            scaleOut(targetScale = 0.90f, animationSpec = previewExitFloatSpec)
 
     fun AnimatedContentTransitionScope<NavBackStackEntry>.isPeerSwitch(): Boolean =
         initialState.isTopLevel() && targetState.isTopLevel()

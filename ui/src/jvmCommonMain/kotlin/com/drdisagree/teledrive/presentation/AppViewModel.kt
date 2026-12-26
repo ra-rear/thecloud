@@ -72,6 +72,7 @@ class AppViewModel(
                 colorOsMode = prefs.liquidGlass,
                 stretchEffect = prefs.stretchEffect,
                 overscrollStretch = prefs.overscrollStretch,
+                hapticFeedback = prefs.hapticFeedback,
                 customAppName = prefs.customAppName,
                 workspaceBarWidthPercent = prefs.workspaceBarWidthPercent,
                 workspaceBarHeightDp = prefs.workspaceBarHeightDp,

@@ -18,6 +18,7 @@ data class FlowCustomization(
     val livingFlow: Boolean = true,
     val stretchEffect: Boolean = true,
     val overscrollStretch: Boolean = true,
+    val hapticFeedback: Boolean = true,
     val pureBlack: Boolean = false,
     val liquidGlass: Boolean = true,
     val themeColor: ThemeColor? = ThemeColor.AUTO,
@@ -36,6 +37,7 @@ data class FlowCustomization(
 val LocalColorOsMode = compositionLocalOf { true }
 val LocalStretchEffect = compositionLocalOf { true }
 val LocalOverscrollStretch = compositionLocalOf { true }
+val LocalHapticEnabled = compositionLocalOf { true }
 val LocalPureBlack = compositionLocalOf { false }
 val LocalFlowCustomization = compositionLocalOf { FlowCustomization() }
 
