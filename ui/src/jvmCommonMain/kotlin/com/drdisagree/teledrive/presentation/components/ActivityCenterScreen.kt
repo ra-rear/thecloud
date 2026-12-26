@@ -3,6 +3,7 @@ package com.drdisagree.teledrive.presentation.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -29,10 +30,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -215,7 +219,7 @@ private fun buildSlice(
                 hasClearable = true
             }
             failedCount += run.failed
-            run.items.take(30).forEach { item ->
+            run.items.forEach { item ->
                 val (status, label) = when (item.stage) {
                     CopyStage.COMPLETED -> BackupActivityStatus.COMPLETED to "Done"
                     CopyStage.SKIPPED -> BackupActivityStatus.COMPLETED to "Skipped"
@@ -256,7 +260,7 @@ private fun buildSlice(
         }
         if (uiState.history.isNotEmpty()) {
             hasClearable = true
-            uiState.history.take(10).forEachIndexed { hIdx, h ->
+            uiState.history.forEachIndexed { hIdx, h ->
                 rows.add(
                     BackupActivityRowData(
                         id = "iso_hist_${idx}_${h.finishedAt}_$hIdx",
@@ -307,13 +311,33 @@ fun ActivityCenterScreen(
     var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
     LaunchedEffect(initialTab) { selectedTab = initialTab }
 
-    val scrollState = rememberScrollState()
-    val lifted by rememberToolbarLift(scrollState)
+    val listState = rememberLazyListState()
+    val lifted by rememberToolbarLift(listState)
     val tabs = BackupActivityTab.entries
     val contents = listOf(uploading, downloading, copying)
 
+    val activeContent = when (selectedTab) {
+        BackupActivityTab.UPLOADING -> uploading
+        BackupActivityTab.DOWNLOADING -> downloading
+        BackupActivityTab.COPYING -> copying
+    }
+    val sectionTitle = when (selectedTab) {
+        BackupActivityTab.UPLOADING -> "RECENT UPLOADS"
+        BackupActivityTab.DOWNLOADING -> "RECENT DOWNLOADS"
+        BackupActivityTab.COPYING -> "RECENT COPIES"
+    }
+    val emptyIcon = when (selectedTab) {
+        BackupActivityTab.UPLOADING -> Icons.Filled.CloudUpload
+        BackupActivityTab.DOWNLOADING -> Icons.Filled.Download
+        BackupActivityTab.COPYING -> Icons.Filled.SwapHoriz
+    }
+    val visibleRecent = activeContent.recentItems
+    val hasRunning = activeContent.liveStrips.isNotEmpty() ||
+        activeContent.recentItems.any { it.status == BackupActivityStatus.RUNNING || it.status == BackupActivityStatus.QUEUED }
+    val haptic = LocalHapticFeedback.current
+
     GlassScaffold(
-        backdropScrollActive = { scrollState.isScrollInProgress },
+        backdropScrollActive = { listState.isScrollInProgress },
         topBar = {
             TopAppBar(
                 colors = liftedTopAppBarColors(lifted),
@@ -361,130 +385,393 @@ fun ActivityCenterScreen(
             )
         }
     ) { padding ->
-        Column(
+        LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .verticalScroll(scrollState)
-                .padding(top = padding.calculateTopPadding() + 6.dp)
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .background(MaterialTheme.colorScheme.background),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = padding.calculateTopPadding() + 6.dp,
+                bottom = 28.dp + padding.calculateBottomPadding()
+            ),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-            // Compact 4-action strip (keeps focus squarely on live progress & activity)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                CompactQuickAction(
-                    label = if (primaryActionIsSync) "Sync" else "Scan",
-                    icon = if (primaryActionIsSync) Icons.Filled.CloudSync else Icons.Filled.CloudUpload,
-                    tint = Color(0xFF00BFA6),
-                    enabled = primaryActionEnabled,
-                    onClick = onPrimaryAction,
-                    modifier = Modifier.weight(1f)
-                )
-                CompactQuickAction(
-                    label = "Media",
-                    icon = Icons.Filled.AddPhotoAlternate,
-                    tint = Color(0xFF2563EB),
-                    enabled = true,
-                    onClick = onPickMedia,
-                    modifier = Modifier.weight(1f)
-                )
-                CompactQuickAction(
-                    label = "Files",
-                    icon = Icons.Filled.AttachFile,
-                    tint = Color(0xFF7C3AED),
-                    enabled = true,
-                    onClick = onPickFiles,
-                    modifier = Modifier.weight(1f)
-                )
-                CompactQuickAction(
-                    label = "Folder",
-                    icon = Icons.Filled.FolderCopy,
-                    tint = Color(0xFFF59E0B),
-                    enabled = true,
-                    onClick = onAddFolder,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            // Sliding 3-tab Liquid Glass pill switcher (Uploading | Downloading | Copying)
-            ActivitySegmentedTabs(
-                tabs = tabs,
-                contents = contents,
-                selectedIndex = tabs.indexOf(selectedTab),
-                onSelect = { selectedTab = tabs[it] }
-            )
-
-            // Smooth horizontal tab transition with completely isolated state per tab
-            AnimatedContent(
-                targetState = selectedTab,
-                transitionSpec = {
-                    val forward = targetState.ordinal >= initialState.ordinal
-                    (slideInHorizontally(spring(dampingRatio = 0.82f, stiffness = 460f)) { w ->
-                        if (forward) w / 5 else -w / 5
-                    } + fadeIn(tween(150))) togetherWith
-                        (slideOutHorizontally(tween(130)) { w ->
-                            if (forward) -w / 6 else w / 6
-                        } + fadeOut(tween(120)))
-                },
-                label = "activityTabContent"
-            ) { tab ->
-                val tabContent = when (tab) {
-                    BackupActivityTab.UPLOADING -> uploading
-                    BackupActivityTab.DOWNLOADING -> downloading
-                    BackupActivityTab.COPYING -> copying
+            item(key = "quick-actions", contentType = "actions") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CompactQuickAction(
+                        label = if (primaryActionIsSync) "Sync" else "Scan",
+                        icon = if (primaryActionIsSync) Icons.Filled.CloudSync else Icons.Filled.CloudUpload,
+                        tint = Color(0xFF00BFA6),
+                        enabled = primaryActionEnabled,
+                        onClick = onPrimaryAction,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CompactQuickAction(
+                        label = "Media",
+                        icon = Icons.Filled.AddPhotoAlternate,
+                        tint = Color(0xFF2563EB),
+                        enabled = true,
+                        onClick = onPickMedia,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CompactQuickAction(
+                        label = "Files",
+                        icon = Icons.Filled.AttachFile,
+                        tint = Color(0xFF7C3AED),
+                        enabled = true,
+                        onClick = onPickFiles,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CompactQuickAction(
+                        label = "Folder",
+                        icon = Icons.Filled.FolderCopy,
+                        tint = Color(0xFFF59E0B),
+                        enabled = true,
+                        onClick = onAddFolder,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-                val sectionTitle = when (tab) {
-                    BackupActivityTab.UPLOADING -> "RECENT UPLOADS"
-                    BackupActivityTab.DOWNLOADING -> "RECENT DOWNLOADS"
-                    BackupActivityTab.COPYING -> "RECENT COPIES"
-                }
-                val emptyIcon = when (tab) {
-                    BackupActivityTab.UPLOADING -> Icons.Filled.CloudUpload
-                    BackupActivityTab.DOWNLOADING -> Icons.Filled.Download
-                    BackupActivityTab.COPYING -> Icons.Filled.SwapHoriz
-                }
-                ActivityTabBody(
-                    sectionTitle = sectionTitle,
-                    emptyIcon = emptyIcon,
-                    content = tabContent
-                )
             }
 
             if (secondaryLinkLabel != null && onSecondaryLink != null) {
+                item(key = "secondary-link", contentType = "link") {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                            .colorOsSpringPress(0.985f)
+                            .clickable(role = Role.Button, onClick = onSecondaryLink),
+                        shape = RoundedCornerShape(16.dp),
+                        color = auroraCardColor(),
+                        border = auroraBorder()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = secondaryLinkLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "segmented-tabs", contentType = "tabs") {
+                Box(modifier = Modifier.padding(bottom = 14.dp)) {
+                    ActivitySegmentedTabs(
+                        tabs = tabs,
+                        contents = contents,
+                        selectedIndex = tabs.indexOf(selectedTab),
+                        onSelect = { selectedTab = tabs[it] }
+                    )
+                }
+            }
+
+            // Active live progress cards for THIS tab
+            itemsIndexed(
+                items = activeContent.liveStrips,
+                key = { idx, strip -> "live_${selectedTab.name}_${idx}_${strip.title}" },
+                contentType = { _, _ -> "live_strip" }
+            ) { _, strip ->
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .colorOsSpringPress(0.985f)
-                        .clickable(role = Role.Button, onClick = onSecondaryLink),
-                    shape = RoundedCornerShape(16.dp),
+                        .padding(bottom = 10.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = auroraCardColor(),
-                    border = auroraBorder()
+                    border = BorderStroke(1.dp, strip.accentColor.copy(alpha = 0.42f))
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = secondaryLinkLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strip.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = strip.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = strip.onPauseResume,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Text(strip.pauseResumeLabel, style = MaterialTheme.typography.labelMedium)
+                            }
+                            FilledTonalIconButton(
+                                onClick = strip.onCancel,
+                                modifier = Modifier.size(34.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = strip.cancelContentDescription,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        LiquidGlassProgressBar(
+                            progress = { strip.progress.coerceIn(0f, 1f) },
+                            color = strip.accentColor,
+                            height = 5.dp,
+                            active = !strip.isPaused
                         )
                     }
                 }
             }
+
+            // Section header with exact total count + Retry failed pill + Clear
+            item(key = "section-header-${selectedTab.name}", contentType = "header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (visibleRecent.isNotEmpty()) "$sectionTitle (${visibleRecent.size})" else sectionTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        letterSpacing = 1.sp
+                    )
+                    if (activeContent.failedCount > 0 && activeContent.onRetryFailed != null) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable(role = Role.Button) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    activeContent.onRetryFailed.invoke()
+                                }
+                        ) {
+                            Text(
+                                text = "Retry failed (${activeContent.failedCount})",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    } else if (!hasRunning && activeContent.hasClearable && activeContent.onClear != null) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable(role = Role.Button) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    activeContent.onClear.invoke()
+                                }
+                        ) {
+                            Text(
+                                text = "Clear",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (visibleRecent.isEmpty() && activeContent.liveStrips.isEmpty()) {
+                item(key = "empty-${selectedTab.name}", contentType = "empty") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        color = auroraCardColor(),
+                        border = auroraBorder()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 36.dp, horizontal = 20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = emptyIcon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.size(30.dp)
+                            )
+                            Text(
+                                text = activeContent.emptyMessage,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Lazy-rendered grouped card rows with universal progressive status fill (handles 100-1000+ items at 120fps)
+                itemsIndexed(
+                    items = visibleRecent,
+                    key = { _, item -> "${selectedTab.name}_${item.id}" },
+                    contentType = { _, _ -> "activity_row" }
+                ) { idx, item ->
+                    val isFirst = idx == 0
+                    val isLast = idx == visibleRecent.lastIndex
+                    val rowShape = RoundedCornerShape(
+                        topStart = if (isFirst) 20.dp else 0.dp,
+                        topEnd = if (isFirst) 20.dp else 0.dp,
+                        bottomStart = if (isLast) 20.dp else 0.dp,
+                        bottomEnd = if (isLast) 20.dp else 0.dp
+                    )
+                    ActivityProgressRow(
+                        item = item,
+                        emptyIcon = emptyIcon,
+                        shape = rowShape,
+                        showDivider = !isLast
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivityProgressRow(
+    item: BackupActivityRowData,
+    emptyIcon: ImageVector,
+    shape: RoundedCornerShape,
+    showDivider: Boolean
+) {
+    val (statusIcon, statusTint) = when (item.status) {
+        BackupActivityStatus.COMPLETED -> Icons.Filled.CheckCircle to Color(0xFF10B981)
+        BackupActivityStatus.RUNNING -> emptyIcon to Color(0xFF10B981)
+        BackupActivityStatus.PAUSED -> Icons.Filled.Pause to Color(0xFFF59E0B)
+        BackupActivityStatus.FAILED -> Icons.Outlined.ErrorOutline to Color(0xFFEF4444)
+        BackupActivityStatus.QUEUED -> Icons.Filled.History to MaterialTheme.colorScheme.onSurfaceVariant
+        BackupActivityStatus.CANCELLED -> Icons.Filled.Close to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    val targetFraction = when (item.status) {
+        BackupActivityStatus.COMPLETED -> 1f
+        BackupActivityStatus.FAILED -> 1f
+        BackupActivityStatus.RUNNING -> (item.progressPct / 100f).coerceIn(0f, 1f)
+        BackupActivityStatus.PAUSED -> (item.progressPct / 100f).coerceIn(0f, 1f)
+        else -> 0f
+    }
+    val fillFraction by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = tween(durationMillis = 180),
+        label = "activityRowFill"
+    )
+    val fillColor = when (item.status) {
+        BackupActivityStatus.COMPLETED -> Color(0xFF22C55E).copy(alpha = 0.14f)
+        BackupActivityStatus.FAILED -> Color(0xFFEF4444).copy(alpha = 0.16f)
+        BackupActivityStatus.RUNNING -> Color(0xFF22C55E).copy(alpha = 0.20f)
+        BackupActivityStatus.PAUSED -> Color(0xFFF59E0B).copy(alpha = 0.17f)
+        else -> Color.Transparent
+    }
+    val cardBg = auroraCardColor()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(cardBg, shape)
+            .clip(shape)
+            .drawBehind {
+                val f = fillFraction
+                if (f > 0.002f && fillColor.alpha > 0f) {
+                    drawRect(
+                        color = fillColor,
+                        size = Size(size.width * f, size.height)
+                    )
+                }
+            }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = item.onClick)
+                .padding(horizontal = 13.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(statusTint.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = statusIcon,
+                    contentDescription = null,
+                    tint = statusTint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(Modifier.width(11.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = item.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
+                modifier = Modifier.padding(horizontal = 13.dp)
+            )
         }
     }
 }
@@ -616,271 +903,6 @@ private fun ActivitySegmentedTabs(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActivityTabBody(
-    sectionTitle: String,
-    emptyIcon: ImageVector,
-    content: ActivityTabContent
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Individual live progress cards — one per active/paused activity!
-        content.liveStrips.forEach { strip ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = auroraCardColor(),
-                border = BorderStroke(1.dp, strip.accentColor.copy(alpha = 0.48f))
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strip.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = strip.accentColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = strip.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        FilledTonalButton(
-                            onClick = strip.onPauseResume,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            modifier = Modifier.height(34.dp)
-                        ) {
-                            Text(strip.pauseResumeLabel, style = MaterialTheme.typography.labelMedium)
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        FilledTonalIconButton(
-                            onClick = strip.onCancel,
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer
-                            ),
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = strip.cancelContentDescription,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                    LiquidGlassProgressBar(
-                        progress = { strip.progress.coerceIn(0f, 1f) },
-                        color = strip.accentColor,
-                        height = 5.dp,
-                        active = !strip.isPaused
-                    )
-                }
-            }
-        }
-
-        // Section header with isolated Retry & Clear actions for THIS tab only
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = sectionTitle,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                letterSpacing = 1.sp
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (content.failedCount > 0 && content.onRetryFailed != null) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable(role = Role.Button, onClick = content.onRetryFailed)
-                    ) {
-                        Text(
-                            text = "Retry failed (${content.failedCount})",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-                if (content.hasClearable && content.onClear != null) {
-                    Text(
-                        text = "Clear",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(role = Role.Button, onClick = content.onClear)
-                            .padding(horizontal = 6.dp, vertical = 3.dp)
-                    )
-                }
-            }
-        }
-
-        if (content.recentItems.isEmpty() && content.liveStrips.isEmpty()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = auroraCardColor(),
-                border = auroraBorder()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 36.dp, horizontal = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = emptyIcon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                        modifier = Modifier.size(30.dp)
-                    )
-                    Text(
-                        text = content.emptyMessage,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        } else if (content.recentItems.isNotEmpty()) {
-            var dismissedIds by remember(sectionTitle) { mutableStateOf(emptySet<String>()) }
-            val visibleRecent = remember(content.recentItems, dismissedIds) {
-                content.recentItems.filter { it.id !in dismissedIds }
-            }
-            val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-            if (visibleRecent.isNotEmpty()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = auroraCardColor(),
-                border = auroraBorder()
-            ) {
-                Column {
-                    visibleRecent.forEachIndexed { idx, item ->
-                        val (statusIcon, statusTint) = when (item.status) {
-                            BackupActivityStatus.COMPLETED -> Icons.Filled.CheckCircle to Color(0xFF10B981)
-                            BackupActivityStatus.RUNNING -> emptyIcon to MaterialTheme.colorScheme.primary
-                            BackupActivityStatus.PAUSED -> Icons.Filled.Pause to Color(0xFFF59E0B)
-                            BackupActivityStatus.FAILED -> Icons.Outlined.ErrorOutline to MaterialTheme.colorScheme.error
-                            BackupActivityStatus.QUEUED -> Icons.Filled.History to MaterialTheme.colorScheme.onSurfaceVariant
-                            BackupActivityStatus.CANCELLED -> Icons.Filled.Close to MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                        val canDismiss = item.status == BackupActivityStatus.COMPLETED ||
-                            item.status == BackupActivityStatus.CANCELLED ||
-                            item.status == BackupActivityStatus.FAILED
-                        val dismissState = androidx.compose.material3.rememberSwipeToDismissBoxState()
-                        LaunchedEffect(dismissState.currentValue) {
-                            if (canDismiss && dismissState.currentValue != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
-                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                dismissedIds = dismissedIds + item.id
-                            }
-                        }
-                        val rowBody: @Composable () -> Unit = {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(role = Role.Button, onClick = item.onClick)
-                                .padding(horizontal = 13.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(statusTint.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = statusIcon,
-                                    contentDescription = null,
-                                    tint = statusTint,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(11.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = item.subtitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        }
-                        if (canDismiss) {
-                            androidx.compose.material3.SwipeToDismissBox(
-                                state = dismissState,
-                                enableDismissFromStartToEnd = false,
-                                backgroundContent = {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f))
-                                            .padding(horizontal = 18.dp),
-                                        contentAlignment = Alignment.CenterEnd
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Close,
-                                            contentDescription = "Dismiss",
-                                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                },
-                                content = { rowBody() }
-                            )
-                        } else {
-                            rowBody()
-                        }
-                        if (idx < visibleRecent.lastIndex) {
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
-                                modifier = Modifier.padding(horizontal = 13.dp)
-                            )
-                        }
-                    }
-                }
-            }
             }
         }
     }

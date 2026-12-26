@@ -604,7 +604,7 @@ fun HomeScreen(
                         buildTdStrip(tdUploadsLive, "TeleDrive upload"),
                         backupStrip
                     ),
-                    recentItems = tdUploadsRecent.take(40).map(mapTdRow),
+                    recentItems = tdUploadsRecent.map(mapTdRow),
                     failedCount = ulFailedIds.size,
                     onRetryFailed = { viewModel.retryTransfers(ulFailedIds) },
                     hasClearable = ulHasClearable,
@@ -613,7 +613,7 @@ fun HomeScreen(
                 ),
                 downloading = ActivityTabContent(
                     liveStrips = listOfNotNull(buildTdStrip(tdDownloadsLive, "TeleDrive download")) + isolatedCopy.downloadStrips,
-                    recentItems = isolatedCopy.downloadRows + tdDownloadsRecent.take(40).map(mapTdRow),
+                    recentItems = isolatedCopy.downloadRows + tdDownloadsRecent.map(mapTdRow),
                     failedCount = dlFailedIds.size + isolatedCopy.downloadFailedCount,
                     onRetryFailed = {
                         if (dlFailedIds.isNotEmpty()) viewModel.retryTransfers(dlFailedIds)

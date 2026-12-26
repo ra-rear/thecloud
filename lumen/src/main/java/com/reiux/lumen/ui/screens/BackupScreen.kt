@@ -912,7 +912,17 @@ fun BackupScreen(
                 it.status == UploadStatus.COMPLETED || it.status == UploadStatus.SKIPPED ||
                     it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED
             }
-            val activityItems = queue.take(40).map { item ->
+            val activityItems = queue
+                .sortedBy { item ->
+                    when (item.status) {
+                        UploadStatus.UPLOADING, UploadStatus.COMMITTING, UploadStatus.HASHING, UploadStatus.CHECKING -> 0
+                        UploadStatus.FAILED -> 1
+                        UploadStatus.STOPPED -> 2
+                        UploadStatus.QUEUED -> 3
+                        UploadStatus.COMPLETED, UploadStatus.SKIPPED -> 4
+                    }
+                }
+                .map { item ->
                 val pct = if (item.fileSize > 0L) {
                     (((uploadProgressBytes[item.id] ?: item.bytesUploaded).toFloat() / item.fileSize) * 100).toInt().coerceIn(0, 100)
                 } else 0
