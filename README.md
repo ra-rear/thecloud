@@ -25,49 +25,50 @@ Explore your full Google Photos & Teledrive library and back up privately in one
 
 **The Cloud** (`com.thecloud`) supports **Android 10 to 17** and unifies **TeleDrive** (encrypted private Telegram channel storage) and **G-photos** inside one lightweight, smooth app. You can **explore your full Google Photos library right inside The Cloud**—browse timelines, search photos, open albums, favorites, archive & trash, stream videos, and back up to Telegram or Google Photos in parallel.
 
+<div align="center">
+  <a href=".github/media/thecloud_promo.mp4">
+    <img src=".github/media/thecloud_promo.gif" width="90%" alt="The Cloud Showcase Video" />
+  </a>
+  <br />
+  <sub><a href=".github/media/thecloud_promo.mp4">&#9654; Watch full 2-minute showcase with sound</a></sub>
+</div>
+
 ## Features
 
-- **Two workspaces in one app:** explore your full Google Photos library (timelines, search, albums, favorites, archive, trash, category filters) and your encrypted private Telegram storage (TeleDrive), and back up to both in parallel.
-- **Copy both ways:** move media between workspaces - G-photos to TeleDrive (photos, videos and whole albums) and TeleDrive to G-photos - running in the background with progress in the live island, pause, cancel and resume.
-- **Notes:** write and edit text notes that live in your drive like normal files, from any folder or file.
-- **G-photos Gallery:** browse timelines, search, albums, favorites, archive, trash, category filters, storage quota, multi-account switcher, fullscreen viewer with filmstrip.
-- **Multi-select:** long-press and drag to select multiple photos/videos; actions: Favorite, Pin, Archive, Move to trash/Restore, Add to album, Download, Share.
-- **Share & download:** batch **Share** opens one chooser with all selected items; **Download** writes each selected item to the device, and a downloaded album becomes a folder named after the album.
-- **Video playback:** instant start, choose & remember quality (Auto, 144p, 240p, 360p, 480p, 720p, 1080p, Original), swipe gestures for brightness/volume/lock, fullscreen with filmstrip for G-photos.
-- **Pinned items:** pin files, folders and albums - they stay on top, and pinned media gets its own section in the gallery.
-- **Photo grid everywhere:** Favorites, Archived, Hidden, Available offline and Trash switch between the file list and a photo grid with one tap.
-- **Organized library:** folder icons and colors, natural name sorting, storage categories, and more actions in search results.
-- **Home & drives:** a transfers card with progress and retry for failed transfers, a drive's backup can be paused right from the drive list, and the transfers screen tracks uploads and downloads.
-- **Downloads that survive:** background download notifications, and download/upload queues resume after the app is killed.
-- **Automatic app updates:** in-app update sheet with progress, download and install directly.
-- **Live status:** a live alert capsule and a dual-upload island showing parallel uploads, downloads and copies across TeleDrive and G-photos.
-- **Liquid Glass UI:** blur/transparency sliders, Pure Black AMOLED theme, DPI & UI size sliders, motion physics, swipe-gliding bottom navigation lens, tooltips on icon buttons.
-- **Storage & cache:** storage stats, cache size limit, Clear Cache for all caches, plus automatic cleanup of old thumbnails and cache files.
-- **Trash:** delete forever in Trash.
-- **Appearance:** accent / Material You / Pure Black options, plus DPI & UI size presets, and icons on every settings row.
-- **About:** GitHub repo link, Telegram support, issues feedback, credits.
-- **And many more:** countless small touches across the app - explore it and see yourself.
+- **Dual workspaces:** Browse Google Photos and private Telegram storage (TeleDrive) in one app.
+- **Unlimited backup:** Back up unlimited photos, videos, and files across both workspaces in parallel.
+- **Copy both ways:** Move media between TeleDrive and G-photos with pause, cancel, and resume.
+- **Parallel transfers:** Minimal top activity pills, glowing progress bars, and auto-resume after app kill.
+- **Liquid Glass UI:** Real-time blur & transparency sliders, Light mode, and Pure Black AMOLED theme.
+- **Gallery & fast-scroll:** Timeline scrubbing, multi-select, favorites, albums, pinned items, and one-tap grid view.
+- **Video streaming:** Instant playback with remembered quality presets and swipe gestures.
+- **Built-in notes:** Create and edit notes directly inside your drive.
+- **Multi-account switching:** Manage multiple accounts and swipe the profile icon to switch in a loop.
+- **Privacy locks:** Protect App, Hidden, and Archive libraries with fingerprint or screen lock.
+- **In-app updates:** Check, download, and install updates directly inside the app.
 
 ## Screenshots
 
 ### TeleDrive
 
 <p align="center">
-  <img src=".github/screenshots/teledrive/01_home.jpg" width="260" alt="The Cloud TeleDrive" />
-  <img src=".github/screenshots/teledrive/02_home_transfer.jpg" width="260" alt="The Cloud TeleDrive" />
-  <img src=".github/screenshots/teledrive/03_backup_activity.jpg" width="260" alt="The Cloud TeleDrive" />
-  <img src=".github/screenshots/teledrive/04_files.jpg" width="260" alt="The Cloud TeleDrive" />
-  <img src=".github/screenshots/teledrive/05_gallery.png" width="260" alt="The Cloud TeleDrive" />
+  <img src=".github/screenshots/teledrive/01_home.jpg" width="31%" alt="The Cloud TeleDrive" />
+  <img src=".github/screenshots/teledrive/02_home_transfer.jpg" width="31%" alt="The Cloud TeleDrive" />
+  <img src=".github/screenshots/teledrive/03_backup_activity.jpg" width="31%" alt="The Cloud TeleDrive" />
+  <br />
+  <img src=".github/screenshots/teledrive/04_files.jpg" width="31%" alt="The Cloud TeleDrive" />
+  <img src=".github/screenshots/teledrive/05_gallery.png" width="31%" alt="The Cloud TeleDrive" />
 </p>
 
 ### G-photos
 
 <p align="center">
-  <img src=".github/screenshots/gphotos/01_home_uploading.jpg" width="260" alt="The Cloud G-photos" />
-  <img src=".github/screenshots/gphotos/02_backup_activity.jpg" width="260" alt="The Cloud G-photos" />
-  <img src=".github/screenshots/gphotos/03_home_light.jpg" width="260" alt="The Cloud G-photos" />
-  <img src=".github/screenshots/gphotos/04_gallery_light.jpg" width="260" alt="The Cloud G-photos" />
-  <img src=".github/screenshots/gphotos/05_backup_folders_light.jpg" width="260" alt="The Cloud G-photos" />
+  <img src=".github/screenshots/gphotos/01_home_uploading.jpg" width="31%" alt="The Cloud G-photos" />
+  <img src=".github/screenshots/gphotos/02_backup_activity.jpg" width="31%" alt="The Cloud G-photos" />
+  <img src=".github/screenshots/gphotos/03_home_light.jpg" width="31%" alt="The Cloud G-photos" />
+  <br />
+  <img src=".github/screenshots/gphotos/04_gallery_light.jpg" width="31%" alt="The Cloud G-photos" />
+  <img src=".github/screenshots/gphotos/05_backup_folders_light.jpg" width="31%" alt="The Cloud G-photos" />
 </p>
 
 
