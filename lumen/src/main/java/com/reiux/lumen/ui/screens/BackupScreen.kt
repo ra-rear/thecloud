@@ -278,6 +278,7 @@ fun BackupScreen(
     hasMoreGalleryItems: Boolean = false,
     onRequestQuotaRefresh: () -> Unit = {},
     onForceRefreshStorage: () -> Unit = {},
+    onPauseCountScan: () -> Unit = {},
     onOpenFolders: () -> Unit = {},
     onOpenGalleryTab: (GPhotosGalleryTab) -> Unit = {},
     onOpenExploreSection: (GPhotosExploreSection) -> Unit = {},
@@ -638,6 +639,7 @@ fun BackupScreen(
             albumsCount = loadedAlbumsCount,
             hasMoreItems = hasMoreGalleryItems,
             onRefresh = onForceRefreshStorage,
+            onPauseCount = onPauseCountScan,
             onOpenPhotos = {
                 showStorageSheet = false
                 onOpenGalleryTab(GPhotosGalleryTab.PHOTOS)
@@ -839,14 +841,9 @@ fun BackupScreen(
         }
     }
 
-        androidx.compose.animation.AnimatedVisibility(
+        com.drdisagree.teledrive.presentation.common.PredictiveBackOverlayContainer(
             visible = showBackupActionsSheet,
-            enter = androidx.compose.animation.slideInHorizontally(
-                androidx.compose.animation.core.spring(dampingRatio = 0.84f, stiffness = 460f)
-            ) { w -> w / 5 } + fadeIn(androidx.compose.animation.core.tween(180)),
-            exit = androidx.compose.animation.slideOutHorizontally(
-                androidx.compose.animation.core.tween(170)
-            ) { w -> w / 5 } + fadeOut(androidx.compose.animation.core.tween(140))
+            onDismiss = { showBackupActionsSheet = false }
         ) {
             val isScanning = scanState is ScanState.Scanning
             val activeItems = queue.filter {

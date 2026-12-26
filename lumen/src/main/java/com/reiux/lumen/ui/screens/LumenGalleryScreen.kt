@@ -3,6 +3,9 @@ package com.reiux.lumen.ui.screens
 import android.widget.MediaController
 import android.widget.VideoView
 import com.drdisagree.teledrive.presentation.common.AppBackHandler
+import com.drdisagree.teledrive.presentation.common.PredictiveBackDefaults
+import com.drdisagree.teledrive.presentation.common.PredictiveBackSurface
+import com.drdisagree.teledrive.presentation.navigation.NavigationTransitions
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -312,9 +315,7 @@ fun LumenGalleryScreen(
     var albumPickerItems by remember { mutableStateOf<List<GooglePhotosWebItem>>(emptyList()) }
     val keyboard = LocalSoftwareKeyboardController.current
 
-    if (state.isAlbumDrilldown) {
-        AppBackHandler { galleryViewModel.closeAlbum() }
-    } else if (state.selectionMode) {
+    if (state.selectionMode) {
         AppBackHandler { galleryViewModel.clearSelection() }
     } else if (state.searchOpen) {
         AppBackHandler { galleryViewModel.toggleSearchBar(false) }
@@ -522,13 +523,22 @@ fun LumenGalleryScreen(
                         },
                         title = {
                             GlassToolbarTitle {
-                                Text(
-                                    text = state.activeAlbum?.title
+                                AnimatedContent(
+                                    targetState = state.activeAlbum?.title
                                         ?: state.submittedQuery?.let { "\"$it\"" }
                                         ?: "Gallery",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                    transitionSpec = {
+                                        (fadeIn(tween(200)) + slideInHorizontally(tween(200)) { it / 6 })
+                                            .togetherWith(fadeOut(tween(130)) + slideOutHorizontally(tween(130)) { -it / 8 })
+                                    },
+                                    label = "gphotosToolbarTitle"
+                                ) { labelText ->
+                                    Text(
+                                        text = labelText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         },
                         actions = {
@@ -882,28 +892,43 @@ fun LumenGalleryScreen(
                 .nestedScroll(tabScrollConnection)
         ) {
             AnimatedContent(
-                targetState = state.tab,
+                targetState = state.tab to state.activeAlbum?.mediaKey,
                 transitionSpec = {
-                    val forward = GPhotosGalleryTab.entries.indexOf(targetState) >= GPhotosGalleryTab.entries.indexOf(initialState)
-                    (slideInHorizontally(tween(240)) { w ->
-                        val o = (w * 0.14f).toInt().coerceAtLeast(24)
-                        if (forward) o else -o
-                    } + scaleIn(initialScale = 0.965f, animationSpec = tween(240)) + fadeIn(tween(180)))
-                        .togetherWith(
-                            slideOutHorizontally(tween(170)) { w ->
-                                val o = (w * 0.12f).toInt().coerceAtLeast(20)
-                                if (forward) -o else o
-                            } + scaleOut(targetScale = 0.965f, animationSpec = tween(170)) + fadeOut(tween(170))
-                        )
+                    val (fromTab, fromAlbum) = initialState
+                    val (toTab, toAlbum) = targetState
+                    when {
+                        // Opening an album: silky expand-up + fade.
+                        fromAlbum == null && toAlbum != null ->
+                            NavigationTransitions.albumEnter() togetherWith NavigationTransitions.albumExit()
+                        // Closing an album: smooth shrink + left card peel matching predictive back.
+                        fromAlbum != null && toAlbum == null ->
+                            NavigationTransitions.albumPopEnter() togetherWith NavigationTransitions.albumPopExit()
+                        // Switching between two albums directly.
+                        fromAlbum != null && toAlbum != null ->
+                            NavigationTransitions.sharedAxisEnter(forward = true) togetherWith
+                                NavigationTransitions.sharedAxisExit(forward = true)
+                        // Peer gallery tabs (All / Photos / Videos / Albums).
+                        else -> {
+                            val forward = GPhotosGalleryTab.entries.indexOf(toTab) >=
+                                GPhotosGalleryTab.entries.indexOf(fromTab)
+                            NavigationTransitions.tabEnter(forward) togetherWith
+                                NavigationTransitions.tabExit(forward)
+                        }
+                    }
                 },
                 label = "gphotosGalleryTabTransition"
-            ) { activeTab ->
+            ) { (activeTab, activeAlbumKey) ->
+                val isViewingAlbum = activeAlbumKey != null
+                PredictiveBackSurface(
+                    enabled = isViewingAlbum && !state.selectionMode && !state.searchOpen,
+                    onBack = galleryViewModel::closeAlbum
+                ) {
                 PullToRefreshBox(
                     isRefreshing = state.refreshing,
                     onRefresh = { galleryViewModel.reload(forceRefresh = true) },
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    if (activeTab == GPhotosGalleryTab.ALBUMS && !state.isAlbumDrilldown) {
+                    if (activeTab == GPhotosGalleryTab.ALBUMS && !isViewingAlbum) {
                         when {
                             state.loading && state.albums.isEmpty() -> {
                                 CollectionSkeleton(
@@ -1138,6 +1163,7 @@ fun LumenGalleryScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -1528,7 +1554,7 @@ private fun GPhotosFullscreenViewer(
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
-            dismissOnBackPress = true,
+            dismissOnBackPress = false,
             dismissOnClickOutside = false,
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false
@@ -1537,6 +1563,32 @@ private fun GPhotosFullscreenViewer(
         val pagerState = rememberPagerState(initialPage = initialIndex) { items.size }
         val scope = rememberCoroutineScope()
         val haptic = LocalHapticFeedback.current
+        val viewerOpenProgress = remember { Animatable(0f) }
+        var isClosingViewer by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            viewerOpenProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = 270,
+                    easing = PredictiveBackDefaults.EmphasizedDecelerate
+                )
+            )
+        }
+        val animateDismissViewer: () -> Unit = {
+            if (!isClosingViewer) {
+                isClosingViewer = true
+                scope.launch {
+                    viewerOpenProgress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(
+                            durationMillis = 190,
+                            easing = PredictiveBackDefaults.EmphasizedAccelerate
+                        )
+                    )
+                    onDismiss()
+                }
+            }
+        }
         var chromeVisible by remember { mutableStateOf(true) }
         var showOverflow by remember { mutableStateOf(false) }
         var showInfoSheet by remember { mutableStateOf(false) }
@@ -1546,12 +1598,11 @@ private fun GPhotosFullscreenViewer(
         var dateTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
         var locationTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
 
-        // Back closes the info card first, then dismisses the viewer using TeleDrive's AppBackHandler.
+        // Back closes the info card first; photo/video dismiss uses PredictiveBackSurface below.
         AppBackHandler(enabled = showInfoSheet) {
             showInfoSheet = false
             onDismissDetails()
         }
-        AppBackHandler(enabled = !showInfoSheet, onBack = onDismiss)
 
         LaunchedEffect(pagerState.currentPage) {
             isCurrentPageZoomed = false
@@ -1575,11 +1626,26 @@ private fun GPhotosFullscreenViewer(
         }
 
         CompositionLocalProviderHost(backdrop) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
+            PredictiveBackSurface(
+                enabled = !showInfoSheet && captionTarget == null && dateTarget == null && locationTarget == null && !isClosingViewer,
+                onBack = onDismiss,
+                minScale = 0.86f,
+                travelFraction = 0.56f,
+                fadeOutFactor = 0.28f,
+                showUnderlayScrim = true
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val t = viewerOpenProgress.value
+                            val s = 0.87f + 0.13f * t
+                            scaleX = s
+                            scaleY = s
+                            alpha = t.coerceIn(0f, 1f)
+                        }
+                        .background(Color.Black)
+                ) {
                 HorizontalPager(
                     state = pagerState,
                     userScrollEnabled = !isCurrentPageZoomed,
@@ -1696,7 +1762,7 @@ private fun GPhotosFullscreenViewer(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        GlassCircleButton(backdrop = backdrop, liquidGlass = liquidGlass, onClick = onDismiss) {
+                        GlassCircleButton(backdrop = backdrop, liquidGlass = liquidGlass, onClick = animateDismissViewer) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                         }
                         Surface(
@@ -2151,6 +2217,7 @@ private fun GPhotosFullscreenViewer(
                         Spacer(Modifier.height(16.dp))
                     }
                 }
+            }
             }
         }
 

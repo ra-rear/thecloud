@@ -9,7 +9,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -131,12 +130,18 @@ data class GPhotosLibraryCounts(
     val inlinePhotosBytes: Long = 0L,
     val inlineVideosBytes: Long = 0L,
     val isExact: Boolean = false,
-    val updatedAtMs: Long = 0L
+    val updatedAtMs: Long = 0L,
+    // Resumable checkpoint & incremental delta markers so counting NEVER restarts from zero.
+    val resumeCursor: String? = null,
+    val resumeInArchive: Boolean = false,
+    val newestLibraryKey: String? = null,
+    val newestArchiveKey: String? = null
 ) {
     val totalCount: Int get() = photosCount + videosCount
     val archivedCount: Int get() = archivedPhotosCount + archivedVideosCount
     val totalWithArchiveCount: Int get() = totalCount + archivedCount
     val hasInlineSizes: Boolean get() = inlinePhotosBytes > 0L || inlineVideosBytes > 0L
+    val hasResumableCheckpoint: Boolean get() = !isExact && resumeCursor != null
 }
 
 internal data class CountPageDelta(
@@ -883,33 +888,48 @@ class GooglePhotosWebClient(context: Context) {
     }
 
     /**
-     * Lightweight metadata-only scan of Google Photos (`lcxiM` at [pageSize] items per page).
-     * Never downloads thumbnails, never constructs full media item objects, and deduplicates
-     * across pages and between Library and Archive so counts are exact.
+     * Lightweight, **resumable**, and **incremental** metadata-only counter (`lcxiM` at 500 items/page):
+     * - If [existing] is exact and has a `newestLibraryKey`, scans ONLY new items until reaching
+     *   that anchor key (typically 1 fast request instead of re-counting the whole library).
+     * - If [existing] has a saved [GPhotosLibraryCounts.resumeCursor], resumes right from that page
+     *   instead of restarting from zero when the app was closed mid-scan.
+     * - Emits updated checkpoints after every page so progress is persisted continuously.
      */
     suspend fun countLibraryMedia(
         account: GoogleAccount,
+        existing: GPhotosLibraryCounts? = null,
         pageSize: Int = 500,
         maxPages: Int = 120,
         includeArchive: Boolean = true,
         onProgress: (GPhotosLibraryCounts) -> Unit = {}
     ): GPhotosLibraryCounts {
+        val incrementalMode = existing?.isExact == true && !existing.newestLibraryKey.isNullOrBlank()
+        if (incrementalMode) {
+            return runIncrementalCount(account, existing!!, pageSize, includeArchive, onProgress)
+        }
+
+        val resuming = existing != null && !existing.isExact && !existing.resumeCursor.isNullOrBlank()
         val seenKeys = HashSet<String>(1024)
-        var libPhotos = 0
-        var libVideos = 0
-        var archPhotos = 0
-        var archVideos = 0
-        var inlinePhotosBytes = 0L
-        var inlineVideosBytes = 0L
+        var libPhotos = if (resuming) existing!!.photosCount else 0
+        var libVideos = if (resuming) existing!!.videosCount else 0
+        var archPhotos = if (resuming) existing!!.archivedPhotosCount else 0
+        var archVideos = if (resuming) existing!!.archivedVideosCount else 0
+        var inlinePhotosBytes = if (resuming) existing!!.inlinePhotosBytes else 0L
+        var inlineVideosBytes = if (resuming) existing!!.inlineVideosBytes else 0L
+        var newestLibKey = if (resuming) existing!!.newestLibraryKey else null
+        var newestArchKey = if (resuming) existing!!.newestArchiveKey else null
         var pagesFetched = 0
 
-        suspend fun scanSource(source: WebLibrarySource, isArchive: Boolean): Boolean {
+        suspend fun scanSource(
+            source: WebLibrarySource,
+            isArchive: Boolean,
+            startCursor: String?
+        ): Boolean {
             val seenPages = HashSet<String>()
-            var pageId: String? = null
+            var pageId: String? = startCursor
             var exhausted = false
             while (pagesFetched < maxPages) {
                 currentCoroutineContext().ensureActive()
-                if (pagesFetched > 0) delay(60L)
                 val payload = JSONArray().apply {
                     put(pageId ?: JSONObject.NULL)
                     put(JSONObject.NULL)
@@ -920,7 +940,13 @@ class GooglePhotosWebClient(context: Context) {
                 }
                 val data = executeRpc(account, "lcxiM", payload) as? JSONArray ?: break
                 pagesFetched++
-                val delta = countMediaPageItems(data.optJSONArray(0), seenKeys)
+                val rawItems = data.optJSONArray(0)
+                val firstKey = rawItems?.optJSONArray(0)?.optString(0)
+                    ?.takeIf { it.isNotBlank() && it != "null" }
+                if (!isArchive && newestLibKey == null && firstKey != null) newestLibKey = firstKey
+                if (isArchive && newestArchKey == null && firstKey != null) newestArchKey = firstKey
+
+                val delta = countMediaPageItems(rawItems, seenKeys)
                 if (isArchive) {
                     archPhotos += delta.photos
                     archVideos += delta.videos
@@ -931,20 +957,23 @@ class GooglePhotosWebClient(context: Context) {
                 inlinePhotosBytes += delta.photosBytes
                 inlineVideosBytes += delta.videosBytes
 
-                onProgress(
-                    GPhotosLibraryCounts(
-                        photosCount = libPhotos,
-                        videosCount = libVideos,
-                        archivedPhotosCount = archPhotos,
-                        archivedVideosCount = archVideos,
-                        inlinePhotosBytes = inlinePhotosBytes,
-                        inlineVideosBytes = inlineVideosBytes,
-                        isExact = false,
-                        updatedAtMs = System.currentTimeMillis()
-                    )
-                )
-
                 val next = data.optString(1).takeIf { it.isNotBlank() && it != "null" }
+                val checkpoint = GPhotosLibraryCounts(
+                    photosCount = libPhotos,
+                    videosCount = libVideos,
+                    archivedPhotosCount = archPhotos,
+                    archivedVideosCount = archVideos,
+                    inlinePhotosBytes = inlinePhotosBytes,
+                    inlineVideosBytes = inlineVideosBytes,
+                    isExact = false,
+                    updatedAtMs = System.currentTimeMillis(),
+                    resumeCursor = next,
+                    resumeInArchive = isArchive,
+                    newestLibraryKey = newestLibKey,
+                    newestArchiveKey = newestArchKey
+                )
+                onProgress(checkpoint)
+
                 if (next == null) {
                     exhausted = true
                     break
@@ -958,10 +987,24 @@ class GooglePhotosWebClient(context: Context) {
             return exhausted
         }
 
-        val libraryExhausted = scanSource(WebLibrarySource.LIBRARY, isArchive = false)
+        val resumeInArchive = resuming && existing!!.resumeInArchive
+        val libraryExhausted = if (resumeInArchive) {
+            true
+        } else {
+            scanSource(
+                WebLibrarySource.LIBRARY,
+                isArchive = false,
+                startCursor = if (resuming) existing!!.resumeCursor else null
+            )
+        }
+
         if (includeArchive && libraryExhausted && pagesFetched < maxPages) {
             runCatching {
-                scanSource(WebLibrarySource.ARCHIVE, isArchive = true)
+                scanSource(
+                    WebLibrarySource.ARCHIVE,
+                    isArchive = true,
+                    startCursor = if (resumeInArchive) existing!!.resumeCursor else null
+                )
             }.onFailure { err ->
                 if (err is kotlinx.coroutines.CancellationException) throw err
                 LumenLogger.w(TAG) { "countLibraryMedia archive scan skipped: ${err.message}" }
@@ -976,8 +1019,99 @@ class GooglePhotosWebClient(context: Context) {
             inlinePhotosBytes = inlinePhotosBytes,
             inlineVideosBytes = inlineVideosBytes,
             isExact = libraryExhausted,
-            updatedAtMs = System.currentTimeMillis()
+            updatedAtMs = System.currentTimeMillis(),
+            resumeCursor = null,
+            resumeInArchive = false,
+            newestLibraryKey = newestLibKey,
+            newestArchiveKey = newestArchKey
         )
+    }
+
+    private suspend fun runIncrementalCount(
+        account: GoogleAccount,
+        base: GPhotosLibraryCounts,
+        pageSize: Int,
+        includeArchive: Boolean,
+        onProgress: (GPhotosLibraryCounts) -> Unit
+    ): GPhotosLibraryCounts {
+        var addedLibPhotos = 0
+        var addedLibVideos = 0
+        var addedArchPhotos = 0
+        var addedArchVideos = 0
+        var newLibAnchor = base.newestLibraryKey
+        var newArchAnchor = base.newestArchiveKey
+        var matchedAnchor = false
+
+        suspend fun deltaScan(source: WebLibrarySource, anchor: String?, isArchive: Boolean): Boolean {
+            var pageId: String? = null
+            var pages = 0
+            val seen = HashSet<String>()
+            while (pages < 6) {
+                currentCoroutineContext().ensureActive()
+                val payload = JSONArray().apply {
+                    put(pageId ?: JSONObject.NULL)
+                    put(JSONObject.NULL)
+                    put(minOf(pageSize, 200))
+                    put(JSONObject.NULL)
+                    put(1)
+                    put(source.code)
+                }
+                val data = executeRpc(account, "lcxiM", payload) as? JSONArray ?: return false
+                pages++
+                val rawItems = data.optJSONArray(0) ?: return anchor == null
+                var hit = false
+                for (i in 0 until rawItems.length()) {
+                    val item = rawItems.optJSONArray(i) ?: continue
+                    val key = item.optString(0).takeIf { it.isNotBlank() && it != "null" } ?: continue
+                    if (i == 0 && pages == 1) {
+                        if (isArchive) newArchAnchor = key else newLibAnchor = key
+                    }
+                    if (key == anchor) {
+                        hit = true
+                        break
+                    }
+                    if (!seen.add(key)) continue
+                    val isVideo = (findExtMap(item)?.optJSONArray("76647426")?.optLong(0, -1L) ?: -1L) > 0L
+                    if (isArchive) {
+                        if (isVideo) addedArchVideos++ else addedArchPhotos++
+                    } else {
+                        if (isVideo) addedLibVideos++ else addedLibPhotos++
+                    }
+                }
+                if (hit) return true
+                pageId = data.optString(1).takeIf { it.isNotBlank() && it != "null" } ?: return true
+            }
+            return false
+        }
+
+        matchedAnchor = deltaScan(WebLibrarySource.LIBRARY, base.newestLibraryKey, isArchive = false)
+        if (!matchedAnchor) {
+            // Anchor disappeared (e.g., many deletions/uploads); fall back cleanly to resumable full scan.
+            return countLibraryMedia(
+                account = account,
+                existing = null,
+                pageSize = pageSize,
+                includeArchive = includeArchive,
+                onProgress = onProgress
+            )
+        }
+        if (includeArchive && !base.newestArchiveKey.isNullOrBlank()) {
+            runCatching { deltaScan(WebLibrarySource.ARCHIVE, base.newestArchiveKey, isArchive = true) }
+        }
+        val updated = base.copy(
+            photosCount = base.photosCount + addedLibPhotos,
+            videosCount = base.videosCount + addedLibVideos,
+            archivedPhotosCount = base.archivedPhotosCount + addedArchPhotos,
+            archivedVideosCount = base.archivedVideosCount + addedArchVideos,
+            isExact = true,
+            updatedAtMs = System.currentTimeMillis(),
+            resumeCursor = null,
+            resumeInArchive = false,
+            newestLibraryKey = newLibAnchor,
+            newestArchiveKey = newArchAnchor
+        )
+        onProgress(updated)
+        return updated
     }
 
     suspend fun setFavorite(account: GoogleAccount, dedupKeys: List<String>, favorite: Boolean) {

@@ -187,6 +187,8 @@ class GooglePhotosWebClientParserTest {
         assertEquals(12, counts.archivedCount)
         assertEquals(1297, counts.totalWithArchiveCount)
         assertFalse(counts.hasInlineSizes)
+        assertFalse(counts.hasResumableCheckpoint)
         assertTrue(counts.copy(inlineVideosBytes = 42L).hasInlineSizes)
+        assertTrue(counts.copy(isExact = false, resumeCursor = "cur_page_4").hasResumableCheckpoint)
     }
 }

@@ -89,7 +89,6 @@ import com.drdisagree.teledrive.presentation.copy.GPhotosCopyController
 import com.drdisagree.teledrive.presentation.copy.LocalGPhotosCopy
 import com.drdisagree.teledrive.presentation.copy.LocalGPhotosDownload
 import com.drdisagree.teledrive.presentation.copy.LocalGPhotosUpload
-import com.drdisagree.teledrive.presentation.common.AppBackHandler
 
 data class ActivityTabContent(
     val liveStrips: List<BackupLiveStripData> = emptyList(),
@@ -304,8 +303,6 @@ fun ActivityCenterScreen(
     onSecondaryLink: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
-    AppBackHandler(enabled = true, onBack = onBack)
-
     var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
     LaunchedEffect(initialTab) { selectedTab = initialTab }
 

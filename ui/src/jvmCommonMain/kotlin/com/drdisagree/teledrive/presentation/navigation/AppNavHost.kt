@@ -221,7 +221,12 @@ fun AppNavHost(
                 )
             }
         }
-        composable<Route.GalleryAlbum> {
+        composable<Route.GalleryAlbum>(
+            enterTransition = { NavigationTransitions.albumEnter() },
+            exitTransition = { NavigationTransitions.albumExit() },
+            popEnterTransition = { NavigationTransitions.albumPopEnter() },
+            popExitTransition = { NavigationTransitions.albumPopExit() }
+        ) {
             UnderBottomBar {
                 GalleryScreen(
                     onOpenFile = { id, sequence ->

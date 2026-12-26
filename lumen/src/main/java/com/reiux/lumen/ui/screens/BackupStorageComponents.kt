@@ -60,6 +60,7 @@ internal fun GPhotosStorageSheet(
     albumsCount: Int,
     hasMoreItems: Boolean,
     onRefresh: () -> Unit,
+    onPauseCount: () -> Unit = {},
     onOpenPhotos: () -> Unit,
     onOpenVideos: () -> Unit,
     onOpenArchive: () -> Unit,
@@ -79,15 +80,18 @@ internal fun GPhotosStorageSheet(
     val numFmt = remember { NumberFormat.getIntegerInstance() }
     val statusNote = when {
         isCounting && countingProgress != null && countingProgress.totalCount > 0 ->
-            "Counting library… ${numFmt.format(countingProgress.totalWithArchiveCount)} found so far"
+            "Counting… ${numFmt.format(countingProgress.totalWithArchiveCount)} saved (tap to pause)"
         isCounting -> "Counting items from Google Photos…"
         isExact -> {
             val total = displayPhotos + displayVideos + displayArchived
             val extra = if (displayArchived > 0) " (${numFmt.format(displayArchived)} archived)" else ""
-            "Exact server count · ${numFmt.format(total)} total$extra"
+            "Exact count · ${numFmt.format(total)} total$extra · fast incremental updates"
         }
-        hasMoreItems && (displayPhotos + displayVideos) > 0 -> "Showing partial count · tap refresh to scan all"
-        else -> null
+        activeCounts?.hasResumableCheckpoint == true ->
+            "Paused at ${numFmt.format(activeCounts.totalWithArchiveCount)} · tap refresh to resume"
+        hasMoreItems && (displayPhotos + displayVideos) > 0 ->
+            "Tap refresh to count full library (saved automatically, never restarts)"
+        else -> "Google Photos gives quota bytes directly; tap refresh to count items"
     }
 
     GlassModalBottomSheet(onDismissRequest = onDismiss) {
@@ -117,8 +121,7 @@ internal fun GPhotosStorageSheet(
                     }
                 }
                 IconButton(
-                    onClick = onRefresh,
-                    enabled = !isCounting
+                    onClick = { if (isCounting) onPauseCount() else onRefresh() }
                 ) {
                     if (isCounting) {
                         CircularProgressIndicator(
@@ -128,7 +131,11 @@ internal fun GPhotosStorageSheet(
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh storage counts"
+                            contentDescription = if (activeCounts?.hasResumableCheckpoint == true) {
+                                "Resume library count"
+                            } else {
+                                "Count library items"
+                            }
                         )
                     }
                 }

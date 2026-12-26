@@ -548,6 +548,7 @@ fun LumenWorkspaceHost(
                             },
                             onRequestQuotaRefresh = { galleryViewModel.refreshQuotaIfNeeded(forceCounts = false) },
                             onForceRefreshStorage = { galleryViewModel.refreshQuotaIfNeeded(forceCounts = true) },
+                            onPauseCountScan = { galleryViewModel.pauseLibraryCount() },
                             onOpenFolders = {
                                 viewModel.selectDestination(NavDestination.FOLDERS)
                                 showDeviceFoldersScreen = true
@@ -676,17 +677,7 @@ fun LumenWorkspaceHost(
                         }
                     }
 
-                    val overlayEnter = if (reducedMotion) {
-                        fadeIn(animationSpec = motionScheme.defaultEffectsSpec())
-                    } else {
-                        NavigationTransitions.sharedAxisEnter(forward = true)
-                    }
-                    val overlayExit = if (reducedMotion) {
-                        fadeOut(animationSpec = motionScheme.defaultEffectsSpec())
-                    } else {
-                        NavigationTransitions.sharedAxisExit(forward = false)
-                    }
-
+                    // Overlays now reuse PredictiveBackOverlayContainer directly for unified dual-pane back motion.
                     Box(modifier = Modifier.fillMaxSize()) {
                         AnimatedContent(
                             targetState = settings.hasCompletedOnboarding,
@@ -797,11 +788,10 @@ fun LumenWorkspaceHost(
                         }
                     }
 
-                    AnimatedVisibility(visible = showDeviceFoldersScreen, enter = overlayEnter, exit = overlayExit) {
-                        AppBackHandler(
-                            enabled = showDeviceFoldersScreen && !showAccountsScreen,
-                            onBack = { showDeviceFoldersScreen = false }
-                        )
+                    com.drdisagree.teledrive.presentation.common.PredictiveBackOverlayContainer(
+                        visible = showDeviceFoldersScreen,
+                        onDismiss = { showDeviceFoldersScreen = false }
+                    ) {
                         DeviceFoldersScreen(
                             discoveredFolders = deviceFolders,
                             isDiscovering = isDiscoveringFolders,
@@ -823,11 +813,10 @@ fun LumenWorkspaceHost(
                         )
                     }
 
-                    AnimatedVisibility(visible = showAccountsScreen, enter = overlayEnter, exit = overlayExit) {
-                        AppBackHandler(
-                            enabled = showAccountsScreen,
-                            onBack = { showAccountsScreen = false }
-                        )
+                    com.drdisagree.teledrive.presentation.common.PredictiveBackOverlayContainer(
+                        visible = showAccountsScreen,
+                        onDismiss = { showAccountsScreen = false }
+                    ) {
                         AccountsScreen(
                             accounts = accounts,
                             selectedAccount = selectedAccount,
