@@ -195,7 +195,7 @@ fun TeleDriveApp(
     onSyncTeleDrive: () -> Unit = {},
     onSyncLumen: () -> Unit = {},
     liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit, (AppWorkspace) -> Unit) -> Unit)? = null,
-    lumenContent: (@Composable (Int) -> Unit)? = null,
+    lumenContent: (@Composable (Int, () -> Unit) -> Unit)? = null,
     overlayContent: (@Composable () -> Unit)? = null,
     viewModel: AppViewModel = koinViewModel()
 ) {
@@ -271,6 +271,8 @@ fun TeleDriveApp(
             openTeledriveBackupNonce++
         }
     }
+    val onConsumeTeledriveBackupActivity: () -> Unit = { openTeledriveBackupNonce = 0 }
+    val onConsumeLumenBackupActivity: () -> Unit = { openLumenBackupNonce = 0 }
     var showLaunchIntro by remember { mutableStateOf(!launchIntroPlayedThisProcess) }
     val appUpdater = LocalAppUpdater.current
     val appUpdateState = appUpdater?.state?.collectAsStateWithLifecycle()?.value
@@ -394,6 +396,7 @@ fun TeleDriveApp(
                                         onUpdateRequested = { appUpdater?.openAvailableSheet() },
                                         driveMissing = viewModel.driveMissing,
                                         openBackupActivityNonce = openTeledriveBackupNonce,
+                                        onConsumedOpenBackupActivity = onConsumeTeledriveBackupActivity,
                                         onFullscreenViewerChanged = { inTeledriveFullscreen = it }
                                     )
                                 } else {
@@ -420,10 +423,11 @@ fun TeleDriveApp(
                                                     onUpdateRequested = { appUpdater?.openAvailableSheet() },
                                                     driveMissing = viewModel.driveMissing,
                                                     openBackupActivityNonce = openTeledriveBackupNonce,
+                                                    onConsumedOpenBackupActivity = onConsumeTeledriveBackupActivity,
                                                     onSwitchToGPhotos = { activeWorkspace = AppWorkspace.LUMEN },
                                                     onFullscreenViewerChanged = { inTeledriveFullscreen = it }
                                                 )
-                                                AppWorkspace.LUMEN -> lumenContent(openLumenBackupNonce)
+                                                AppWorkspace.LUMEN -> lumenContent(openLumenBackupNonce, onConsumeLumenBackupActivity)
                                             }
                                         }
                                     }
@@ -478,6 +482,7 @@ private fun MainScaffold(
     onUpdateRequested: () -> Unit,
     driveMissing: Flow<Unit>,
     openBackupActivityNonce: Int = 0,
+    onConsumedOpenBackupActivity: () -> Unit = {},
     onSwitchToGPhotos: (() -> Unit)? = null,
     onFullscreenViewerChanged: (Boolean) -> Unit = {}
 ) {
@@ -615,6 +620,7 @@ private fun MainScaffold(
                     startDestination = startDestination,
                     tabSwitch = tabSwitch,
                     openBackupActivityNonce = openBackupActivityNonce,
+                    onConsumedOpenBackupActivity = onConsumedOpenBackupActivity,
                     onSwitchToGPhotos = onSwitchToGPhotos,
                     modifier = Modifier
                         .fillMaxSize()

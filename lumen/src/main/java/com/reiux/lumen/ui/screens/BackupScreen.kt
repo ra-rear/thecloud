@@ -276,6 +276,7 @@ fun BackupScreen(
     onSaveAlbumOverride: (com.reiux.lumen.data.model.ActiveAlbumOverride) -> Unit = {},
     onClearAlbumOverride: () -> Unit = {},
     openBackupActivityNonce: Int = 0,
+    onConsumedOpenBackupActivity: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -501,7 +502,17 @@ fun BackupScreen(
     var selectedQueueStatusFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var showBackupActionsSheet by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(openBackupActivityNonce) {
-        if (openBackupActivityNonce > 0) showBackupActionsSheet = true
+        if (openBackupActivityNonce > 0) {
+            try {
+                // Wait for workspace/tab switch transition to finish so PixelCopy captures
+                // G-photos Home instead of the outgoing screen.
+                kotlinx.coroutines.delay(320L)
+                androidx.compose.runtime.withFrameNanos {}
+                showBackupActionsSheet = true
+            } finally {
+                onConsumedOpenBackupActivity()
+            }
+        }
     }
     var showStorageSheet by rememberSaveable { mutableStateOf(false) }
     var confirmCancelBackup by remember { mutableStateOf(false) }

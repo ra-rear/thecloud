@@ -119,6 +119,7 @@ fun LumenWorkspaceHost(
     onIncomingShareConsumed: () -> Unit = {},
     onCopyToTeleDrive: ((List<com.reiux.lumen.data.network.GooglePhotosWebItem>, com.reiux.lumen.data.network.GooglePhotosWebAlbum?) -> Unit)? = null,
     openBackupActivityNonce: Int = 0,
+    onConsumedOpenBackupActivity: () -> Unit = {},
     viewModel: MainViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -562,6 +563,7 @@ fun LumenWorkspaceHost(
                             },
                             onClearAlbumOverride = { viewModel.clearActiveAlbumOverride() },
                             openBackupActivityNonce = openBackupActivityNonce,
+                            onConsumedOpenBackupActivity = onConsumedOpenBackupActivity,
                             modifier = screenModifier
                         )
 

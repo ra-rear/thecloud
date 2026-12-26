@@ -495,7 +495,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 onOpenBackupActivity = onOpenBackupActivity
                             )
                         },
-                        lumenContent = { openLumenBackupNonce ->
+                        lumenContent = { openLumenBackupNonce, onConsumedLumenBackupActivity ->
                             CompositionLocalProvider(
                                 LocalGPhotosVideoPlayer provides { req, mod ->
                                     val client = remember(req.accountEmail) {
@@ -537,7 +537,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                     onCopyToTeleDrive = { items, album ->
                                         copyRequest = GPhotosCopyRequest(items, album)
                                     },
-                                    openBackupActivityNonce = openLumenBackupNonce
+                                    openBackupActivityNonce = openLumenBackupNonce,
+                                    onConsumedOpenBackupActivity = onConsumedLumenBackupActivity
                                 )
                             }
                         },

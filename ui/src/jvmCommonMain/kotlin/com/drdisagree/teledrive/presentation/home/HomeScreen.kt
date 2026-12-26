@@ -201,6 +201,7 @@ fun HomeScreen(
     onOpenCopyStatus: (CopyDirection) -> Unit,
     onOpenAlbums: () -> Unit = {},
     openBackupActivityNonce: Int = 0,
+    onConsumedOpenBackupActivity: () -> Unit = {},
     viewModel: HomeViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -225,7 +226,17 @@ fun HomeScreen(
     var showAllCategoriesSheet by remember { mutableStateOf(false) }
     var showBackupActionsSheet by remember { mutableStateOf(false) }
     LaunchedEffect(openBackupActivityNonce) {
-        if (openBackupActivityNonce > 0) showBackupActionsSheet = true
+        if (openBackupActivityNonce > 0) {
+            try {
+                // Wait for workspace/tab switch transition to finish so GlassModalBottomSheet's
+                // PixelCopy captures TeleDrive Home instead of the outgoing screen (e.g. Gallery grid).
+                kotlinx.coroutines.delay(320L)
+                androidx.compose.runtime.withFrameNanos {}
+                showBackupActionsSheet = true
+            } finally {
+                onConsumedOpenBackupActivity()
+            }
+        }
     }
     var confirmCancelBackup by remember { mutableStateOf<String?>(null) }
     var confirmCancelTransfers by remember { mutableStateOf(false) }
