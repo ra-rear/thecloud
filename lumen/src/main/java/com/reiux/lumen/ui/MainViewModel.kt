@@ -241,6 +241,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             accountRepo.accounts.collect { list ->
                 if (list.isNotEmpty()) {
                     val primaryEmail = list.first().email
+                    val validEmails = list.map { it.email }.toSet()
+                    val fallbackEmail = accountRepo.selectedAccount.value?.email ?: primaryEmail
+                    settingsRepo.rebindOrphanedFolders(validEmails, fallbackEmail)
                     val currentFolders = settingsRepo.getAllFolders()
                     var needsMigration = false
                     val migrated = currentFolders.map { f ->
@@ -838,6 +841,82 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         LumenLogger.i("SettingsUI", "Backup while charging only updated to: $enabled")
         settingsRepo.updateChargingOnly(enabled)
     }
+
+    fun updateSkipMeteredNetworks(enabled: Boolean) {
+        LumenLogger.i("SettingsUI", "Skip metered networks updated to: $enabled")
+        settingsRepo.updateSkipMeteredNetworks(enabled)
+    }
+
+    fun updateMinBatteryPercent(percent: Int) {
+        LumenLogger.i("SettingsUI", "Min battery floor updated to: $percent%")
+        settingsRepo.updateMinBatteryPercent(percent)
+    }
+
+    fun updateQuietHours(enabled: Boolean, startMinute: Int, endMinute: Int) {
+        LumenLogger.i("SettingsUI", "Quiet hours updated: enabled=$enabled $startMinute..$endMinute")
+        settingsRepo.updateQuietHours(enabled, startMinute, endMinute)
+    }
+
+    fun setActiveAlbumOverride(albumTitle: String, durationDays: Int) {
+        val clean = albumTitle.trim()
+        if (clean.isEmpty()) return
+        val expiresAt = System.currentTimeMillis() + durationDays.coerceIn(1, 30) * 24L * 60L * 60L * 1000L
+        val email = selectedAccount.value?.email
+        settingsRepo.setActiveAlbumOverride(
+            com.reiux.lumen.data.model.ActiveAlbumOverride(
+                albumTitle = clean,
+                expiresAtEpochMs = expiresAt,
+                accountEmail = email
+            )
+        )
+    }
+
+    fun clearActiveAlbumOverride() {
+        settingsRepo.setActiveAlbumOverride(null)
+    }
+
+    fun createSpaceReclamationManager(context: Context): com.reiux.lumen.data.repository.SpaceReclamationManager =
+        com.reiux.lumen.data.repository.SpaceReclamationManager(
+            context = context.applicationContext,
+            settingsRepository = settingsRepo,
+            hashCache = uploadRepo.getHashCache()
+        )
+
+    fun getActiveQueueCanonicalPaths(): Set<String> =
+        uploadRepo.queue.value
+            .filter {
+                it.status == com.reiux.lumen.data.model.UploadStatus.QUEUED ||
+                    it.status == com.reiux.lumen.data.model.UploadStatus.HASHING ||
+                    it.status == com.reiux.lumen.data.model.UploadStatus.CHECKING ||
+                    it.status == com.reiux.lumen.data.model.UploadStatus.UPLOADING ||
+                    it.status == com.reiux.lumen.data.model.UploadStatus.COMMITTING
+            }
+            .flatMap { listOfNotNull(it.filePath, it.originalFilePath) }
+            .map { path -> runCatching { java.io.File(path).canonicalPath }.getOrDefault(path) }
+            .toSet()
+
+    fun exportConfigJson(): String {
+        val emails = accounts.value.map { it.email }.toSet()
+        return com.reiux.lumen.data.repository.ConfigPortabilityManager.exportConfigJson(
+            settings = settingsRepo.settings.value,
+            recentAlbums = settingsRepo.getAllRecentAlbums(emails)
+        )
+    }
+
+    fun applyConfigImport(
+        preview: com.reiux.lumen.data.repository.ConfigImportPreview,
+        replaceExistingFolders: Boolean,
+        allowDeleteAfterBackup: Boolean
+    ): com.reiux.lumen.data.repository.ConfigImportSummary =
+        com.reiux.lumen.data.repository.ConfigPortabilityManager.applyImportPreview(
+            preview = preview,
+            settingsRepository = settingsRepo,
+            replaceExistingFolders = replaceExistingFolders,
+            allowDeleteAfterBackup = allowDeleteAfterBackup
+        )
+
+    suspend fun getCachedMediaCounts(email: String): com.reiux.lumen.data.repository.CachedMediaCounts =
+        uploadRepo.getCachedMediaCounts(email)
 
     fun updateStorageSaver(enabled: Boolean) {
         LumenLogger.i("SettingsUI", "Storage Saver quality updated to: $enabled")

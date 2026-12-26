@@ -1,6 +1,9 @@
 package com.reiux.lumen.ui.components
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
@@ -55,6 +58,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import com.drdisagree.teledrive.presentation.components.glass.GlassModalCard
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -86,6 +90,8 @@ fun GoogleSignInWebViewDialog(
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     val destroyedViews = remember { Collections.newSetFromMap(IdentityHashMap<WebView, Boolean>()) }
     val currentOnTokenCaptured by rememberUpdatedState(onTokenCaptured)
+    val currentContext = LocalContext.current
+    val activity = remember(currentContext) { currentContext.findHostActivity() }
 
     fun clearSessionStorage() {
         try {
@@ -127,6 +133,9 @@ fun GoogleSignInWebViewDialog(
             isDisposed = true
             cleanupWebView(webViewRef)
             webViewRef = null
+            if (activity?.isChangingConfigurations != true) {
+                clearSessionStorage()
+            }
         }
     }
 
@@ -503,4 +512,10 @@ fun extractFromUrl(url: String): String? {
     val match = regex.find(url)
     val raw = match?.groupValues?.get(1) ?: return null
     return decodePercentEncodedToken(raw).takeIf { it.isNotEmpty() }
+}
+
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
 }

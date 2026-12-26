@@ -566,7 +566,8 @@ class UploadRepository(
         customAlbumName: String? = null,
         customAlbumNickname: String? = null,
         originalFilePaths: List<String?>? = null,
-        allowDeleteAfterBackup: Boolean = false
+        allowDeleteAfterBackup: Boolean = false,
+        isManualTrigger: Boolean = false
     ) {
         val scanned = files.mapIndexed { index, file ->
             ScannedFile(file, file.length(), originalFilePaths?.getOrNull(index) ?: file.absolutePath)
@@ -579,9 +580,15 @@ class UploadRepository(
             targetAlbumMode = targetAlbumMode,
             customAlbumName = customAlbumName,
             customAlbumNickname = customAlbumNickname,
-            allowDeleteAfterBackup = allowDeleteAfterBackup
+            allowDeleteAfterBackup = allowDeleteAfterBackup,
+            isManualTrigger = isManualTrigger
         )
     }
+
+    fun getHashCache(): UploadHashCache = hashCache
+
+    suspend fun getCachedMediaCounts(accountEmail: String): CachedMediaCounts =
+        hashCache.getCountsByMediaType(accountEmail)
 
     fun enqueueScannedFiles(
         scannedFiles: List<ScannedFile>,
@@ -591,9 +598,24 @@ class UploadRepository(
         targetAlbumMode: com.reiux.lumen.data.model.AlbumTargetMode = com.reiux.lumen.data.model.AlbumTargetMode.NONE,
         customAlbumName: String? = null,
         customAlbumNickname: String? = null,
-        allowDeleteAfterBackup: Boolean = false
+        allowDeleteAfterBackup: Boolean = false,
+        isManualTrigger: Boolean = false
     ) {
         if (scannedFiles.isEmpty()) return
+
+        val accountFolders = settingsRepository.getFoldersForAccount(account.email)
+        val filteredBatch = if (targetAlbumMode != com.reiux.lumen.data.model.AlbumTargetMode.NONE) {
+            scannedFiles
+        } else {
+            scannedFiles.filter { sf ->
+                val matchPath = sf.originalFilePath ?: sf.file.absolutePath
+                val folder = accountFolders.firstOrNull { f ->
+                    com.reiux.lumen.util.FolderWatcherManager.isPathMatchingFolder(matchPath, f)
+                }
+                folder == null || com.reiux.lumen.util.FolderFilterMatcher.matches(sf.file.name, sf.size, folder)
+            }
+        }
+        if (filteredBatch.isEmpty()) return
 
         var enqueuedCount = 0
         var totalBytes = 0L
@@ -613,7 +635,7 @@ class UploadRepository(
                 .toSet()
 
             val seenInBatch = HashSet<String>()
-            val uniqueFiles = scannedFiles.filter { sf ->
+            val uniqueFiles = filteredBatch.filter { sf ->
                 val key = "${account.email.lowercase()}:${sf.file.absolutePath}"
                 key !in activeKeys && seenInBatch.add(key)
             }
@@ -637,7 +659,8 @@ class UploadRepository(
                         // so workers must read the flags from the item, not the queue args.
                         storageSaver = storageSaver,
                         useQuota = useQuota,
-                        allowDeleteAfterBackup = allowDeleteAfterBackup
+                        allowDeleteAfterBackup = allowDeleteAfterBackup,
+                        isManualTrigger = isManualTrigger
                     )
                 }
 
@@ -975,41 +998,32 @@ class UploadRepository(
                             "Worker #$workerIndex picked item file='${nextItem.fileName}' size=${nextItem.fileSize}B queueRemaining=$queueRemaining"
                         }
 
-                        // Enforce Wi-Fi and Charging constraints
+                        // Enforce Wi-Fi, metered, charging, battery floor, and quiet hours constraints
                         var conditionLogged = false
+                        var lastNotice: String? = null
                         while (isActive) {
                             val settings = settingsRepository.settings.value
-                            val isWifiRequired = settings.wifiOnly
-                            val isChargingRequired = settings.chargingOnly
-
-                            val wifiOk = !isWifiRequired || DeviceConditions.isWifiConnected(context)
-                            val chargingOk = !isChargingRequired || DeviceConditions.isDeviceCharging(context)
-
-                            if (!wifiOk) {
-                                _conditionNotice.value = context.getString(R.string.condition_waiting_wifi)
-                                if (!conditionLogged) {
+                            val blockReason = com.reiux.lumen.util.BackupPolicyEvaluator.evaluate(
+                                settings = settings,
+                                snapshot = DeviceConditions.snapshot(context),
+                                isManualTrigger = nextItem.isManualTrigger
+                            )
+                            if (blockReason != null) {
+                                val msg = blockReason.toDisplayMessage(context)
+                                _conditionNotice.value = msg
+                                if (!conditionLogged || lastNotice != msg) {
                                     LumenLogger.w("UploadEngine", opId = opId) {
-                                        "Worker #$workerIndex waiting: Wi-Fi required but device is on cellular or offline"
+                                        "Worker #$workerIndex waiting: $msg"
                                     }
                                     conditionLogged = true
-                                }
-                                delay(2000)
-                                continue
-                            }
-                            if (!chargingOk) {
-                                _conditionNotice.value = context.getString(R.string.condition_waiting_charger)
-                                if (!conditionLogged) {
-                                    LumenLogger.w("UploadEngine", opId = opId) {
-                                        "Worker #$workerIndex waiting: Charging required but device is running on battery"
-                                    }
-                                    conditionLogged = true
+                                    lastNotice = msg
                                 }
                                 delay(2000)
                                 continue
                             }
                             if (conditionLogged) {
                                 LumenLogger.i("UploadEngine", opId = opId) {
-                                    "Worker #$workerIndex: Device constraints satisfied (wifiOk=$wifiOk, chargingOk=$chargingOk), proceeding"
+                                    "Worker #$workerIndex: Device constraints satisfied, proceeding"
                                 }
                             }
                             _conditionNotice.value = null
@@ -1127,7 +1141,17 @@ class UploadRepository(
             }
         }
 
+        val nonMediaKind = com.reiux.lumen.util.MediaFileFormatValidator.detectNonMediaKind(file)
+        if (nonMediaKind != null) {
+            LumenLogger.w("UploadEngine", opId = opId) {
+                "Skipping '${item.fileName}': detected $nonMediaKind masquerading as media"
+            }
+            updateItemError(item.id, "Unsupported file ($nonMediaKind)")
+            return
+        }
+
         val albumMatchPath = item.originalFilePath ?: item.filePath
+        val inferredMediaType = com.reiux.lumen.util.FolderFilterMatcher.inferMediaType(item.fileName)
         try {
             // Step 1: Hashing
             val hashStart = System.currentTimeMillis()
@@ -1211,7 +1235,8 @@ class UploadRepository(
                     sha1B64 = sha1Result.base64,
                     mediaKey = existingMediaKey,
                     fileSize = file.length(),
-                    mtime = file.lastModified() / 1000
+                    mtime = file.lastModified() / 1000,
+                    mediaType = inferredMediaType
                 )
                 updateItemCompleted(item.id, existingMediaKey, isSkipped = true)
                 return
@@ -1269,7 +1294,8 @@ class UploadRepository(
                                 sha1B64 = sha1Result.base64,
                                 mediaKey = retryCheckKey,
                                 fileSize = file.length(),
-                                mtime = file.lastModified() / 1000
+                                mtime = file.lastModified() / 1000,
+                                mediaType = inferredMediaType
                             )
 
                             handleAlbumAssignmentWithTokenRefresh(tokenProvider, accountEmail, albumMatchPath, item, retryCheckKey, opId)
@@ -1379,7 +1405,8 @@ class UploadRepository(
                         sha1B64 = sha1Result.base64,
                         mediaKey = mediaKey,
                         fileSize = file.length(),
-                        mtime = file.lastModified() / 1000
+                        mtime = file.lastModified() / 1000,
+                        mediaType = inferredMediaType
                     )
 
                     handleAlbumAssignmentWithTokenRefresh(tokenProvider, accountEmail, albumMatchPath, item, mediaKey, opId)
@@ -1392,6 +1419,12 @@ class UploadRepository(
                     handlePostBackupDeletion(item, file, opId)
                     return // Success!
 
+                } catch (e: com.reiux.lumen.util.MediaRejectedException) {
+                    LumenLogger.w("UploadEngine", opId = opId) {
+                        "Google Photos rejected '${item.fileName}': ${e.message}"
+                    }
+                    updateItemError(item.id, e.message ?: "Unsupported or corrupted media file")
+                    return
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     lastError = e
@@ -1424,7 +1457,8 @@ class UploadRepository(
                                 sha1B64 = sha1Result.base64,
                                 mediaKey = postCommitKey,
                                 fileSize = file.length(),
-                                mtime = file.lastModified() / 1000
+                                mtime = file.lastModified() / 1000,
+                                mediaType = inferredMediaType
                             )
                             try {
                                 handleAlbumAssignmentWithTokenRefresh(tokenProvider, accountEmail, albumMatchPath, item, postCommitKey, opId)
@@ -1674,7 +1708,8 @@ class UploadRepository(
                                             sha1B64 = sha1.base64,
                                             mediaKey = mediaKey,
                                             fileSize = readable.length(),
-                                            mtime = readable.lastModified() / 1000
+                                            mtime = readable.lastModified() / 1000,
+                                            mediaType = com.reiux.lumen.util.FolderFilterMatcher.inferMediaType(scanned.file.name)
                                         )
                                     }
                                 }
@@ -1709,23 +1744,42 @@ class UploadRepository(
                         }
 
                         if (matchedKeys.isNotEmpty()) {
-                            batchAssignMediaKeysToAlbum(
-                                tokenProvider = tokenProvider,
-                                accountEmail = account.email,
-                                rawTitle = rawTitle,
-                                customNickname = folder.customAlbumNickname,
-                                mediaKeys = matchedKeys.toList(),
-                                opId = opId,
-                                onBatchAdded = { delta ->
-                                    totalAdded += delta
-                                    _albumSyncState.value = AlbumSyncState.Syncing(
-                                        currentFolderName = folder.displayName,
-                                        processedFiles = filesToCheck.size,
-                                        totalFiles = filesToCheck.size,
-                                        addedCount = totalAdded
-                                    )
+                            try {
+                                batchAssignMediaKeysToAlbum(
+                                    tokenProvider = tokenProvider,
+                                    accountEmail = account.email,
+                                    rawTitle = rawTitle,
+                                    customNickname = folder.customAlbumNickname,
+                                    mediaKeys = matchedKeys.toList(),
+                                    opId = opId,
+                                    onBatchAdded = { delta ->
+                                        totalAdded += delta
+                                        _albumSyncState.value = AlbumSyncState.Syncing(
+                                            currentFolderName = folder.displayName,
+                                            processedFiles = filesToCheck.size,
+                                            totalFiles = filesToCheck.size,
+                                            addedCount = totalAdded
+                                        )
+                                    }
+                                )
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (ae: com.reiux.lumen.util.AuthFailureException) {
+                                if (ae.kind == AuthFailureKind.SIGN_IN_REQUIRED ||
+                                    ae.kind == AuthFailureKind.ACCOUNT_RESTRICTED ||
+                                    ae.kind == AuthFailureKind.RATE_LIMITED
+                                ) {
+                                    throw ae
                                 }
-                            )
+                                LumenLogger.w("AlbumSync", opId = opId) {
+                                    "Continuing after album error on '${folder.displayName}': ${ae.message}"
+                                }
+                            } catch (albumErr: Exception) {
+                                // Do not let a single missing/404 album abort the remaining folders in Album Sync.
+                                LumenLogger.w("AlbumSync", opId = opId) {
+                                    "Skipping missing/failed album for '${folder.displayName}': ${albumErr.message}"
+                                }
+                            }
                         }
                         syncedFolderCount++
                     }
@@ -1995,8 +2049,16 @@ class UploadRepository(
         opId: String? = null
     ) {
         var matchedFolderDisplayName: String? = null
+        val activeOverride = settingsRepository.settings.value.activeAlbumOverride
+        val overrideApplies = activeOverride != null &&
+            activeOverride.isActive() &&
+            (activeOverride.accountEmail.isNullOrBlank() ||
+                activeOverride.accountEmail.equals(accountEmail, ignoreCase = true))
+
         val (albumMode, customName, customNickname) = if (item.targetAlbumMode != com.reiux.lumen.data.model.AlbumTargetMode.NONE) {
             Triple(item.targetAlbumMode, item.customAlbumName, item.customAlbumNickname)
+        } else if (overrideApplies && activeOverride != null) {
+            Triple(com.reiux.lumen.data.model.AlbumTargetMode.CUSTOM_NAME, activeOverride.albumTitle, null)
         } else {
             val folders = settingsRepository.getFoldersForAccount(accountEmail)
             val matchingFolder = folders.firstOrNull { f ->
@@ -2305,6 +2367,7 @@ class UploadRepository(
         put("storageSaver", item.storageSaver)
         put("useQuota", item.useQuota)
         put("allowDeleteAfterBackup", item.allowDeleteAfterBackup)
+        put("isManualTrigger", item.isManualTrigger)
     }
 
     private fun itemFromJson(json: org.json.JSONObject): UploadItem = UploadItem(
@@ -2326,7 +2389,8 @@ class UploadRepository(
         originalFilePath = json.optStringOrNull("originalFilePath"),
         storageSaver = json.optBoolean("storageSaver"),
         useQuota = json.optBoolean("useQuota"),
-        allowDeleteAfterBackup = json.optBoolean("allowDeleteAfterBackup")
+        allowDeleteAfterBackup = json.optBoolean("allowDeleteAfterBackup"),
+        isManualTrigger = json.optBoolean("isManualTrigger")
     )
 
     private fun org.json.JSONObject.optStringOrNull(key: String): String? =

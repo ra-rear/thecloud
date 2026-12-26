@@ -79,8 +79,8 @@ android {
     defaultConfig {
         minSdk = 29
         consumerProguardFiles("proguard-rules.pro")
-        buildConfigField("String", "VERSION_NAME", "\"1.3.5\"")
-        buildConfigField("int", "VERSION_CODE", "10305")
+        buildConfigField("String", "VERSION_NAME", "\"1.4.0\"")
+        buildConfigField("int", "VERSION_CODE", "10400")
     }
 
     compileOptions {

@@ -266,10 +266,14 @@ fun BackupScreen(
     onOpenFolders: () -> Unit = {},
     onOpenGalleryTab: (GPhotosGalleryTab) -> Unit = {},
     onOpenExploreSection: (GPhotosExploreSection) -> Unit = {},
+    activeAlbumOverride: com.reiux.lumen.data.model.ActiveAlbumOverride? = null,
+    onSaveAlbumOverride: (com.reiux.lumen.data.model.ActiveAlbumOverride) -> Unit = {},
+    onClearAlbumOverride: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var showSignInDialog by rememberSaveable { mutableStateOf(false) }
+    var showTripAlbumSheet by rememberSaveable { mutableStateOf(false) }
     var hasPendingReauth by rememberSaveable { mutableStateOf(false) }
     var showRestrictedRemoveDialog by rememberSaveable { mutableStateOf(false) }
     var showAccountSwitchBlockedDialog by rememberSaveable { mutableStateOf(false) }
@@ -607,7 +611,29 @@ fun BackupScreen(
                 onNavigateToAccounts()
             },
             onSelectAccount = handleSelectAccount,
-            onDismiss = { showBackupActionsSheet = false }
+            onDismiss = { showBackupActionsSheet = false },
+            onOpenTripAlbum = {
+                showBackupActionsSheet = false
+                showTripAlbumSheet = true
+            }
+        )
+    }
+
+    if (showTripAlbumSheet) {
+        com.reiux.lumen.ui.components.TripAlbumConfigSheet(
+            state = com.reiux.lumen.data.model.TripAlbumSheetState(
+                currentOverride = activeAlbumOverride,
+                accountEmail = selectedAccount?.email
+            ),
+            onSave = { override ->
+                showTripAlbumSheet = false
+                onSaveAlbumOverride(override)
+            },
+            onClear = {
+                showTripAlbumSheet = false
+                onClearAlbumOverride()
+            },
+            onDismiss = { showTripAlbumSheet = false }
         )
     }
 
@@ -715,6 +741,21 @@ fun BackupScreen(
                         onSignInAgain = { showSignInDialog = true },
                         onRemoveAccount = { showRestrictedRemoveDialog = true },
                         onClearBlock = onClearBlock
+                    )
+                }
+            }
+
+            val showTripBanner = activeAlbumOverride != null &&
+                activeAlbumOverride.isActive() &&
+                (activeAlbumOverride.accountEmail.isNullOrBlank() ||
+                    selectedAccount == null ||
+                    activeAlbumOverride.accountEmail.equals(selectedAccount.email, ignoreCase = true))
+            if (showTripBanner && activeAlbumOverride != null) {
+                item(key = "trip-album-banner") {
+                    com.reiux.lumen.ui.components.TripAlbumActiveBanner(
+                        override = activeAlbumOverride,
+                        onEdit = { showTripAlbumSheet = true },
+                        onEndEarly = onClearAlbumOverride
                     )
                 }
             }
@@ -1721,7 +1762,8 @@ private fun BackupActionsBottomSheet(
     onPickFiles: () -> Unit,
     onOpenAccounts: () -> Unit,
     onSelectAccount: (GoogleAccount) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenTripAlbum: () -> Unit = {}
 ) {
     GlassModalBottomSheet(onDismissRequest = onDismiss) {
         val scrollState = rememberScrollState()
@@ -1800,6 +1842,50 @@ private fun BackupActionsBottomSheet(
                             )
                         }
                     }
+                }
+            }
+
+            // Event / Trip album override shortcut
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .colorOsSpringPress(0.98f)
+                    .clickable(role = Role.Button, onClick = onOpenTripAlbum),
+                shape = RoundedCornerShape(16.dp),
+                color = gphotosAuroraCardColor(),
+                border = gphotosAuroraBorder()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PhotoAlbum,
+                        contentDescription = null,
+                        tint = Color(0xFFF59E0B),
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.trip_album_chip_label),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Temporarily route new backups to one album",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
 

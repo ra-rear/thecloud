@@ -25,7 +25,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -38,6 +40,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -60,6 +63,8 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -263,9 +268,169 @@ fun LumenWorkspaceHost(
                 val galleryViewModel: LumenGalleryViewModel = viewModel()
                 val galleryState by galleryViewModel.uiState.collectAsStateWithLifecycle()
                 val selectedAccount by viewModel.selectedAccount.collectAsStateWithLifecycle()
+                val reclaimManager = remember(context) { viewModel.createSpaceReclamationManager(context) }
+                val hostScope = androidx.compose.runtime.rememberCoroutineScope()
+                var freeUpSpaceState by remember { mutableStateOf<com.reiux.lumen.data.repository.FreeUpSpaceUiState?>(null) }
+                var pendingConfigImport by remember { mutableStateOf<com.reiux.lumen.data.repository.ConfigImportPreview?>(null) }
+                var allowImportAutoDelete by remember { mutableStateOf(false) }
+
+                val exportConfigLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.CreateDocument("application/json")
+                ) { uri ->
+                    if (uri != null) {
+                        hostScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            val result = runCatching {
+                                val json = viewModel.exportConfigJson()
+                                context.contentResolver.openOutputStream(uri)?.use { out ->
+                                    out.write(json.toByteArray(Charsets.UTF_8))
+                                } ?: error("Could not open file for writing")
+                            }
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                Toast.makeText(
+                                    context,
+                                    if (result.isSuccess) context.getString(R.string.config_export_success)
+                                    else context.getString(R.string.config_portability_failed, result.exceptionOrNull()?.message ?: "error"),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+                }
+
+                val importConfigLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) {
+                        hostScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            val result = runCatching {
+                                val raw = context.contentResolver.openInputStream(uri)?.use { input ->
+                                    input.bufferedReader(Charsets.UTF_8).readText()
+                                } ?: error("Could not open selected file")
+                                com.reiux.lumen.data.repository.ConfigPortabilityManager.parseImportPreview(
+                                    rawJson = raw,
+                                    currentSettings = settings
+                                ).getOrThrow()
+                            }
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                result.onSuccess { parsed ->
+                                    allowImportAutoDelete = false
+                                    pendingConfigImport = parsed
+                                }.onFailure { err ->
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.config_portability_failed, err.message ?: "invalid file"),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        }
+                    }
+                }
+
+                freeUpSpaceState?.let { sheetState ->
+                    com.reiux.lumen.ui.components.FreeUpSpaceBottomSheet(
+                        state = sheetState,
+                        onDismiss = { freeUpSpaceState = null },
+                        onReverifyBatch = { batch ->
+                            val email = selectedAccount?.email
+                            if (email.isNullOrBlank()) emptyList()
+                            else reclaimManager.reverifyBatchBeforeTrash(
+                                accountEmail = email,
+                                batch = batch,
+                                activeQueueCanonicalPaths = viewModel.getActiveQueueCanonicalPaths()
+                            )
+                        },
+                        onTrashComplete = { trashedPaths, freedBytes ->
+                            val prev = sheetState.scanResult
+                            val remaining = prev?.candidates?.filterNot { it.filePath in trashedPaths }.orEmpty()
+                            freeUpSpaceState = sheetState.copy(
+                                isScanning = false,
+                                scanResult = prev?.copy(
+                                    candidates = remaining,
+                                    totalBytes = remaining.sumOf { it.fileSize }
+                                )
+                            )
+                            Toast.makeText(
+                                context,
+                                context.getString(
+                                    R.string.free_up_space_done,
+                                    trashedPaths.size,
+                                    android.text.format.Formatter.formatShortFileSize(context, freedBytes)
+                                ),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    )
+                }
+
+                pendingConfigImport?.let { parsed ->
+                    val hasAutoDelete = parsed.settings.deleteAfterBackup == true ||
+                        parsed.folders.any { it.deleteAfterBackup }
+                    com.reiux.lumen.ui.components.ExpressiveAlertDialog(
+                        onDismissRequest = { pendingConfigImport = null },
+                        icon = Icons.Rounded.Settings,
+                        title = stringResource(R.string.config_import_confirm_title),
+                        confirmText = stringResource(R.string.config_import_merge_folders),
+                        onConfirm = {
+                            val summary = viewModel.applyConfigImport(
+                                preview = parsed,
+                                replaceExistingFolders = false,
+                                allowDeleteAfterBackup = allowImportAutoDelete
+                            )
+                            pendingConfigImport = null
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.config_import_success, summary.foldersImported, summary.albumsImported),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        },
+                        dismissText = stringResource(R.string.config_import_replace_folders),
+                        onDismissAction = {
+                            val summary = viewModel.applyConfigImport(
+                                preview = parsed,
+                                replaceExistingFolders = true,
+                                allowDeleteAfterBackup = allowImportAutoDelete
+                            )
+                            pendingConfigImport = null
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.config_import_success, summary.foldersImported, summary.albumsImported),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = stringResource(
+                                    R.string.config_import_confirm_summary,
+                                    parsed.folders.size,
+                                    parsed.albums.size
+                                ),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            if (hasAutoDelete) {
+                                com.reiux.lumen.ui.screens.SettingSwitchRow(
+                                    title = stringResource(R.string.config_import_allow_auto_delete),
+                                    subtitle = "",
+                                    checked = allowImportAutoDelete,
+                                    onCheckedChange = { allowImportAutoDelete = it }
+                                )
+                            }
+                        }
+                    }
+                }
                 val accounts by viewModel.accounts.collectAsStateWithLifecycle()
                 val remoteAlbums by viewModel.remoteAlbums.collectAsStateWithLifecycle()
                 val isUploading by viewModel.isUploading.collectAsStateWithLifecycle()
+                var cachedMediaCounts by remember { mutableStateOf(com.reiux.lumen.data.repository.CachedMediaCounts(0, 0, 0)) }
+                LaunchedEffect(selectedAccount?.email, isUploading) {
+                    val email = selectedAccount?.email
+                    cachedMediaCounts = if (!email.isNullOrBlank()) {
+                        viewModel.getCachedMediaCounts(email)
+                    } else {
+                        com.reiux.lumen.data.repository.CachedMediaCounts(0, 0, 0)
+                    }
+                }
                 val isPaused by viewModel.isPaused.collectAsStateWithLifecycle()
                 val currentItem by viewModel.currentUploadingItem.collectAsStateWithLifecycle()
                 val uploadProgressBytes by viewModel.uploadProgressBytes.collectAsStateWithLifecycle()
@@ -353,12 +518,12 @@ fun LumenWorkspaceHost(
                             loadedPhotosCount = if (galleryState.rawItems.isNotEmpty()) {
                                 galleryState.rawItems.count { !it.isVideo }
                             } else {
-                                galleryState.cachedPhotosCount
+                                maxOf(galleryState.cachedPhotosCount, cachedMediaCounts.photos)
                             },
                             loadedVideosCount = if (galleryState.rawItems.isNotEmpty()) {
                                 galleryState.rawItems.count { it.isVideo }
                             } else {
-                                galleryState.cachedVideosCount
+                                maxOf(galleryState.cachedVideosCount, cachedMediaCounts.videos)
                             },
                             loadedAlbumsCount = galleryState.albums.size,
                             hasMoreGalleryItems = if (galleryState.rawItems.isNotEmpty()) {
@@ -376,6 +541,14 @@ fun LumenWorkspaceHost(
                                 galleryViewModel.selectExplore(section)
                                 viewModel.selectDestination(NavDestination.GALLERY)
                             },
+                            activeAlbumOverride = settings.activeAlbumOverride,
+                            onSaveAlbumOverride = { override ->
+                                val days = ((override.expiresAtEpochMs - System.currentTimeMillis()) / (24L * 60L * 60L * 1000L))
+                                    .toInt()
+                                    .coerceIn(1, 30)
+                                viewModel.setActiveAlbumOverride(override.albumTitle, days)
+                            },
+                            onClearAlbumOverride = { viewModel.clearActiveAlbumOverride() },
                             modifier = screenModifier
                         )
 
@@ -422,6 +595,34 @@ fun LumenWorkspaceHost(
                             onUpdateNotifications = { viewModel.updateNotifications(it) },
                             onUpdateDeleteAfterBackup = { viewModel.updateDeleteAfterBackup(it) },
                             onUpdateAutoSyncAlbums = { viewModel.updateAutoSyncAlbums(it) },
+                            onUpdateSkipMeteredNetworks = { viewModel.updateSkipMeteredNetworks(it) },
+                            onUpdateMinBatteryPercent = { viewModel.updateMinBatteryPercent(it) },
+                            onUpdateQuietHours = { enabled, start, end -> viewModel.updateQuietHours(enabled, start, end) },
+                            onUpdateSaveLogs = { viewModel.updateSaveLogs(it, context) },
+                            onOpenFreeUpSpace = {
+                                val email = selectedAccount?.email
+                                if (email.isNullOrBlank()) {
+                                    Toast.makeText(context, context.getString(R.string.free_up_space_no_account), Toast.LENGTH_SHORT).show()
+                                } else {
+                                    freeUpSpaceState = com.reiux.lumen.data.repository.FreeUpSpaceUiState(isScanning = true)
+                                    hostScope.launch {
+                                        val res = reclaimManager.scanReclaimableFiles(
+                                            accountEmail = email,
+                                            activeQueueCanonicalPaths = viewModel.getActiveQueueCanonicalPaths()
+                                        )
+                                        freeUpSpaceState = com.reiux.lumen.data.repository.FreeUpSpaceUiState(
+                                            isScanning = false,
+                                            scanResult = res
+                                        )
+                                    }
+                                }
+                            },
+                            onExportConfig = {
+                                exportConfigLauncher.launch("gphotos-backup-config.json")
+                            },
+                            onImportConfig = {
+                                importConfigLauncher.launch(arrayOf("application/json", "*/*"))
+                            },
                             accountsCount = accounts.size,
                             activeAccountEmail = selectedAccount?.email,
                             onOpenAccounts = { showAccountsScreen = true },
