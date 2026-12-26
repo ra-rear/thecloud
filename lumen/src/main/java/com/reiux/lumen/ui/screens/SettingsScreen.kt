@@ -125,7 +125,6 @@ fun SettingsScreen(
     onUpdateSkipMeteredNetworks: (Boolean) -> Unit = {},
     onUpdateMinBatteryPercent: (Int) -> Unit = {},
     onUpdateQuietHours: (Boolean, Int, Int) -> Unit = { _, _, _ -> },
-    onUpdateSaveLogs: (Boolean) -> Unit = {},
     onOpenFreeUpSpace: () -> Unit = {},
     onExportConfig: () -> Unit = {},
     onImportConfig: () -> Unit = {},
@@ -262,11 +261,9 @@ fun SettingsScreen(
 
                         item {
                             StorageCleanupAndConfigCard(
-                                settings = settings,
                                 onOpenFreeUpSpace = onOpenFreeUpSpace,
                                 onExportConfig = onExportConfig,
                                 onImportConfig = onImportConfig,
-                                onUpdateSaveLogs = onUpdateSaveLogs,
                                 onOpenOemGuide = {
                                     if (!com.reiux.lumen.util.OemIntentHelper.openAutoStartSettings(context)) {
                                         DeviceConditions.requestIgnoreBatteryOptimizations(context)
@@ -364,11 +361,9 @@ fun SettingsScreen(
                     )
 
                     StorageCleanupAndConfigCard(
-                        settings = settings,
                         onOpenFreeUpSpace = onOpenFreeUpSpace,
                         onExportConfig = onExportConfig,
                         onImportConfig = onImportConfig,
-                        onUpdateSaveLogs = onUpdateSaveLogs,
                         onOpenOemGuide = {
                             if (!com.reiux.lumen.util.OemIntentHelper.openAutoStartSettings(context)) {
                                 DeviceConditions.requestIgnoreBatteryOptimizations(context)
@@ -456,11 +451,9 @@ fun SettingsScreen(
 
                 item {
                     StorageCleanupAndConfigCard(
-                        settings = settings,
                         onOpenFreeUpSpace = onOpenFreeUpSpace,
                         onExportConfig = onExportConfig,
                         onImportConfig = onImportConfig,
-                        onUpdateSaveLogs = onUpdateSaveLogs,
                         onOpenOemGuide = {
                             if (!com.reiux.lumen.util.OemIntentHelper.openAutoStartSettings(context)) {
                                 DeviceConditions.requestIgnoreBatteryOptimizations(context)
@@ -909,11 +902,9 @@ private fun AccountsShortcutCard(
 
 @Composable
 private fun StorageCleanupAndConfigCard(
-    settings: BackupSettings,
     onOpenFreeUpSpace: () -> Unit,
     onExportConfig: () -> Unit,
     onImportConfig: () -> Unit,
-    onUpdateSaveLogs: (Boolean) -> Unit,
     onOpenOemGuide: () -> Unit
 ) {
     Column(
@@ -947,13 +938,6 @@ private fun StorageCleanupAndConfigCard(
             actionLabel = stringResource(R.string.config_import_action),
             position = GroupPosition.Middle,
             onClick = onImportConfig
-        )
-        SettingSwitchRow(
-            title = stringResource(R.string.settings_save_logs_title),
-            subtitle = stringResource(R.string.settings_save_logs_desc),
-            checked = settings.saveLogsEnabled,
-            onCheckedChange = onUpdateSaveLogs,
-            position = GroupPosition.Middle
         )
         SettingsActionRow(
             title = stringResource(R.string.pref_oem_guide_title),

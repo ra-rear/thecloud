@@ -16,9 +16,10 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.drdisagree.teledrive.presentation.components.LiquidGlassSlider
+import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
@@ -147,7 +148,9 @@ private fun MinBatteryPolicyRow(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = groupedCardShape(GroupPosition.Middle),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        color = ColorOsStyle.cardContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = ColorOsStyle.glassBorder()
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             Row(
@@ -174,7 +177,7 @@ private fun MinBatteryPolicyRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Slider(
+            LiquidGlassSlider(
                 value = sliderValue,
                 onValueChange = { next ->
                     val prevStep = snapBatteryPercent(sliderValue)
@@ -261,7 +264,9 @@ private fun QuietHoursRangeButtons(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = groupedCardShape(GroupPosition.Middle),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        color = ColorOsStyle.cardContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = ColorOsStyle.glassBorder()
     ) {
         Row(
             modifier = Modifier

@@ -601,7 +601,6 @@ fun LumenWorkspaceHost(
                             onUpdateSkipMeteredNetworks = { viewModel.updateSkipMeteredNetworks(it) },
                             onUpdateMinBatteryPercent = { viewModel.updateMinBatteryPercent(it) },
                             onUpdateQuietHours = { enabled, start, end -> viewModel.updateQuietHours(enabled, start, end) },
-                            onUpdateSaveLogs = { viewModel.updateSaveLogs(it, context) },
                             onOpenFreeUpSpace = {
                                 val email = selectedAccount?.email
                                 if (email.isNullOrBlank()) {
