@@ -863,7 +863,7 @@ fun BackupScreen(
                 }
             }
 
-            // â‘  Top Hero Action Card (tap expands to Sync Folder / Pick Media / Pick File / Recent Activity)
+            // 1. Top Hero Action Card (tap expands to Sync Folder / Pick Media / Pick File / Recent Activity)
             item(key = "hero-action") {
                 Box(modifier = Modifier.animateContentSize(spring(dampingRatio = 0.80f, stiffness = 440f))) {
                     val hasLocalLive = isUploading || isPaused || scanState is ScanState.Scanning
@@ -903,7 +903,7 @@ fun BackupScreen(
                 }
             }
 
-            // â‘¡ Storage Bubbles Card (Photos, Videos, More)
+            // 2. Storage Bubbles Card (Photos, Videos, More)
             item(key = "storage-bubbles") {
                 GPhotosStorageBubblesCard(
                     quota = galleryQuota,
@@ -916,7 +916,7 @@ fun BackupScreen(
                 )
             }
 
-            // â‘¢ Symmetrical 3x3 Library Dock matching Gallery tab sections
+            // 3. Symmetrical 3x3 Library Dock matching Gallery tab sections
             item(key = "library-dock") {
                 val activeCount = queue.count {
                     it.status == UploadStatus.QUEUED ||
