@@ -276,6 +276,26 @@ class HomeViewModel(
         viewModelScope.launch { transferRepository.retryFailed() }
     }
 
+    fun pauseTransfers(ids: List<String>) {
+        viewModelScope.launch { ids.forEach { transferRepository.pause(it) } }
+    }
+
+    fun resumeTransfers(ids: List<String>) {
+        viewModelScope.launch { ids.forEach { transferRepository.resume(it) } }
+    }
+
+    fun cancelTransfers(ids: List<String>) {
+        viewModelScope.launch { ids.forEach { transferRepository.cancel(it) } }
+    }
+
+    fun retryTransfers(ids: List<String>) {
+        viewModelScope.launch { ids.forEach { transferRepository.retry(it) } }
+    }
+
+    fun clearFinishedTransfers() {
+        viewModelScope.launch { transferRepository.clearFinished() }
+    }
+
     val sections: StateFlow<HomeSections> = settingsRepository.preferences
         .map(HomeSections::of)
         .distinctUntilChanged()

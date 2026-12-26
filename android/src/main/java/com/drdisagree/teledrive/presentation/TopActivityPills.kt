@@ -56,6 +56,7 @@ import com.drdisagree.teledrive.presentation.components.glass.GlassStyles
 import com.drdisagree.teledrive.presentation.components.glass.LocalGlassBackdrop
 import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
 import com.drdisagree.teledrive.presentation.components.glass.liquidGlass
+import com.drdisagree.teledrive.presentation.copy.BackupActivityTab
 import com.drdisagree.teledrive.presentation.copy.CopyRunUi
 import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.reiux.lumen.LumenDownloadStatus
@@ -67,13 +68,14 @@ private data class ActivityPillItem(
     val icon: ImageVector,
     val accent: Color,
     val isPaused: Boolean,
-    val workspace: AppWorkspace
+    val workspace: AppWorkspace,
+    val tab: BackupActivityTab
 )
 
 /**
  * Clean, minimal top pill(s) shown while any transfer, copy, download, or upload is active.
- * Displays only the concise action label (e.g. "Copying", "Downloading", "Uploading").
- * Tapping redirects directly to the Backup & Activity sheet.
+ * Displays concise independent pills (e.g. "Uploading", "Downloading", "Copying") without
+ * suppressing parallel tasks. Tapping opens the full-screen Activity window on that exact tab.
  */
 @Composable
 fun TopActivityPills(
@@ -83,18 +85,58 @@ fun TopActivityPills(
     lumenDownloadStatus: LumenDownloadStatus?,
     gphotosCopyRun: CopyRunUi?,
     gphotosUploadCopyRun: CopyRunUi?,
-    onOpenBackupActivity: (AppWorkspace) -> Unit
+    onOpenBackupActivity: (AppWorkspace, BackupActivityTab) -> Unit
 ) {
     val primaryAccent = MaterialTheme.colorScheme.primary
     val tertiaryAccent = MaterialTheme.colorScheme.tertiary
     val pausedAccent = Color(0xFFF59E0B)
 
     val pills = buildList {
-        val copyActive = gphotosCopyRun?.takeIf { it.active || it.paused }
-        val uploadCopyActive = gphotosUploadCopyRun?.takeIf { it.active || it.paused }
+        val allTd = teledriveTransfers + teledrivePausedTransfers
+        val tdDownloads = allTd.filter { it.type.isIncoming }
+        val tdUploads = allTd.filter { !it.type.isIncoming }
+
+        val ulLumenActive = lumenStatus != null && (lumenStatus.isActive || lumenStatus.isPaused)
+        if (ulLumenActive || tdUploads.isNotEmpty()) {
+            val lumenPaused = lumenStatus?.isPaused == true
+            val tdUlPaused = tdUploads.isEmpty() || tdUploads.none { t -> teledriveTransfers.any { it.id == t.id } }
+            val allPaused = (!ulLumenActive || lumenPaused) && tdUlPaused
+            val targetWs = if (ulLumenActive) AppWorkspace.LUMEN else AppWorkspace.TELEDRIVE
+            add(
+                ActivityPillItem(
+                    key = "ul",
+                    label = if (allPaused) "Upload paused" else "Uploading",
+                    icon = Icons.Rounded.CloudUpload,
+                    accent = if (allPaused) pausedAccent else if (targetWs == AppWorkspace.LUMEN) tertiaryAccent else primaryAccent,
+                    isPaused = allPaused,
+                    workspace = targetWs,
+                    tab = BackupActivityTab.UPLOADING
+                )
+            )
+        }
+
+        if (lumenDownloadStatus != null || tdDownloads.isNotEmpty()) {
+            val tdDlPaused = tdDownloads.isNotEmpty() && tdDownloads.none { t -> teledriveTransfers.any { it.id == t.id } }
+            val allPaused = lumenDownloadStatus == null && tdDlPaused
+            val targetWs = if (lumenDownloadStatus != null) AppWorkspace.LUMEN else AppWorkspace.TELEDRIVE
+            add(
+                ActivityPillItem(
+                    key = "dl",
+                    label = if (allPaused) "Download paused" else "Downloading",
+                    icon = Icons.Rounded.Download,
+                    accent = if (allPaused) pausedAccent else if (targetWs == AppWorkspace.LUMEN) tertiaryAccent else primaryAccent,
+                    isPaused = allPaused,
+                    workspace = targetWs,
+                    tab = BackupActivityTab.DOWNLOADING
+                )
+            )
+        }
+
+        val copyActive = gphotosCopyRun?.takeIf { it.active || it.paused || it.resumable }
+        val uploadCopyActive = gphotosUploadCopyRun?.takeIf { it.active || it.paused || it.resumable }
         if (copyActive != null || uploadCopyActive != null) {
-            val copyPaused = (copyActive == null || copyActive.paused) &&
-                (uploadCopyActive == null || uploadCopyActive.paused)
+            val copyPaused = (copyActive == null || copyActive.paused || copyActive.resumable) &&
+                (uploadCopyActive == null || uploadCopyActive.paused || uploadCopyActive.resumable)
             add(
                 ActivityPillItem(
                     key = "copy",
@@ -102,64 +144,8 @@ fun TopActivityPills(
                     icon = Icons.Rounded.SwapHoriz,
                     accent = if (copyPaused) pausedAccent else primaryAccent,
                     isPaused = copyPaused,
-                    workspace = AppWorkspace.TELEDRIVE
-                )
-            )
-        }
-
-        val allTd = teledriveTransfers + teledrivePausedTransfers
-        if (allTd.isNotEmpty() && copyActive == null) {
-            val tdPaused = teledriveTransfers.isEmpty() && teledrivePausedTransfers.isNotEmpty()
-            val hasDownload = allTd.any { it.type.isIncoming }
-            val hasUpload = allTd.any { !it.type.isIncoming }
-            if (hasDownload) {
-                add(
-                    ActivityPillItem(
-                        key = "td_dl",
-                        label = if (tdPaused) "Paused" else "Downloading",
-                        icon = Icons.Rounded.Download,
-                        accent = if (tdPaused) pausedAccent else primaryAccent,
-                        isPaused = tdPaused,
-                        workspace = AppWorkspace.TELEDRIVE
-                    )
-                )
-            }
-            if (hasUpload) {
-                add(
-                    ActivityPillItem(
-                        key = "td_ul",
-                        label = if (tdPaused) "Paused" else "Uploading",
-                        icon = Icons.Rounded.CloudUpload,
-                        accent = if (tdPaused) pausedAccent else primaryAccent,
-                        isPaused = tdPaused,
-                        workspace = AppWorkspace.TELEDRIVE
-                    )
-                )
-            }
-        }
-
-        if (lumenStatus != null && (lumenStatus.isActive || lumenStatus.isPaused) && uploadCopyActive == null) {
-            add(
-                ActivityPillItem(
-                    key = "lumen_ul",
-                    label = if (lumenStatus.isPaused) "Paused" else "Uploading",
-                    icon = Icons.Rounded.CloudUpload,
-                    accent = if (lumenStatus.isPaused) pausedAccent else tertiaryAccent,
-                    isPaused = lumenStatus.isPaused,
-                    workspace = AppWorkspace.LUMEN
-                )
-            )
-        }
-
-        if (lumenDownloadStatus != null) {
-            add(
-                ActivityPillItem(
-                    key = "lumen_dl",
-                    label = "Downloading",
-                    icon = Icons.Rounded.Download,
-                    accent = tertiaryAccent,
-                    isPaused = false,
-                    workspace = AppWorkspace.LUMEN
+                    workspace = if (copyActive != null) AppWorkspace.LUMEN else AppWorkspace.TELEDRIVE,
+                    tab = BackupActivityTab.COPYING
                 )
             )
         }
@@ -224,7 +210,7 @@ fun TopActivityPills(
                         }
                         .clickable(role = Role.Button) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onOpenBackupActivity(pill.workspace)
+                            onOpenBackupActivity(pill.workspace, pill.tab)
                         },
                     shape = CircleShape,
                     color = if (useRealGlass) Color.Transparent else pillBg,

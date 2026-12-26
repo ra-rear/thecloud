@@ -254,6 +254,17 @@ class GPhotosDownloadRepository(
         store.delete()
     }
 
+    /** Clears finished G-photos download history and (when idle) dismisses the finished run. */
+    fun clearHistory() {
+        if (running) {
+            _state.update { it.copy(history = emptyList()) }
+        } else {
+            _state.update { GPhotosCopyUiState() }
+            batch = null
+            store.delete()
+        }
+    }
+
     /** Automatically resumes any persisted pending download batch when network returns. */
     fun onNetworkRestored() {
         if (running || paused) return

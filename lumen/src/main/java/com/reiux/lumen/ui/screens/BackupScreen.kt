@@ -196,7 +196,11 @@ import com.reiux.lumen.ui.components.ExpressiveTextButton
 import com.reiux.lumen.ui.components.ExpressiveTonalButton
 import com.drdisagree.teledrive.presentation.components.BackupActivityRowData
 import com.drdisagree.teledrive.presentation.components.BackupActivityStatus
-import com.drdisagree.teledrive.presentation.components.BackupAndActivitySheet
+import com.drdisagree.teledrive.presentation.components.ActivityCenterScreen
+import com.drdisagree.teledrive.presentation.components.ActivityTabContent
+import com.drdisagree.teledrive.presentation.components.glass.LocalSharedBottomDock
+import com.drdisagree.teledrive.presentation.components.rememberIsolatedCopyTabSlices
+import com.drdisagree.teledrive.presentation.copy.BackupActivityTab
 import com.drdisagree.teledrive.presentation.components.BackupLiveHeroCard
 import com.drdisagree.teledrive.presentation.components.BackupLiveStripData
 import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
@@ -281,6 +285,9 @@ fun BackupScreen(
 ) {
     val context = LocalContext.current
     val unifiedCopy = rememberUnifiedCopyActivity()
+    val isolatedCopy = rememberIsolatedCopyTabSlices()
+    val sharedDock = LocalSharedBottomDock.current
+    var activityInitialTab by remember { mutableStateOf(BackupActivityTab.UPLOADING) }
     var showSignInDialog by rememberSaveable { mutableStateOf(false) }
     var showTripAlbumSheet by rememberSaveable { mutableStateOf(false) }
     var hasPendingReauth by rememberSaveable { mutableStateOf(false) }
@@ -501,13 +508,17 @@ fun BackupScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var selectedQueueStatusFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var showBackupActionsSheet by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(showBackupActionsSheet, sharedDock) {
+        if (sharedDock != null) sharedDock.activityOverlayOpen = showBackupActionsSheet
+        onDispose { if (sharedDock != null) sharedDock.activityOverlayOpen = false }
+    }
     LaunchedEffect(openBackupActivityNonce) {
         if (openBackupActivityNonce > 0) {
             try {
-                // Wait for workspace/tab switch transition to finish so PixelCopy captures
-                // G-photos Home instead of the outgoing screen.
-                kotlinx.coroutines.delay(320L)
-                androidx.compose.runtime.withFrameNanos {}
+                sharedDock?.requestedActivityTab?.let {
+                    activityInitialTab = it
+                    sharedDock.requestedActivityTab = null
+                }
                 showBackupActionsSheet = true
             } finally {
                 onConsumedOpenBackupActivity()
@@ -592,147 +603,6 @@ fun BackupScreen(
         }
     }
 
-    if (showBackupActionsSheet) {
-        val isScanning = scanState is ScanState.Scanning
-        val activeItems = queue.filter {
-            it.status == UploadStatus.QUEUED ||
-                it.status == UploadStatus.HASHING ||
-                it.status == UploadStatus.CHECKING ||
-                it.status == UploadStatus.UPLOADING ||
-                it.status == UploadStatus.COMMITTING
-        }
-        val totalBytes = queue.sumOf { it.fileSize.coerceAtLeast(0L) }
-        val doneBytes = queue.sumOf { item ->
-            when (item.status) {
-                UploadStatus.COMPLETED, UploadStatus.SKIPPED -> item.fileSize.coerceAtLeast(0L)
-                UploadStatus.UPLOADING, UploadStatus.COMMITTING -> (uploadProgressBytes[item.id] ?: item.bytesUploaded).coerceIn(0L, item.fileSize.coerceAtLeast(0L))
-                else -> 0L
-            }
-        }
-        val progress = if (totalBytes > 0L) (doneBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
-
-        val liveStrip = when {
-            isScanning -> {
-                val scanningState = scanState
-                BackupLiveStripData(
-                    title = "Scanning ${scanningState.currentFolderName}",
-                    subtitle = "${scanningState.filesFound} items found",
-                    progress = 0.5f,
-                    isPaused = false,
-                    accentColor = MaterialTheme.colorScheme.primary,
-                    pauseResumeLabel = "Cancel",
-                    cancelContentDescription = "Cancel scan",
-                    onPauseResume = { confirmCancelScan = true },
-                    onCancel = { confirmCancelScan = true }
-                )
-            }
-            isUploading || isPaused -> {
-                val accent = if (isPaused) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
-                BackupLiveStripData(
-                    title = if (isPaused) "Backup paused · ${(progress * 100).toInt()}%" else "Backing up ${activeItems.size} · ${(progress * 100).toInt()}%",
-                    subtitle = buildString {
-                        append(Formatters.bytes(doneBytes))
-                        append(" / ")
-                        append(Formatters.bytes(totalBytes))
-                        uploadSpeed?.takeIf { !isPaused && it.isNotBlank() }?.let { append(" · $it") }
-                    },
-                    progress = progress,
-                    isPaused = isPaused,
-                    accentColor = accent,
-                    pauseResumeLabel = if (isPaused) "Resume" else "Pause",
-                    cancelContentDescription = "Cancel backup",
-                    onPauseResume = if (isPaused) onResumeBackup else onPauseBackup,
-                    onCancel = { confirmCancelBackup = true }
-                )
-            }
-            else -> null
-        }
-
-        val failedCount = queue.count { it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED }
-        val hasClearable = queue.any {
-            it.status == UploadStatus.COMPLETED || it.status == UploadStatus.SKIPPED ||
-                it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED
-        }
-        val activityItems = queue.take(8).map { item ->
-            val pct = if (item.fileSize > 0L) {
-                (((uploadProgressBytes[item.id] ?: item.bytesUploaded).toFloat() / item.fileSize) * 100).toInt().coerceIn(0, 100)
-            } else 0
-            val (status, statusLabel) = when (item.status) {
-                UploadStatus.COMPLETED -> BackupActivityStatus.COMPLETED to "Done"
-                UploadStatus.SKIPPED -> BackupActivityStatus.COMPLETED to "Backed up"
-                UploadStatus.UPLOADING, UploadStatus.COMMITTING -> BackupActivityStatus.RUNNING to "$pct%"
-                UploadStatus.HASHING, UploadStatus.CHECKING -> BackupActivityStatus.RUNNING to "Checking"
-                UploadStatus.QUEUED -> BackupActivityStatus.QUEUED to "Queued"
-                UploadStatus.FAILED -> BackupActivityStatus.FAILED to "Failed"
-                UploadStatus.STOPPED -> BackupActivityStatus.PAUSED to "Stopped"
-            }
-            BackupActivityRowData(
-                id = item.id,
-                title = item.fileName,
-                subtitle = "${Formatters.bytes(item.fileSize)} · $statusLabel",
-                status = status,
-                progressPct = pct,
-                onClick = {
-                    if (item.status == UploadStatus.FAILED || item.status == UploadStatus.STOPPED) {
-                        onRetryItem(item.id)
-                    }
-                }
-            )
-        }
-
-        BackupAndActivitySheet(
-            subtitle = when {
-                isScanning -> "Scanning folders..."
-                actualIsOffline -> "Offline · Connect to back up"
-                selectedAccount == null -> "No Google account connected"
-                else -> selectedAccount.email
-            },
-            headerActionLabel = "Accounts",
-            onHeaderAction = {
-                showBackupActionsSheet = false
-                onNavigateToAccounts()
-            },
-            primaryActionLabel = "Scan now",
-            primaryActionIsSync = false,
-            primaryActionEnabled = selectedAccount != null && !actualIsOffline && !isScanning,
-            onPrimaryAction = onStartBackup,
-            onPickMedia = {
-                showBackupActionsSheet = false
-                photoPickerLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                )
-            },
-            onPickFiles = {
-                showBackupActionsSheet = false
-                documentPickerLauncher.launch(arrayOf("*/*"))
-            },
-            onAddFolder = {
-                showBackupActionsSheet = false
-                onOpenFolders()
-            },
-            liveStrip = liveStrip,
-            liveStrips = unifiedCopy.liveStrips,
-            secondaryLinkLabel = "Event album",
-            onSecondaryLink = {
-                showBackupActionsSheet = false
-                showTripAlbumSheet = true
-            },
-            activityActionLabel = when {
-                failedCount > 0 -> "Retry ($failedCount)"
-                hasClearable -> "Clear"
-                else -> null
-            },
-            onActivityAction = when {
-                failedCount > 0 -> onRetryFailed
-                hasClearable -> onClearCompleted
-                else -> null
-            },
-            recentItems = (unifiedCopy.recentRows + activityItems).take(12),
-            emptyActivityMessage = "No recent backup activity yet",
-            onDismiss = { showBackupActionsSheet = false }
-        )
-    }
-
     if (showTripAlbumSheet) {
         com.reiux.lumen.ui.components.TripAlbumConfigSheet(
             state = com.reiux.lumen.data.model.TripAlbumSheetState(
@@ -784,9 +654,10 @@ fun BackupScreen(
         else -> null
     }
 
-    GlassScaffold(
+    Box(modifier = modifier.fillMaxSize()) {
+        GlassScaffold(
         backdropScrollActive = { listState.isScrollInProgress },
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection)
             .auroraBackground(),
@@ -949,6 +820,173 @@ fun BackupScreen(
                     onOpenAlbums = { onOpenGalleryTab(GPhotosGalleryTab.ALBUMS) }
                 )
             }
+        }
+    }
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showBackupActionsSheet,
+            enter = androidx.compose.animation.slideInHorizontally(
+                androidx.compose.animation.core.spring(dampingRatio = 0.84f, stiffness = 460f)
+            ) { w -> w / 5 } + fadeIn(androidx.compose.animation.core.tween(180)),
+            exit = androidx.compose.animation.slideOutHorizontally(
+                androidx.compose.animation.core.tween(170)
+            ) { w -> w / 5 } + fadeOut(androidx.compose.animation.core.tween(140))
+        ) {
+            val isScanning = scanState is ScanState.Scanning
+            val activeItems = queue.filter {
+                it.status == UploadStatus.QUEUED ||
+                    it.status == UploadStatus.HASHING ||
+                    it.status == UploadStatus.CHECKING ||
+                    it.status == UploadStatus.UPLOADING ||
+                    it.status == UploadStatus.COMMITTING
+            }
+            val totalBytes = queue.sumOf { it.fileSize.coerceAtLeast(0L) }
+            val doneBytes = queue.sumOf { item ->
+                when (item.status) {
+                    UploadStatus.COMPLETED, UploadStatus.SKIPPED -> item.fileSize.coerceAtLeast(0L)
+                    UploadStatus.UPLOADING, UploadStatus.COMMITTING -> (uploadProgressBytes[item.id] ?: item.bytesUploaded).coerceIn(0L, item.fileSize.coerceAtLeast(0L))
+                    else -> 0L
+                }
+            }
+            val progress = if (totalBytes > 0L) (doneBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
+
+            val gphotosLiveStrips = buildList {
+                if (isScanning) {
+                    val scanningState = scanState
+                    add(
+                        BackupLiveStripData(
+                            title = "Scanning ${scanningState.currentFolderName}",
+                            subtitle = "${scanningState.filesFound} items found",
+                            progress = 0.5f,
+                            isPaused = false,
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            pauseResumeLabel = "Cancel",
+                            cancelContentDescription = "Cancel scan",
+                            onPauseResume = { confirmCancelScan = true },
+                            onCancel = { confirmCancelScan = true }
+                        )
+                    )
+                }
+                if (isUploading || isPaused) {
+                    val accent = if (isPaused) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
+                    add(
+                        BackupLiveStripData(
+                            title = if (isPaused) "Backup paused · ${(progress * 100).toInt()}%" else "Backing up ${activeItems.size} · ${(progress * 100).toInt()}%",
+                            subtitle = buildString {
+                                append(Formatters.bytes(doneBytes))
+                                append(" / ")
+                                append(Formatters.bytes(totalBytes))
+                                uploadSpeed?.takeIf { !isPaused && it.isNotBlank() }?.let { append(" · $it") }
+                            },
+                            progress = progress,
+                            isPaused = isPaused,
+                            accentColor = accent,
+                            pauseResumeLabel = if (isPaused) "Resume" else "Pause",
+                            cancelContentDescription = "Cancel backup",
+                            onPauseResume = if (isPaused) onResumeBackup else onPauseBackup,
+                            onCancel = { confirmCancelBackup = true }
+                        )
+                    )
+                }
+            }
+
+            val failedCount = queue.count { it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED }
+            val hasClearable = queue.any {
+                it.status == UploadStatus.COMPLETED || it.status == UploadStatus.SKIPPED ||
+                    it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED
+            }
+            val activityItems = queue.take(40).map { item ->
+                val pct = if (item.fileSize > 0L) {
+                    (((uploadProgressBytes[item.id] ?: item.bytesUploaded).toFloat() / item.fileSize) * 100).toInt().coerceIn(0, 100)
+                } else 0
+                val (status, statusLabel) = when (item.status) {
+                    UploadStatus.COMPLETED -> BackupActivityStatus.COMPLETED to "Done"
+                    UploadStatus.SKIPPED -> BackupActivityStatus.COMPLETED to "Backed up"
+                    UploadStatus.UPLOADING, UploadStatus.COMMITTING -> BackupActivityStatus.RUNNING to "$pct%"
+                    UploadStatus.HASHING, UploadStatus.CHECKING -> BackupActivityStatus.RUNNING to "Checking"
+                    UploadStatus.QUEUED -> BackupActivityStatus.QUEUED to "Queued"
+                    UploadStatus.FAILED -> BackupActivityStatus.FAILED to "Failed"
+                    UploadStatus.STOPPED -> BackupActivityStatus.PAUSED to "Stopped"
+                }
+                BackupActivityRowData(
+                    id = item.id,
+                    title = item.fileName,
+                    subtitle = "${Formatters.bytes(item.fileSize)} · $statusLabel",
+                    status = status,
+                    progressPct = pct,
+                    onClick = {
+                        if (item.status == UploadStatus.FAILED || item.status == UploadStatus.STOPPED) {
+                            onRetryItem(item.id)
+                        }
+                    }
+                )
+            }
+
+            ActivityCenterScreen(
+                subtitle = when {
+                    isScanning -> "Scanning folders..."
+                    actualIsOffline -> "Offline · Connect to back up"
+                    selectedAccount == null -> "No Google account connected"
+                    else -> selectedAccount.email
+                },
+                initialTab = activityInitialTab,
+                headerActionLabel = "Accounts",
+                onHeaderAction = {
+                    showBackupActionsSheet = false
+                    onNavigateToAccounts()
+                },
+                primaryActionLabel = "Scan now",
+                primaryActionIsSync = false,
+                primaryActionEnabled = selectedAccount != null && !actualIsOffline && !isScanning,
+                onPrimaryAction = onStartBackup,
+                onPickMedia = {
+                    showBackupActionsSheet = false
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                    )
+                },
+                onPickFiles = {
+                    showBackupActionsSheet = false
+                    documentPickerLauncher.launch(arrayOf("*/*"))
+                },
+                onAddFolder = {
+                    showBackupActionsSheet = false
+                    onOpenFolders()
+                },
+                uploading = ActivityTabContent(
+                    liveStrips = gphotosLiveStrips,
+                    recentItems = activityItems,
+                    failedCount = failedCount,
+                    onRetryFailed = onRetryFailed,
+                    hasClearable = hasClearable,
+                    onClear = onClearCompleted,
+                    emptyMessage = "No active or recent uploads"
+                ),
+                downloading = ActivityTabContent(
+                    liveStrips = isolatedCopy.downloadStrips,
+                    recentItems = isolatedCopy.downloadRows,
+                    failedCount = isolatedCopy.downloadFailedCount,
+                    onRetryFailed = isolatedCopy.onRetryDownloads,
+                    hasClearable = isolatedCopy.downloadHasClearable,
+                    onClear = isolatedCopy.onClearDownloads,
+                    emptyMessage = "No active or recent downloads"
+                ),
+                copying = ActivityTabContent(
+                    liveStrips = isolatedCopy.copyStrips,
+                    recentItems = isolatedCopy.copyRows,
+                    failedCount = isolatedCopy.copyFailedCount,
+                    onRetryFailed = isolatedCopy.onRetryCopies,
+                    hasClearable = isolatedCopy.copyHasClearable,
+                    onClear = isolatedCopy.onClearCopies,
+                    emptyMessage = "No active or recent copies"
+                ),
+                secondaryLinkLabel = "Event album",
+                onSecondaryLink = {
+                    showBackupActionsSheet = false
+                    showTripAlbumSheet = true
+                },
+                onBack = { showBackupActionsSheet = false }
+            )
         }
     }
 }

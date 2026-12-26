@@ -289,6 +289,17 @@ class GPhotosCopyEngine(
         store.clear()
     }
 
+    /** Clears finished copy history and (when idle) dismisses the stale finished run card. */
+    fun clearHistory() {
+        if (isRunning) {
+            _state.update { it.copy(history = emptyList()) }
+        } else {
+            _state.update { GPhotosCopyUiState() }
+            ctx = null
+            store.clear()
+        }
+    }
+
     /** Wakes waiting retries or resumes a stalled transfer immediately when connectivity returns. */
     fun onNetworkRestored() {
         networkWakeRequested = true
