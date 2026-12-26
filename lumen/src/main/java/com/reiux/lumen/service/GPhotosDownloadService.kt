@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.reiux.lumen.LumenDownloadStatus
@@ -87,33 +88,85 @@ class GPhotosDownloadService : Service() {
     private fun buildNotification(status: LumenDownloadStatus?): Notification {
         val percent = status?.progressPercent?.coerceIn(0, 100) ?: 0
         val title = if (status == null) {
-            "Downloading from G-photos"
+            "Downloading"
         } else {
-            "Downloading from G-photos · $percent%"
+            "Downloading · $percent%"
         }
         val text = status?.currentFileName
             ?: status?.let { "${it.completedCount} of ${it.totalCount} files" }
             ?: "Preparing…"
         val speed = status?.speedBytesPerSecond?.takeIf { it > 0L }?.let(::formatSpeed)
+        val openIntent = LumenEngine.createLaunchPendingIntent(this, REQUEST_CODE_OPEN)
+
+        if (Build.VERSION.SDK_INT >= 36) {
+            return buildApi36Notification(
+                title = title,
+                text = text,
+                speed = speed,
+                chipText = if (status == null) "DL" else "$percent%",
+                percent = percent,
+                indeterminate = status == null,
+                openIntent = openIntent
+            )
+        }
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(com.reiux.lumen.R.drawable.ic_lumen_notification)
+            .setColor(0xFF7C3AED.toInt())
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            .setGroup(GROUP_KEY)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setProgress(100, percent, status == null)
-            .setContentIntent(
-                LumenEngine.createLaunchPendingIntent(this, REQUEST_CODE_OPEN)
-            )
+            .setContentIntent(openIntent)
             .addExtras(Bundle().apply {
-                // Lets Android 16 promote it to a status chip.
                 putBoolean("android.requestPromotedOngoing", true)
             })
+        if (speed != null) builder.setSubText(speed)
+        return builder.build()
+    }
+
+    @RequiresApi(36)
+    private fun buildApi36Notification(
+        title: String,
+        text: String,
+        speed: String?,
+        chipText: String,
+        percent: Int,
+        indeterminate: Boolean,
+        openIntent: PendingIntent
+    ): Notification {
+        val builder = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(com.reiux.lumen.R.drawable.ic_lumen_notification)
+            .setColor(0xFF7C3AED.toInt())
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setGroup(GROUP_KEY)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            .setProgress(100, percent, indeterminate)
+            .setContentIntent(openIntent)
+            .setShortCriticalText(chipText)
+            .addExtras(Bundle().apply {
+                putBoolean("android.requestPromotedOngoing", true)
+            })
+        if (Build.VERSION.SDK_INT >= 37) {
+            builder.setRequestPromotedOngoing(true)
+        } else {
+            try {
+                builder.javaClass
+                    .getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
+                    .invoke(builder, true)
+            } catch (_: Exception) {}
+        }
         if (speed != null) builder.setSubText(speed)
         return builder.build()
     }
@@ -131,6 +184,7 @@ class GPhotosDownloadService : Service() {
 
     private companion object {
         const val CHANNEL_ID = "lumen_downloads"
+        const val GROUP_KEY = "lumen_downloads"
         const val NOTIFICATION_ID = 1010
         const val REQUEST_CODE_OPEN = 11
     }

@@ -200,6 +200,7 @@ fun HomeScreen(
     onOpenBackupSettings: () -> Unit,
     onOpenCopyStatus: (CopyDirection) -> Unit,
     onOpenAlbums: () -> Unit = {},
+    openBackupActivityNonce: Int = 0,
     viewModel: HomeViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -223,6 +224,9 @@ fun HomeScreen(
 
     var showAllCategoriesSheet by remember { mutableStateOf(false) }
     var showBackupActionsSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(openBackupActivityNonce) {
+        if (openBackupActivityNonce > 0) showBackupActionsSheet = true
+    }
     var confirmCancelBackup by remember { mutableStateOf<String?>(null) }
     var confirmCancelTransfers by remember { mutableStateOf(false) }
 

@@ -194,8 +194,8 @@ fun TeleDriveApp(
     lumenAutoBackupEnabled: Boolean = false,
     onSyncTeleDrive: () -> Unit = {},
     onSyncLumen: () -> Unit = {},
-    liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit) -> Unit)? = null,
-    lumenContent: (@Composable () -> Unit)? = null,
+    liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit, (AppWorkspace) -> Unit) -> Unit)? = null,
+    lumenContent: (@Composable (Int) -> Unit)? = null,
     overlayContent: (@Composable () -> Unit)? = null,
     viewModel: AppViewModel = koinViewModel()
 ) {
@@ -260,6 +260,17 @@ fun TeleDriveApp(
     var activeWorkspace by rememberSaveable { mutableStateOf(AppWorkspace.TELEDRIVE) }
     var topSwitcherVisible by rememberSaveable { mutableStateOf(true) }
     var inTeledriveFullscreen by remember { mutableStateOf(false) }
+    var openTeledriveBackupNonce by remember { mutableIntStateOf(0) }
+    var openLumenBackupNonce by remember { mutableIntStateOf(0) }
+    val onOpenBackupActivity: (AppWorkspace) -> Unit = { target ->
+        activeWorkspace = target
+        topSwitcherVisible = true
+        if (target == AppWorkspace.LUMEN) {
+            openLumenBackupNonce++
+        } else {
+            openTeledriveBackupNonce++
+        }
+    }
     var showLaunchIntro by remember { mutableStateOf(!launchIntroPlayedThisProcess) }
     val appUpdater = LocalAppUpdater.current
     val appUpdateState = appUpdater?.state?.collectAsStateWithLifecycle()?.value
@@ -352,7 +363,8 @@ fun TeleDriveApp(
                                         onSyncTeleDrive = onSyncTeleDrive,
                                         onSyncLumen = onSyncLumen,
                                         backdrop = workspaceBackdrop,
-                                        liveAlertPill = liveAlertPill
+                                        liveAlertPill = liveAlertPill,
+                                        onOpenBackupActivity = onOpenBackupActivity
                                     )
                                 } else if (!hideTopBar && liveAlertPill != null) {
                                     Box(
@@ -362,7 +374,7 @@ fun TeleDriveApp(
                                             .padding(horizontal = 12.dp, vertical = 4.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        liveAlertPill(activeWorkspace) { activeWorkspace = it }
+                                        liveAlertPill(activeWorkspace, { activeWorkspace = it }, onOpenBackupActivity)
                                     }
                                 }
                             }
@@ -381,6 +393,7 @@ fun TeleDriveApp(
                                         onDestinationHandled = onDestinationHandled,
                                         onUpdateRequested = { appUpdater?.openAvailableSheet() },
                                         driveMissing = viewModel.driveMissing,
+                                        openBackupActivityNonce = openTeledriveBackupNonce,
                                         onFullscreenViewerChanged = { inTeledriveFullscreen = it }
                                     )
                                 } else {
@@ -406,10 +419,11 @@ fun TeleDriveApp(
                                                     onDestinationHandled = onDestinationHandled,
                                                     onUpdateRequested = { appUpdater?.openAvailableSheet() },
                                                     driveMissing = viewModel.driveMissing,
+                                                    openBackupActivityNonce = openTeledriveBackupNonce,
                                                     onSwitchToGPhotos = { activeWorkspace = AppWorkspace.LUMEN },
                                                     onFullscreenViewerChanged = { inTeledriveFullscreen = it }
                                                 )
-                                                AppWorkspace.LUMEN -> lumenContent()
+                                                AppWorkspace.LUMEN -> lumenContent(openLumenBackupNonce)
                                             }
                                         }
                                     }
@@ -463,11 +477,20 @@ private fun MainScaffold(
     onDestinationHandled: () -> Unit,
     onUpdateRequested: () -> Unit,
     driveMissing: Flow<Unit>,
+    openBackupActivityNonce: Int = 0,
     onSwitchToGPhotos: (() -> Unit)? = null,
     onFullscreenViewerChanged: (Boolean) -> Unit = {}
 ) {
     val navController = rememberNavController()
     val tabSwitch = remember { TabSwitch() }
+    LaunchedEffect(openBackupActivityNonce) {
+        if (openBackupActivityNonce > 0) {
+            val current = navController.currentDestination
+            if (current?.hasRoute(Route.Home::class) != true) {
+                navigateTopLevel(navController, tabSwitch, TopLevelDestination.HOME.ordinal, TopLevelDestination.HOME)
+            }
+        }
+    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val inFullscreenViewer = currentDestination?.hasRoute(Route.Preview::class) == true ||
@@ -591,6 +614,7 @@ private fun MainScaffold(
                     navController = navController,
                     startDestination = startDestination,
                     tabSwitch = tabSwitch,
+                    openBackupActivityNonce = openBackupActivityNonce,
                     onSwitchToGPhotos = onSwitchToGPhotos,
                     modifier = Modifier
                         .fillMaxSize()
@@ -681,7 +705,8 @@ private fun WorkspaceTopSwitcherBar(
     onSyncTeleDrive: () -> Unit,
     onSyncLumen: () -> Unit,
     backdrop: GlassBackdrop?,
-    liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit) -> Unit)?
+    liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit, (AppWorkspace) -> Unit) -> Unit)?,
+    onOpenBackupActivity: (AppWorkspace) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     // The upload dot only exists while a workspace is uploading; when nothing is running the
@@ -858,7 +883,7 @@ private fun WorkspaceTopSwitcherBar(
                     )
                 }
             }
-            liveAlertPill?.invoke(activeWorkspace, onSelectWorkspace)
+            liveAlertPill?.invoke(activeWorkspace, onSelectWorkspace, onOpenBackupActivity)
         }
     }
 }

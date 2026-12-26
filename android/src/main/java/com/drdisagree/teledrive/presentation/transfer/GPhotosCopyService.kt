@@ -7,7 +7,9 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.drdisagree.teledrive.R
@@ -90,40 +92,104 @@ class GPhotosCopyService : Service() {
         val contentIntent = openApp?.let {
             PendingIntent.getActivity(
                 this,
-                0,
+                REQUEST_CODE_OPEN,
                 it,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         }
-        // One operation, one wording: a copy downloads and uploads at the same time, so the
-        // notification never calls it either.
+        val percent = run?.percent?.coerceIn(0, 100) ?: 0
         val title = when {
             run == null -> "Copying"
             run.paused -> "Copying paused"
-            else -> "Copying · ${run.percent}%"
+            else -> "Copying · $percent%"
         }
         val text = if (run == null) "Preparing…" else "${run.finished} of ${run.total} files"
+        val subText = if (run != null && run.active) {
+            run.currentName ?: run.destination ?: "Waiting…"
+        } else null
+        val chipText = when {
+            run == null -> "Copy"
+            run.paused -> "Paused"
+            else -> "$percent%"
+        }
+
+        if (Build.VERSION.SDK_INT >= 36) {
+            return buildApi36Notification(
+                title = title,
+                text = text,
+                subText = subText,
+                chipText = chipText,
+                percent = percent,
+                indeterminate = run == null || !run.active,
+                contentIntent = contentIntent
+            )
+        }
+
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFF00BFA6.toInt())
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            .setGroup(GROUP_KEY)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (contentIntent != null) builder.setContentIntent(contentIntent)
+        if (subText != null) builder.setSubText(subText)
         if (run != null && run.active) {
-            builder.setProgress(100, run.percent, false)
-            builder.setSubText(run.currentName ?: run.destination ?: "Waiting…")
+            builder.setProgress(100, percent, false)
         } else {
             builder.setProgress(0, 0, true)
         }
         return builder.build()
     }
 
+    @RequiresApi(36)
+    private fun buildApi36Notification(
+        title: String,
+        text: String,
+        subText: String?,
+        chipText: String,
+        percent: Int,
+        indeterminate: Boolean,
+        contentIntent: PendingIntent?
+    ): Notification {
+        val builder = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFF00BFA6.toInt())
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setGroup(GROUP_KEY)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            .setProgress(100, percent, indeterminate)
+            .setShortCriticalText(chipText)
+            .addExtras(Bundle().apply {
+                putBoolean("android.requestPromotedOngoing", true)
+            })
+        if (contentIntent != null) builder.setContentIntent(contentIntent)
+        if (subText != null) builder.setSubText(subText)
+        if (Build.VERSION.SDK_INT >= 37) {
+            builder.setRequestPromotedOngoing(true)
+        } else {
+            try {
+                builder.javaClass
+                    .getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
+                    .invoke(builder, true)
+            } catch (_: Exception) {}
+        }
+        return builder.build()
+    }
+
     private companion object {
         const val CHANNEL_ID = "gphotos_copy"
+        const val GROUP_KEY = "gphotos_copy"
         const val NOTIFICATION_ID = 4102
+        const val REQUEST_CODE_OPEN = 41
     }
 }

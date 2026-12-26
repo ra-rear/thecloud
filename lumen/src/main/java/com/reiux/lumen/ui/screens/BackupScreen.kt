@@ -275,6 +275,7 @@ fun BackupScreen(
     activeAlbumOverride: com.reiux.lumen.data.model.ActiveAlbumOverride? = null,
     onSaveAlbumOverride: (com.reiux.lumen.data.model.ActiveAlbumOverride) -> Unit = {},
     onClearAlbumOverride: () -> Unit = {},
+    openBackupActivityNonce: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -499,6 +500,9 @@ fun BackupScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var selectedQueueStatusFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var showBackupActionsSheet by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(openBackupActivityNonce) {
+        if (openBackupActivityNonce > 0) showBackupActionsSheet = true
+    }
     var showStorageSheet by rememberSaveable { mutableStateOf(false) }
     var confirmCancelBackup by remember { mutableStateOf(false) }
     var confirmCancelScan by remember { mutableStateOf(false) }

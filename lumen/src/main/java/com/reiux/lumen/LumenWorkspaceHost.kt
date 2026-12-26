@@ -118,6 +118,7 @@ fun LumenWorkspaceHost(
     incomingShareUris: List<android.net.Uri> = emptyList(),
     onIncomingShareConsumed: () -> Unit = {},
     onCopyToTeleDrive: ((List<com.reiux.lumen.data.network.GooglePhotosWebItem>, com.reiux.lumen.data.network.GooglePhotosWebAlbum?) -> Unit)? = null,
+    openBackupActivityNonce: Int = 0,
     viewModel: MainViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -234,6 +235,14 @@ fun LumenWorkspaceHost(
                 var showAccountsScreen by rememberSaveable { mutableStateOf(false) }
                 var pendingPickMediaNonce by rememberSaveable { mutableIntStateOf(0) }
                 var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
+
+                LaunchedEffect(openBackupActivityNonce, settings.hasCompletedOnboarding) {
+                    if (openBackupActivityNonce > 0 && settings.hasCompletedOnboarding) {
+                        showDeviceFoldersScreen = false
+                        showAccountsScreen = false
+                        viewModel.selectDestination(NavDestination.BACKUP)
+                    }
+                }
 
                 LaunchedEffect(incomingShareUris, settings.hasCompletedOnboarding) {
                     if (incomingShareUris.isNotEmpty() && settings.hasCompletedOnboarding) {
@@ -552,6 +561,7 @@ fun LumenWorkspaceHost(
                                 viewModel.setActiveAlbumOverride(override.albumTitle, days)
                             },
                             onClearAlbumOverride = { viewModel.clearActiveAlbumOverride() },
+                            openBackupActivityNonce = openBackupActivityNonce,
                             modifier = screenModifier
                         )
 

@@ -31,6 +31,7 @@ data class PersistedCopyRun(
     val album: GooglePhotosWebAlbum?,
     val folderCreated: Boolean,
     val runDir: String,
+    val userPaused: Boolean = false,
     val items: List<PersistedCopyItem>
 )
 
@@ -69,6 +70,7 @@ class GPhotosCopyStore(private val file: File) {
         put("album", run.album?.let(::albumToJson) ?: JSONObject.NULL)
         put("folderCreated", run.folderCreated)
         put("runDir", run.runDir)
+        put("userPaused", run.userPaused)
         put("items", JSONArray().apply { run.items.forEach { put(rowToJson(it)) } })
     }
 
@@ -80,6 +82,7 @@ class GPhotosCopyStore(private val file: File) {
         album = json.optJSONObject("album")?.let(::albumFromJson),
         folderCreated = json.optBoolean("folderCreated"),
         runDir = json.getString("runDir"),
+        userPaused = json.optBoolean("userPaused", false),
         items = json.getJSONArray("items").let { arr ->
             List(arr.length()) { index -> rowFromJson(arr.getJSONObject(index)) }
         }

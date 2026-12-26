@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -262,17 +263,30 @@ class UploadRepository(
                 if (signature == lastSignature) continue
                 lastSignature = signature
                 val json = queueToJson(snapshot).toString()
-                runCatching {
-                    queueStore.parentFile?.mkdirs()
-                    val tmp = File(queueStore.parentFile, "${queueStore.name}.tmp")
-                    tmp.writeText(json)
-                    if (!tmp.renameTo(queueStore)) {
-                        queueStore.delete()
-                        tmp.renameTo(queueStore)
-                    }
-                }
+                writeQueueJsonAtomic(json)
             }
         }
+    }
+
+    private fun writeQueueJsonAtomic(json: String) {
+        runCatching {
+            queueStore.parentFile?.mkdirs()
+            val tmp = File(queueStore.parentFile, "${queueStore.name}.tmp")
+            tmp.writeText(json)
+            if (!tmp.renameTo(queueStore)) {
+                queueStore.delete()
+                tmp.renameTo(queueStore)
+            }
+        }
+    }
+
+    private fun persistQueueSnapshotNow() {
+        val snapshot = synchronized(_queue) { _queue.value }
+        if (snapshot.isEmpty()) {
+            runCatching { if (queueStore.exists()) queueStore.delete() }
+            return
+        }
+        writeQueueJsonAtomic(queueToJson(snapshot).toString())
     }
 
     fun pruneQueuedItemsForDisabledFolders(disabledFolders: List<com.reiux.lumen.data.model.BackupFolder>) {
@@ -679,6 +693,7 @@ class UploadRepository(
         }
 
         if (enqueuedCount > 0) {
+            persistQueueSnapshotNow()
             LumenLogger.i("UploadEngine") {
                 "Enqueued $enqueuedCount files for ${LumenLogger.redact(account.email)} (${totalBytes / (1024 * 1024)}MB total). Total queue size: $newQueueSize"
             }
@@ -2337,13 +2352,31 @@ class UploadRepository(
         }
         _queue.value = alive
         LumenLogger.i("UploadEngine") { "Restored ${alive.size} uploads after a restart" }
-        val account = accountRepository?.selectedAccount?.value ?: return
         if (alive.any { it.status == UploadStatus.QUEUED }) {
-            startQueue(
-                account,
-                settingsRepository.settings.value.storageSaverQuality,
-                settingsRepository.settings.value.useQuota
-            )
+            val repo = accountRepository ?: return
+            val immediateAccount = repo.selectedAccount.value ?: repo.accounts.value.firstOrNull()
+            if (immediateAccount != null) {
+                startQueue(
+                    immediateAccount,
+                    settingsRepository.settings.value.storageSaverQuality,
+                    settingsRepository.settings.value.useQuota
+                )
+            } else {
+                scope.launch {
+                    val account = repo.accounts
+                        .firstOrNull { it.isNotEmpty() }
+                        ?.let { list -> repo.selectedAccount.value ?: list.first() }
+                        ?: return@launch
+                    if (synchronized(_queue) { _queue.value.any { it.status == UploadStatus.QUEUED } }) {
+                        LumenLogger.i("UploadEngine") { "Auto-resuming restored uploads after account loaded" }
+                        startQueue(
+                            account,
+                            settingsRepository.settings.value.storageSaverQuality,
+                            settingsRepository.settings.value.useQuota
+                        )
+                    }
+                }
+            }
         }
     }
 

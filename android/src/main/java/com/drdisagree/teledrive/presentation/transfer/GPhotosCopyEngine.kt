@@ -322,7 +322,6 @@ class GPhotosCopyEngine(
         }
 
         val dir = File(File(context.filesDir, ROOT_DIR), runId.toString()).apply { mkdirs() }
-        com.reiux.lumen.util.TransferLabel.active = "Copying"
         val sourceItems = LinkedHashMap<String, GooglePhotosWebItem>()
         items.forEach { sourceItems[it.mediaKey] = it }
         ctx = RunContext(
@@ -1149,6 +1148,7 @@ class GPhotosCopyEngine(
             album = c.album,
             folderCreated = c.folderCreated,
             runDir = c.runDir.absolutePath,
+            userPaused = paused,
             items = run.items.mapNotNull { row ->
                 val item = c.sourceItems[row.key] ?: return@mapNotNull null
                 PersistedCopyItem(
@@ -1224,11 +1224,33 @@ class GPhotosCopyEngine(
                 items = items
             )
         )
+        // Auto-resume interrupted runs that the user did not explicitly pause.
+        if (resumable && !saved.userPaused) {
+            scope.launch {
+                val accounts = accountRepository.accounts.value
+                val ready = accounts.isNotEmpty() ||
+                    accountRepository.accounts.first { it.isNotEmpty() }.isNotEmpty()
+                if (!ready || isRunning) return@launch
+                if (accountRepository.selectedAccount.value == null) {
+                    accountRepository.accounts.value.firstOrNull()?.let {
+                        accountRepository.selectAccount(it.email)
+                    }
+                }
+                if (resume()) {
+                    LumenLogger.i(TAG) { "Auto-resumed interrupted G-photos copy run ${saved.id}" }
+                    runCatching {
+                        androidx.core.content.ContextCompat.startForegroundService(
+                            context,
+                            android.content.Intent(context, GPhotosCopyService::class.java)
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private suspend fun finishRun() {
         withContext(NonCancellable) {
-            com.reiux.lumen.util.TransferLabel.active = null
             itemTransferIds.values.toList().forEach { id ->
                 runCatching { transferRepository.cancel(id) }
             }

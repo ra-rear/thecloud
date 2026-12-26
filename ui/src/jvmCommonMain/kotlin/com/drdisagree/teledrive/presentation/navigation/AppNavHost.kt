@@ -49,6 +49,7 @@ fun AppNavHost(
     tabSwitch: TabSwitch,
     modifier: Modifier = Modifier,
     verticalTabMotion: Boolean = false,
+    openBackupActivityNonce: Int = 0,
     onSwitchToGPhotos: (() -> Unit)? = null
 ) {
     val currentEntry by navController.currentBackStackEntryAsState()
@@ -137,7 +138,8 @@ fun AppNavHost(
                             TopLevelDestination.HOME.ordinal,
                             TopLevelDestination.GALLERY
                         )
-                    }
+                    },
+                    openBackupActivityNonce = openBackupActivityNonce
                 )
             }
         }

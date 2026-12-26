@@ -413,6 +413,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             }
 
             val copyUi by gphotosCopy.state.collectAsStateWithLifecycle()
+            val uploadCopyUi by gphotosUpload.state.collectAsStateWithLifecycle()
 
             // Crash report from a previous run, if any: shown once (Copy / Share file /
             // Dismiss) from overlayContent below and consumed by whichever action is taken.
@@ -482,37 +483,18 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 Toast.makeText(this@MainActivity, "Auto Backup disabled (G-photos)", Toast.LENGTH_SHORT).show()
                             }
                         },
-                        liveAlertPill = { activeWorkspace, onSwitchWorkspace ->
-                            UnifiedLiveIsland(
-                                activeWorkspace = activeWorkspace,
-                                onSwitchWorkspace = onSwitchWorkspace,
+                        liveAlertPill = { _, _, onOpenBackupActivity ->
+                            TopActivityPills(
                                 teledriveTransfers = tdActiveTransfers,
                                 teledrivePausedTransfers = tdPausedTransfers,
                                 lumenStatus = lumenLiveStatus,
                                 lumenDownloadStatus = lumenDownloadStatus,
                                 gphotosCopyRun = copyUi.run,
-                                onCancelLumenDownload = { LumenDownloadTracker.requestCancel() },
-                                onPauseTeledrive = {
-                                    GPhotosCopyHolder.current()?.setPaused(true)
-                                    scope.launch(Dispatchers.IO) { transferRepository.pauseAll() }
-                                },
-                                onResumeTeledrive = {
-                                    GPhotosCopyHolder.current()?.setPaused(false)
-                                    scope.launch(Dispatchers.IO) {
-                                        transferRepository.resumeAll()
-                                        val allowMetered = settingsRepository.preferences.first().allowMeteredTransfers
-                                        transferScheduler.kick(allowMetered)
-                                    }
-                                },
-                                onCancelTeledrive = {
-                                    confirmCancelTransfers = true
-                                },
-                                onPauseLumen = { lumenEngine.pauseUploads() },
-                                onResumeLumen = { lumenEngine.resumeUploads() },
-                                onCancelLumen = { confirmCancelLumen = true }
+                                gphotosUploadCopyRun = uploadCopyUi.run,
+                                onOpenBackupActivity = onOpenBackupActivity
                             )
                         },
-                        lumenContent = {
+                        lumenContent = { openLumenBackupNonce ->
                             CompositionLocalProvider(
                                 LocalGPhotosVideoPlayer provides { req, mod ->
                                     val client = remember(req.accountEmail) {
@@ -553,7 +535,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                     onIncomingShareConsumed = { gphotosShareUris.value = emptyList() },
                                     onCopyToTeleDrive = { items, album ->
                                         copyRequest = GPhotosCopyRequest(items, album)
-                                    }
+                                    },
+                                    openBackupActivityNonce = openLumenBackupNonce
                                 )
                             }
                         },
