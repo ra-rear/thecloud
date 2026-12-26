@@ -30,7 +30,6 @@ kotlin {
                 api(libs.androidx.paging.common)
                 api(libs.androidx.room.runtime)
                 api(libs.androidx.room.paging)
-                api(libs.androidx.sqlite.bundled)
                 api(libs.androidx.datastore.preferences.core)
             }
         }
@@ -42,10 +41,14 @@ kotlin {
         }
         named("androidMain") {
             dependsOn(jvmCommonMain)
+            dependencies {
+                api(libs.androidx.sqlite.framework)
+            }
         }
         named("desktopMain") {
             dependsOn(jvmCommonMain)
             dependencies {
+                api(libs.androidx.sqlite.bundled)
                 implementation(libs.tdlight.java)
                 // Pick the native for the host so cross-platform packages do not
                 // carry a second, unused native set (Windows: Linux natives, and

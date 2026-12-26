@@ -74,8 +74,10 @@ kotlin {
 }
 
 val composeResourcesWithLegacyCodes = tasks.register<Sync>("composeResourcesWithLegacyCodes") {
-    from("src/commonMain/composeResources")
-    from("src/commonMain/composeResources/values-id") { into("values-in") }
+    from("src/commonMain/composeResources") {
+        // Keep English strings + drawables only (matches android localeFilters = ["en"] and saves ~1.4 MB).
+        include("values/**", "drawable/**")
+    }
     into(layout.buildDirectory.dir("generated/composeResourcesWithLegacyCodes"))
 }
 
