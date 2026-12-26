@@ -1,7 +1,10 @@
 package com.reiux.lumen.util
 
+import android.content.ContentValues
 import android.content.Context
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -33,6 +36,8 @@ object CrashLogManager {
     private var appContextRef: Context? = null
 
     fun crashDir(context: Context): File = File(context.filesDir, "crash_logs")
+
+    private const val PUBLIC_CRASH_RELATIVE_DIR = "thecloud/log"
 
     /**
      * Installs the global handler. Safe to call multiple times and safe to call before
@@ -80,6 +85,52 @@ object CrashLogManager {
             )
             file.writeText(report)
             pruneOldReports(dir)
+            writePublicCrashReport(context, "crash_$stamp.log", report)
+        }
+    }
+
+    /**
+     * Also saves the crash report straight to `Documents/thecloud/log/` in shared storage
+     * so users can grab the log immediately without having to relaunch the app.
+     * Uses MediaStore on Android 10+ (works without MANAGE_EXTERNAL_STORAGE) and falls back
+     * to direct File IO if permitted.
+     */
+    private fun writePublicCrashReport(context: Context, fileName: String, report: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val savedViaMediaStore = runCatching {
+                val resolver = context.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                    put(
+                        MediaStore.MediaColumns.RELATIVE_PATH,
+                        "${Environment.DIRECTORY_DOCUMENTS}/$PUBLIC_CRASH_RELATIVE_DIR/"
+                    )
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(
+                    MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                    values
+                ) ?: return@runCatching false
+                resolver.openOutputStream(uri)?.use { out ->
+                    out.write(report.toByteArray(Charsets.UTF_8))
+                } ?: return@runCatching false
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                true
+            }.getOrDefault(false)
+            if (savedViaMediaStore) return
+        }
+
+        // Direct File fallback (Android 9 or when MANAGE_EXTERNAL_STORAGE is granted)
+        runCatching {
+            val publicDir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+                PUBLIC_CRASH_RELATIVE_DIR
+            ).apply { mkdirs() }
+            File(publicDir, fileName).writeText(report)
+            pruneOldReports(publicDir)
         }
     }
 
