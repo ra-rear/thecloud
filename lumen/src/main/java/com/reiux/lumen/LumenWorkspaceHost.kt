@@ -429,6 +429,7 @@ fun LumenWorkspaceHost(
                 val accounts by viewModel.accounts.collectAsStateWithLifecycle()
                 val remoteAlbums by viewModel.remoteAlbums.collectAsStateWithLifecycle()
                 val isUploading by viewModel.isUploading.collectAsStateWithLifecycle()
+                var wasUploading by remember { mutableStateOf(false) }
                 var cachedMediaCounts by remember { mutableStateOf(com.reiux.lumen.data.repository.CachedMediaCounts(0, 0, 0)) }
                 LaunchedEffect(selectedAccount?.email, isUploading) {
                     val email = selectedAccount?.email
@@ -437,6 +438,10 @@ fun LumenWorkspaceHost(
                     } else {
                         com.reiux.lumen.data.repository.CachedMediaCounts(0, 0, 0)
                     }
+                    if (wasUploading && !isUploading && !email.isNullOrBlank()) {
+                        galleryViewModel.refreshQuotaIfNeeded(forceCounts = true)
+                    }
+                    wasUploading = isUploading
                 }
                 val isPaused by viewModel.isPaused.collectAsStateWithLifecycle()
                 val currentItem by viewModel.currentUploadingItem.collectAsStateWithLifecycle()
@@ -522,23 +527,27 @@ fun LumenWorkspaceHost(
                             onClearAddAccountError = { viewModel.clearAddAccountError() },
                             onClearBlock = { viewModel.clearAccountBlock() },
                             galleryQuota = galleryState.quota,
-                            loadedPhotosCount = if (galleryState.rawItems.isNotEmpty()) {
-                                galleryState.rawItems.count { !it.isVideo }
-                            } else {
-                                maxOf(galleryState.cachedPhotosCount, cachedMediaCounts.photos)
+                            libraryCounts = galleryState.libraryCounts,
+                            isCountingLibrary = galleryState.isCountingLibrary,
+                            countingProgress = galleryState.countingProgress,
+                            loadedPhotosCount = when {
+                                galleryState.libraryCounts != null -> galleryState.libraryCounts!!.photosCount
+                                galleryState.rawItems.isNotEmpty() -> galleryState.rawItems.count { !it.isVideo }
+                                else -> maxOf(galleryState.cachedPhotosCount, cachedMediaCounts.photos)
                             },
-                            loadedVideosCount = if (galleryState.rawItems.isNotEmpty()) {
-                                galleryState.rawItems.count { it.isVideo }
-                            } else {
-                                maxOf(galleryState.cachedVideosCount, cachedMediaCounts.videos)
+                            loadedVideosCount = when {
+                                galleryState.libraryCounts != null -> galleryState.libraryCounts!!.videosCount
+                                galleryState.rawItems.isNotEmpty() -> galleryState.rawItems.count { it.isVideo }
+                                else -> maxOf(galleryState.cachedVideosCount, cachedMediaCounts.videos)
                             },
                             loadedAlbumsCount = galleryState.albums.size,
-                            hasMoreGalleryItems = if (galleryState.rawItems.isNotEmpty()) {
-                                galleryState.nextPageId != null
-                            } else {
-                                galleryState.cachedHasMoreItems
+                            hasMoreGalleryItems = when {
+                                galleryState.libraryCounts != null -> !galleryState.libraryCounts!!.isExact
+                                galleryState.rawItems.isNotEmpty() -> galleryState.nextPageId != null
+                                else -> galleryState.cachedHasMoreItems
                             },
-                            onRequestQuotaRefresh = { galleryViewModel.refreshQuotaIfNeeded() },
+                            onRequestQuotaRefresh = { galleryViewModel.refreshQuotaIfNeeded(forceCounts = false) },
+                            onForceRefreshStorage = { galleryViewModel.refreshQuotaIfNeeded(forceCounts = true) },
                             onOpenFolders = {
                                 viewModel.selectDestination(NavDestination.FOLDERS)
                                 showDeviceFoldersScreen = true

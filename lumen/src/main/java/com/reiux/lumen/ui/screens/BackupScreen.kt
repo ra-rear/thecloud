@@ -183,6 +183,7 @@ import com.reiux.lumen.data.model.AuthFailureKind
 import com.reiux.lumen.data.model.GoogleAccount
 import com.reiux.lumen.data.model.UploadItem
 import com.reiux.lumen.data.model.UploadStatus
+import com.reiux.lumen.data.network.GPhotosLibraryCounts
 import com.reiux.lumen.data.network.GooglePhotosQuota
 import com.reiux.lumen.ui.GPhotosExploreSection
 import com.reiux.lumen.ui.GPhotosGalleryTab
@@ -268,11 +269,15 @@ fun BackupScreen(
     accountBlock: AccountBlock? = null,
     onClearBlock: () -> Unit = {},
     galleryQuota: GooglePhotosQuota? = null,
+    libraryCounts: GPhotosLibraryCounts? = null,
+    isCountingLibrary: Boolean = false,
+    countingProgress: GPhotosLibraryCounts? = null,
     loadedPhotosCount: Int = 0,
     loadedVideosCount: Int = 0,
     loadedAlbumsCount: Int = 0,
     hasMoreGalleryItems: Boolean = false,
     onRequestQuotaRefresh: () -> Unit = {},
+    onForceRefreshStorage: () -> Unit = {},
     onOpenFolders: () -> Unit = {},
     onOpenGalleryTab: (GPhotosGalleryTab) -> Unit = {},
     onOpenExploreSection: (GPhotosExploreSection) -> Unit = {},
@@ -625,10 +630,14 @@ fun BackupScreen(
         GPhotosStorageSheet(
             accountEmail = selectedAccount?.email,
             quota = galleryQuota,
+            libraryCounts = libraryCounts,
+            isCounting = isCountingLibrary,
+            countingProgress = countingProgress,
             photosCount = loadedPhotosCount,
             videosCount = loadedVideosCount,
             albumsCount = loadedAlbumsCount,
             hasMoreItems = hasMoreGalleryItems,
+            onRefresh = onForceRefreshStorage,
             onOpenPhotos = {
                 showStorageSheet = false
                 onOpenGalleryTab(GPhotosGalleryTab.PHOTOS)
@@ -636,6 +645,10 @@ fun BackupScreen(
             onOpenVideos = {
                 showStorageSheet = false
                 onOpenGalleryTab(GPhotosGalleryTab.VIDEOS)
+            },
+            onOpenArchive = {
+                showStorageSheet = false
+                onOpenExploreSection(GPhotosExploreSection.ARCHIVE)
             },
             onOpenAlbums = {
                 showStorageSheet = false
@@ -785,10 +798,13 @@ fun BackupScreen(
                 }
             }
 
-            // 2. Storage Bubbles Card (Photos, Videos, More)
+            // 2. Storage Bubbles Card (Photos, Videos, All storage pill)
             item(key = "storage-bubbles") {
                 GPhotosStorageBubblesCard(
                     quota = galleryQuota,
+                    libraryCounts = libraryCounts,
+                    isCounting = isCountingLibrary,
+                    countingProgress = countingProgress,
                     photosCount = loadedPhotosCount,
                     videosCount = loadedVideosCount,
                     hasMoreItems = hasMoreGalleryItems,
@@ -1431,6 +1447,9 @@ private data class GPhotosBubbleSlot(
 @Composable
 private fun GPhotosStorageBubblesCard(
     quota: GooglePhotosQuota?,
+    libraryCounts: GPhotosLibraryCounts?,
+    isCounting: Boolean,
+    countingProgress: GPhotosLibraryCounts?,
     photosCount: Int,
     videosCount: Int,
     hasMoreItems: Boolean,
@@ -1438,9 +1457,31 @@ private fun GPhotosStorageBubblesCard(
     onOpenVideos: () -> Unit,
     onOpenMore: () -> Unit
 ) {
-    val totalLoaded = photosCount + videosCount
-    val suffix = if (hasMoreItems && totalLoaded > 0) "+" else ""
-    val countLabel = if (totalLoaded > 0) "$totalLoaded$suffix files" else null
+    val activeCounts = when {
+        libraryCounts?.isExact == true -> libraryCounts
+        countingProgress != null && countingProgress.totalCount > 0 -> countingProgress
+        libraryCounts != null -> libraryCounts
+        else -> null
+    }
+    val displayPhotos = activeCounts?.photosCount ?: photosCount
+    val displayVideos = activeCounts?.videosCount ?: videosCount
+    val totalLoaded = displayPhotos + displayVideos
+    val isExact = activeCounts?.isExact == true
+    val showLiveCounting = isCounting && !isExact
+    val numFmt = remember { java.text.NumberFormat.getIntegerInstance() }
+    fun fmtCount(n: Int): String = numFmt.format(n)
+    val suffix = when {
+        isExact -> ""
+        showLiveCounting -> "…"
+        hasMoreItems && totalLoaded > 0 -> "+"
+        else -> ""
+    }
+    val countLabel = when {
+        totalLoaded > 0 && showLiveCounting -> "Counting ${fmtCount(totalLoaded)}…"
+        totalLoaded > 0 -> "${fmtCount(totalLoaded)}$suffix files"
+        showLiveCounting -> "Counting…"
+        else -> null
+    }
     val headerTitle = if (quota != null) {
         "Storage · ${Formatters.bytes(quota.usedByPhotosBytes)}"
     } else {
@@ -1454,22 +1495,37 @@ private fun GPhotosStorageBubblesCard(
         else -> "Quota details"
     }
 
-    // Proportional bubble sizing based on actual loaded counts (biggest category = biggest bubble).
-    val maxCount = maxOf(photosCount, videosCount, 1).toFloat()
+    // Proportional bubble sizing based on actual counts (biggest category = biggest bubble).
+    val maxCount = maxOf(displayPhotos, displayVideos, 1).toFloat()
     fun diameterFor(count: Int, fallback: Dp): Dp {
         if (totalLoaded <= 0) return fallback
         val ratio = kotlin.math.sqrt((count.coerceAtLeast(0) / maxCount).toDouble()).toFloat()
         return (76f + 46f * ratio).dp
     }
-    val photosD = diameterFor(photosCount, 118.dp)
-    val videosD = diameterFor(videosCount, 98.dp)
+    val photosD = diameterFor(displayPhotos, 118.dp)
+    val videosD = diameterFor(displayVideos, 98.dp)
     val bubbleInk = Color(0xFF0B1220)
+
+    val photosSub = when {
+        activeCounts != null && activeCounts.inlinePhotosBytes > 0L ->
+            "${fmtCount(displayPhotos)}$suffix · ${Formatters.bytes(activeCounts.inlinePhotosBytes)}"
+        totalLoaded > 0 -> "${fmtCount(displayPhotos)}$suffix"
+        showLiveCounting -> "…"
+        else -> "Browse"
+    }
+    val videosSub = when {
+        activeCounts != null && activeCounts.inlineVideosBytes > 0L ->
+            "${fmtCount(displayVideos)}$suffix · ${Formatters.bytes(activeCounts.inlineVideosBytes)}"
+        totalLoaded > 0 -> "${fmtCount(displayVideos)}$suffix"
+        showLiveCounting -> "…"
+        else -> "Browse"
+    }
 
     val bubbles = listOf(
         GPhotosBubbleSlot(
             0.30f, 0.48f, photosD,
             "Photos",
-            if (totalLoaded > 0) "$photosCount$suffix" else "Browse",
+            photosSub,
             Icons.Rounded.Photo,
             Color(0xFFE0F2FE), Color(0xFF7DD3FC),
             onClick = onOpenPhotos
@@ -1477,7 +1533,7 @@ private fun GPhotosStorageBubblesCard(
         GPhotosBubbleSlot(
             0.73f, 0.50f, videosD,
             "Videos",
-            if (totalLoaded > 0) "$videosCount$suffix" else "Browse",
+            videosSub,
             Icons.Rounded.Videocam,
             Color(0xFFF3E8FF), Color(0xFFC4B5FD),
             onClick = onOpenVideos

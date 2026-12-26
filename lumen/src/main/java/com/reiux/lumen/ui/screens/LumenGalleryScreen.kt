@@ -1167,10 +1167,36 @@ fun LumenGalleryScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Text(
-                            "Google Photos: ${Formatters.bytes(q.usedByPhotosBytes)}",
+                            "Google Photos quota: ${Formatters.bytes(q.usedByPhotosBytes)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        val activeCounts = when {
+                            state.isCountingLibrary && state.countingProgress != null -> state.countingProgress
+                            state.libraryCounts != null -> state.libraryCounts
+                            else -> null
+                        }
+                        if (activeCounts != null) {
+                            val numFmt = remember { java.text.NumberFormat.getIntegerInstance() }
+                            val suffix = if (activeCounts.isExact && !state.isCountingLibrary) "" else "…"
+                            Text(
+                                buildString {
+                                    append("${numFmt.format(activeCounts.photosCount)}$suffix photos · ")
+                                    append("${numFmt.format(activeCounts.videosCount)}$suffix videos")
+                                    if (activeCounts.archivedCount > 0) {
+                                        append(" · ${numFmt.format(activeCounts.archivedCount)} archived")
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else if (state.isCountingLibrary) {
+                            Text(
+                                "Counting items from Google Photos…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             },
