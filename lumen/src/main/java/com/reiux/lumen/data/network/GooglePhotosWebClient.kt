@@ -144,6 +144,25 @@ data class GPhotosLibraryCounts(
     val hasResumableCheckpoint: Boolean get() = !isExact && resumeCursor != null
 }
 
+data class GPhotosDashboardSummary(
+    val photosCount: Int,
+    val photosPlus: Boolean = false,
+    val videosCount: Int? = null,
+    val videosPlus: Boolean = false,
+    val fetchedAtMs: Long = 0L
+) {
+    val formattedPhotos: String
+        get() = "${java.text.NumberFormat.getIntegerInstance().format(photosCount)}${if (photosPlus) "+" else ""}"
+
+    val formattedVideos: String?
+        get() = videosCount?.let {
+            "${java.text.NumberFormat.getIntegerInstance().format(it)}${if (videosPlus) "+" else ""}"
+        }
+
+    val combinedCount: Int get() = photosCount + (videosCount ?: 0)
+    val anyPlus: Boolean get() = photosPlus || videosPlus
+}
+
 internal data class CountPageDelta(
     val photos: Int,
     val videos: Int,
@@ -886,6 +905,46 @@ class GooglePhotosWebClient(context: Context) {
         }
         return parseStorageQuota(data)
     }
+
+    /**
+     * Single lightweight GET to `myaccount.google.com/dashboard?hl=en` using the account's
+     * existing `.google.com` session cookies. Returns Google's own rough combined/split
+     * estimate (e.g., `40,000+ photos`) instantaneously without scanning library pages.
+     * Silently returns `null` if redirected to login or if the card markup is unavailable.
+     */
+    suspend fun fetchDashboardPhotoSummary(account: GoogleAccount): GPhotosDashboardSummary? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val client = httpClientFor(account.email).newBuilder()
+                    .callTimeout(6, TimeUnit.SECONDS)
+                    .connectTimeout(5, TimeUnit.SECONDS)
+                    .readTimeout(5, TimeUnit.SECONDS)
+                    .build()
+                val req = Request.Builder()
+                    .url("https://myaccount.google.com/dashboard?hl=en")
+                    .get()
+                    .header("User-Agent", WEB_USER_AGENT)
+                    .header("Accept-Language", "en-US,en;q=0.9")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    val finalHost = resp.request.url.host.lowercase()
+                    if (!resp.isSuccessful || finalHost.contains("accounts.google.")) {
+                        if (LumenLogger.isVerboseEnabled) {
+                            LumenLogger.d(TAG) { "Dashboard skipped: http=${resp.code} host=$finalHost" }
+                        }
+                        return@runCatching null
+                    }
+                    val html = resp.body?.string().orEmpty()
+                    val parsed = parseDashboardPhotoSummary(html)
+                    if (LumenLogger.isVerboseEnabled) {
+                        LumenLogger.d(TAG) {
+                            "Dashboard parsed: photos=${parsed?.formattedPhotos} videos=${parsed?.formattedVideos} len=${html.length}"
+                        }
+                    }
+                    parsed?.copy(fetchedAtMs = System.currentTimeMillis())
+                }
+            }.getOrNull()
+        }
 
     /**
      * Lightweight, **resumable**, and **incremental** metadata-only counter (`lcxiM` at 500 items/page):
@@ -1660,6 +1719,64 @@ class GooglePhotosWebClient(context: Context) {
             val digest = MessageDigest.getInstance("SHA-256").digest(email.trim().lowercase().toByteArray())
             return "acc_" + digest.take(12).joinToString("") { "%02x".format(it) }
         }
+
+    internal fun parseDashboardPhotoSummary(rawHtml: String): GPhotosDashboardSummary? {
+        if (rawHtml.isBlank()) return null
+        // Normalize HTML entities, non-breaking spaces, and JS-escaped quotes/slashes.
+        val normalized = rawHtml
+            .replace("&nbsp;", " ")
+            .replace("&#160;", " ")
+            .replace("\u00A0", " ")
+            .replace("\u202F", " ")
+            .replace("\\u003d", "=")
+            .replace("\\u0026", "&")
+            .replace("\\\"", "\"")
+
+        val anchors = listOf("photos.google.com", "Google Photos", "\"Photos\"")
+        val windows = mutableListOf<String>()
+        for (anchor in anchors) {
+            var idx = normalized.indexOf(anchor, ignoreCase = true)
+            var hits = 0
+            while (idx >= 0 && hits < 8) {
+                val start = (idx - 120).coerceAtLeast(0)
+                val end = (idx + 700).coerceAtMost(normalized.length)
+                windows.add(normalized.substring(start, end))
+                idx = normalized.indexOf(anchor, idx + anchor.length, ignoreCase = true)
+                hits++
+            }
+        }
+        if (windows.isEmpty()) return null
+
+        val photosRegex = Regex(
+            """(\d{1,3}(?:[,.\s]\d{3})+|\d{1,8})\s*(\+)?\s*(?:photos?|items?)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        val videosRegex = Regex(
+            """(\d{1,3}(?:[,.\s]\d{3})+|\d{1,8})\s*(\+)?\s*videos?\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        fun parseNum(raw: String): Int? =
+            raw.replace(Regex("[,\\s.]"), "").toIntOrNull()?.takeIf { it in 1..50_000_000 }
+
+        for (window in windows) {
+            // Strip HTML tags so e.g. `<span>40,000+</span> photos` reads cleanly as `40,000+ photos`.
+            val text = window.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ")
+            val pMatch = photosRegex.find(text) ?: continue
+            val pCount = parseNum(pMatch.groupValues[1]) ?: continue
+            val pPlus = pMatch.groupValues[2] == "+"
+            val vMatch = videosRegex.find(text)
+            val vCount = vMatch?.let { parseNum(it.groupValues[1]) }
+            val vPlus = vMatch?.groupValues?.getOrNull(2) == "+"
+            return GPhotosDashboardSummary(
+                photosCount = pCount,
+                photosPlus = pPlus,
+                videosCount = vCount,
+                videosPlus = vPlus
+            )
+        }
+        return null
+    }
 
     internal fun parseStorageQuota(data: JSONArray?): GooglePhotosQuota? {
         val qArr = data?.optJSONArray(6) ?: return null

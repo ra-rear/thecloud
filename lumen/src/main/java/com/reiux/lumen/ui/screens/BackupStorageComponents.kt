@@ -43,6 +43,7 @@ import com.drdisagree.teledrive.presentation.components.auroraBorder
 import com.drdisagree.teledrive.presentation.components.auroraCardColor
 import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
 import com.reiux.lumen.R
+import com.reiux.lumen.data.network.GPhotosDashboardSummary
 import com.reiux.lumen.data.network.GPhotosLibraryCounts
 import com.reiux.lumen.data.network.GooglePhotosQuota
 import java.text.NumberFormat
@@ -52,6 +53,7 @@ import java.text.NumberFormat
 internal fun GPhotosStorageSheet(
     accountEmail: String?,
     quota: GooglePhotosQuota?,
+    dashboardSummary: GPhotosDashboardSummary? = null,
     libraryCounts: GPhotosLibraryCounts?,
     isCounting: Boolean,
     countingProgress: GPhotosLibraryCounts?,
@@ -72,11 +74,12 @@ internal fun GPhotosStorageSheet(
         libraryCounts != null -> libraryCounts
         else -> null
     }
-    val displayPhotos = activeCounts?.photosCount ?: photosCount
-    val displayVideos = activeCounts?.videosCount ?: videosCount
+    val dash = if (activeCounts?.isExact != true && !isCounting) dashboardSummary else null
+    val displayPhotos = if (dash != null) dash.photosCount else (activeCounts?.photosCount ?: photosCount)
+    val displayVideos = if (dash != null) (dash.videosCount ?: 0) else (activeCounts?.videosCount ?: videosCount)
     val displayArchived = activeCounts?.archivedCount ?: 0
     val isExact = activeCounts?.isExact == true && !isCounting
-    val showPartial = (displayPhotos + displayVideos) > 0 && !isExact
+    val showPartial = (displayPhotos + displayVideos) > 0 && !isExact && dash == null
     val numFmt = remember { NumberFormat.getIntegerInstance() }
     val statusNote = when {
         isCounting && countingProgress != null && countingProgress.totalCount > 0 ->
@@ -87,6 +90,8 @@ internal fun GPhotosStorageSheet(
             val extra = if (displayArchived > 0) " (${numFmt.format(displayArchived)} archived)" else ""
             "Exact count · ${numFmt.format(total)} total$extra · fast incremental updates"
         }
+        dash != null ->
+            "Google Dashboard estimate (~${numFmt.format(dash.combinedCount)}${if (dash.anyPlus) "+" else ""}) · may round or double-count albums. Tap refresh for exact split."
         activeCounts?.hasResumableCheckpoint == true ->
             "Paused at ${numFmt.format(activeCounts.totalWithArchiveCount)} · tap refresh to resume"
         hasMoreItems && (displayPhotos + displayVideos) > 0 ->
@@ -244,7 +249,9 @@ internal fun GPhotosStorageSheet(
                 else -> ""
             }
             val photosDetail = buildString {
-                if (displayPhotos > 0 || isExact) {
+                if (dash != null) {
+                    append("~${dash.formattedPhotos} items (Google estimate)")
+                } else if (displayPhotos > 0 || isExact) {
                     append("${numFmt.format(displayPhotos)}$suffix items")
                     if (activeCounts != null && activeCounts.inlinePhotosBytes > 0L) {
                         append(" · ${Formatters.bytes(activeCounts.inlinePhotosBytes)}")
@@ -254,7 +261,11 @@ internal fun GPhotosStorageSheet(
                 }
             }
             val videosDetail = buildString {
-                if (displayVideos > 0 || isExact) {
+                if (dash?.formattedVideos != null) {
+                    append("~${dash.formattedVideos} items (Google estimate)")
+                } else if (dash != null) {
+                    append("Browse all videos")
+                } else if (displayVideos > 0 || isExact) {
                     append("${numFmt.format(displayVideos)}$suffix items")
                     if (activeCounts != null && activeCounts.inlineVideosBytes > 0L) {
                         append(" · ${Formatters.bytes(activeCounts.inlineVideosBytes)}")

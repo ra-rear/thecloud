@@ -191,4 +191,30 @@ class GooglePhotosWebClientParserTest {
         assertTrue(counts.copy(inlineVideosBytes = 42L).hasInlineSizes)
         assertTrue(counts.copy(isExact = false, resumeCursor = "cur_page_4").hasResumableCheckpoint)
     }
+
+    @Test
+    fun parseDashboardPhotoSummaryExtractsEstimatesAndIgnoresUnrelatedPages() {
+        val approxHtml = """
+            <div>Google Photos</div><div><span>40,000+</span> photos</div>
+        """.trimIndent()
+        val approx = GooglePhotosWebClient.parseDashboardPhotoSummary(approxHtml)
+        assertNotNull(approx)
+        assertEquals(40_000, approx!!.photosCount)
+        assertTrue(approx.photosPlus)
+        assertNull(approx.videosCount)
+
+        val splitHtml = """
+            <a href="https://photos.google.com">Photos</a>
+            <div>12&nbsp;345 photos</div><div>89 videos</div>
+        """.trimIndent()
+        val split = GooglePhotosWebClient.parseDashboardPhotoSummary(splitHtml)
+        assertNotNull(split)
+        assertEquals(12_345, split!!.photosCount)
+        assertFalse(split.photosPlus)
+        assertEquals(89, split.videosCount)
+        assertFalse(split.videosPlus)
+
+        assertNull(GooglePhotosWebClient.parseDashboardPhotoSummary("<html><body>Sign in to Google</body></html>"))
+        assertNull(GooglePhotosWebClient.parseDashboardPhotoSummary(""))
+    }
 }

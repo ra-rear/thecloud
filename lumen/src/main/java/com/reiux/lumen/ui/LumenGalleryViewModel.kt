@@ -17,6 +17,7 @@ import coil3.ImageLoader
 import com.reiux.lumen.LumenDownloadTracker
 import com.reiux.lumen.LumenEngine
 import com.reiux.lumen.data.model.GoogleAccount
+import com.reiux.lumen.data.network.GPhotosDashboardSummary
 import com.reiux.lumen.data.network.GPhotosLibraryCounts
 import com.reiux.lumen.data.network.GPhotosVideoQuality
 import com.reiux.lumen.data.network.GooglePhotosItemDetails
@@ -113,6 +114,7 @@ data class GPhotosGalleryUiState(
     val gridColumns: Int = 3,
     val selection: Set<String> = emptySet(),
     val quota: GooglePhotosQuota? = null,
+    val dashboardSummary: GPhotosDashboardSummary? = null,
     val libraryCounts: GPhotosLibraryCounts? = null,
     val isCountingLibrary: Boolean = false,
     val countingProgress: GPhotosLibraryCounts? = null,
@@ -270,6 +272,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                         lastLoadedKey = acc.email
                         countJob?.cancel()
                         val cachedQuota = readCachedQuota(acc.email)
+                        val cachedDashboard = readCachedDashboardSummary(acc.email)
                         val cachedCounts = readCachedCounts(acc.email)
                         val cachedLibraryCounts = readCachedLibraryCounts(acc.email)
                         _uiState.update {
@@ -283,6 +286,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                                 viewerIndex = null,
                                 itemDetails = null,
                                 quota = cachedQuota,
+                                dashboardSummary = cachedDashboard,
                                 libraryCounts = cachedLibraryCounts,
                                 isCountingLibrary = false,
                                 countingProgress = null,
@@ -296,6 +300,9 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                         }
                         viewModelScope.launch {
                             fetchAndCacheQuota(acc)
+                        }
+                        if (isDashboardStale(cachedDashboard)) {
+                            viewModelScope.launch { fetchAndCacheDashboardSummary(acc) }
                         }
                         // Only run ultra-fast incremental delta automatically if an exact anchor exists.
                         // Never auto-crawl the whole library from zero on app launch.
@@ -350,7 +357,47 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private var quotaFetchJob: Job? = null
+    private var dashboardFetchJob: Job? = null
     private var countJob: Job? = null
+
+    private fun readCachedDashboardSummary(email: String): GPhotosDashboardSummary? {
+        val key = email.lowercase()
+        val fetchedAt = galleryPrefs.getLong("dash_fetched_$key", 0L)
+        val photos = galleryPrefs.getInt("dash_photos_$key", 0)
+        if (fetchedAt <= 0L || photos <= 0) return null
+        val videos = galleryPrefs.getInt("dash_videos_$key", -1).takeIf { it >= 0 }
+        return GPhotosDashboardSummary(
+            photosCount = photos,
+            photosPlus = galleryPrefs.getBoolean("dash_photos_plus_$key", false),
+            videosCount = videos,
+            videosPlus = galleryPrefs.getBoolean("dash_videos_plus_$key", false),
+            fetchedAtMs = fetchedAt
+        )
+    }
+
+    private fun writeCachedDashboardSummary(email: String, summary: GPhotosDashboardSummary) {
+        val key = email.lowercase()
+        galleryPrefs.edit()
+            .putInt("dash_photos_$key", summary.photosCount)
+            .putBoolean("dash_photos_plus_$key", summary.photosPlus)
+            .putInt("dash_videos_$key", summary.videosCount ?: -1)
+            .putBoolean("dash_videos_plus_$key", summary.videosPlus)
+            .putLong("dash_fetched_$key", summary.fetchedAtMs)
+            .apply()
+    }
+
+    private fun isDashboardStale(summary: GPhotosDashboardSummary?): Boolean {
+        if (summary == null || summary.fetchedAtMs <= 0L) return true
+        return System.currentTimeMillis() - summary.fetchedAtMs >= DASHBOARD_CACHE_TTL_MS
+    }
+
+    private suspend fun fetchAndCacheDashboardSummary(account: GoogleAccount) {
+        val summary = runCatching { webClient.fetchDashboardPhotoSummary(account) }.getOrNull() ?: return
+        writeCachedDashboardSummary(account.email, summary)
+        if (selectedAccount.value?.email.equals(account.email, ignoreCase = true)) {
+            _uiState.update { it.copy(dashboardSummary = summary) }
+        }
+    }
 
     private fun readCachedLibraryCounts(email: String): GPhotosLibraryCounts? {
         val key = email.lowercase()
@@ -519,6 +566,12 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                 fetchAndCacheQuota(account)
             }
         }
+        val cachedDash = _uiState.value.dashboardSummary ?: readCachedDashboardSummary(account.email)
+        if (dashboardFetchJob?.isActive != true && (forceCounts || isDashboardStale(cachedDash))) {
+            dashboardFetchJob = viewModelScope.launch {
+                fetchAndCacheDashboardSummary(account)
+            }
+        }
         // Only auto-run count when explicitly requested or when an exact anchor exists for delta sync.
         val existing = _uiState.value.libraryCounts ?: readCachedLibraryCounts(account.email)
         if (forceCounts || (existing?.isExact == true && isLibraryCountStale(existing))) {
@@ -528,6 +581,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
 
     companion object {
         private const val COUNT_CACHE_TTL_MS = 6L * 60L * 60L * 1000L
+        private const val DASHBOARD_CACHE_TTL_MS = 12L * 60L * 60L * 1000L
     }
 
     fun selectExplore(section: GPhotosExploreSection) {
@@ -1149,6 +1203,12 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         val existing = _uiState.value.libraryCounts ?: readCachedLibraryCounts(account.email)
         if (existing?.isExact == true && isLibraryCountStale(existing)) {
             refreshLibraryCounts(force = false)
+        }
+        val cachedDash = _uiState.value.dashboardSummary ?: readCachedDashboardSummary(account.email)
+        if (dashboardFetchJob?.isActive != true && isDashboardStale(cachedDash)) {
+            dashboardFetchJob = viewModelScope.launch {
+                fetchAndCacheDashboardSummary(account)
+            }
         }
     }
 

@@ -1216,6 +1216,17 @@ fun LumenGalleryScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
+                        } else if (state.dashboardSummary != null) {
+                            val dash = state.dashboardSummary!!
+                            Text(
+                                buildString {
+                                    append("~${dash.formattedPhotos} photos")
+                                    dash.formattedVideos?.let { append(" · ~$it videos") }
+                                    append(" (Google Dashboard estimate)")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         } else if (state.isCountingLibrary) {
                             Text(
                                 "Counting items from Google Photos…",

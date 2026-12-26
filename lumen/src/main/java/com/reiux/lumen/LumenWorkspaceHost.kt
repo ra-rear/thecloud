@@ -527,6 +527,7 @@ fun LumenWorkspaceHost(
                             onClearAddAccountError = { viewModel.clearAddAccountError() },
                             onClearBlock = { viewModel.clearAccountBlock() },
                             galleryQuota = galleryState.quota,
+                            dashboardSummary = galleryState.dashboardSummary,
                             libraryCounts = galleryState.libraryCounts,
                             isCountingLibrary = galleryState.isCountingLibrary,
                             countingProgress = galleryState.countingProgress,
