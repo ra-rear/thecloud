@@ -194,6 +194,10 @@ import com.reiux.lumen.ui.components.ExpressiveIconButton
 import com.reiux.lumen.ui.components.ExpressiveLoadingIndicator
 import com.reiux.lumen.ui.components.ExpressiveTextButton
 import com.reiux.lumen.ui.components.ExpressiveTonalButton
+import com.drdisagree.teledrive.presentation.components.BackupActivityRowData
+import com.drdisagree.teledrive.presentation.components.BackupActivityStatus
+import com.drdisagree.teledrive.presentation.components.BackupAndActivitySheet
+import com.drdisagree.teledrive.presentation.components.BackupLiveStripData
 import com.drdisagree.teledrive.presentation.components.LiquidGlassProgressBar
 import com.reiux.lumen.ui.components.GroupPosition
 import com.reiux.lumen.ui.components.LocalFoldPosture
@@ -571,31 +575,109 @@ fun BackupScreen(
     }
 
     if (showBackupActionsSheet) {
-        BackupActionsBottomSheet(
-            selectedAccount = selectedAccount,
-            accounts = accounts,
-            isUploading = isUploading,
-            isPaused = isPaused,
-            isOffline = actualIsOffline,
-            scanState = scanState,
-            currentUploadingItem = currentUploadingItem,
-            uploadProgressBytes = uploadProgressBytes,
-            uploadSpeed = uploadSpeed,
-            queue = queue,
-            selectedQueueStatusFilter = selectedQueueStatusFilter,
-            onSelectQueueStatusFilter = { selectedQueueStatusFilter = it },
-            onStartBackup = onStartBackup,
-            onPauseBackup = onPauseBackup,
-            onResumeBackup = onResumeBackup,
-            onCancelBackup = { confirmCancelBackup = true },
-            onCancelScan = { confirmCancelScan = true },
-            onRetryFailed = onRetryFailed,
-            onClearCompleted = onClearCompleted,
-            onRetryItem = onRetryItem,
-            onOpenFolders = {
-                showBackupActionsSheet = false
-                onOpenFolders()
+        val isScanning = scanState is ScanState.Scanning
+        val activeItems = queue.filter {
+            it.status == UploadStatus.QUEUED ||
+                it.status == UploadStatus.HASHING ||
+                it.status == UploadStatus.CHECKING ||
+                it.status == UploadStatus.UPLOADING ||
+                it.status == UploadStatus.COMMITTING
+        }
+        val totalBytes = queue.sumOf { it.fileSize.coerceAtLeast(0L) }
+        val doneBytes = queue.sumOf { item ->
+            when (item.status) {
+                UploadStatus.COMPLETED, UploadStatus.SKIPPED -> item.fileSize.coerceAtLeast(0L)
+                UploadStatus.UPLOADING, UploadStatus.COMMITTING -> (uploadProgressBytes[item.id] ?: item.bytesUploaded).coerceIn(0L, item.fileSize.coerceAtLeast(0L))
+                else -> 0L
+            }
+        }
+        val progress = if (totalBytes > 0L) (doneBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
+
+        val liveStrip = when {
+            isScanning -> {
+                val scanningState = scanState as ScanState.Scanning
+                BackupLiveStripData(
+                    title = "Scanning ${scanningState.currentFolderName}",
+                    subtitle = "${scanningState.filesFound} items found",
+                    progress = 0.5f,
+                    isPaused = false,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    pauseResumeLabel = "Cancel",
+                    cancelContentDescription = "Cancel scan",
+                    onPauseResume = { confirmCancelScan = true },
+                    onCancel = { confirmCancelScan = true }
+                )
+            }
+            isUploading || isPaused -> {
+                val accent = if (isPaused) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
+                BackupLiveStripData(
+                    title = if (isPaused) "Backup paused Â· ${(progress * 100).toInt()}%" else "Backing up ${activeItems.size} Â· ${(progress * 100).toInt()}%",
+                    subtitle = buildString {
+                        append(Formatters.bytes(doneBytes))
+                        append(" / ")
+                        append(Formatters.bytes(totalBytes))
+                        uploadSpeed?.takeIf { !isPaused && it.isNotBlank() }?.let { append(" Â· $it") }
+                    },
+                    progress = progress,
+                    isPaused = isPaused,
+                    accentColor = accent,
+                    pauseResumeLabel = if (isPaused) "Resume" else "Pause",
+                    cancelContentDescription = "Cancel backup",
+                    onPauseResume = if (isPaused) onResumeBackup else onPauseBackup,
+                    onCancel = { confirmCancelBackup = true }
+                )
+            }
+            else -> null
+        }
+
+        val failedCount = queue.count { it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED }
+        val hasClearable = queue.any {
+            it.status == UploadStatus.COMPLETED || it.status == UploadStatus.SKIPPED ||
+                it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED
+        }
+        val activityItems = queue.take(8).map { item ->
+            val pct = if (item.fileSize > 0L) {
+                (((uploadProgressBytes[item.id] ?: item.bytesUploaded).toFloat() / item.fileSize) * 100).toInt().coerceIn(0, 100)
+            } else 0
+            val (status, statusLabel) = when (item.status) {
+                UploadStatus.COMPLETED -> BackupActivityStatus.COMPLETED to "Done"
+                UploadStatus.SKIPPED -> BackupActivityStatus.COMPLETED to "Backed up"
+                UploadStatus.UPLOADING, UploadStatus.COMMITTING -> BackupActivityStatus.RUNNING to "$pct%"
+                UploadStatus.HASHING, UploadStatus.CHECKING -> BackupActivityStatus.RUNNING to "Checking"
+                UploadStatus.QUEUED -> BackupActivityStatus.QUEUED to "Queued"
+                UploadStatus.FAILED -> BackupActivityStatus.FAILED to "Failed"
+                UploadStatus.STOPPED -> BackupActivityStatus.PAUSED to "Stopped"
+            }
+            BackupActivityRowData(
+                id = item.id,
+                title = item.fileName,
+                subtitle = "${Formatters.bytes(item.fileSize)} Â· $statusLabel",
+                status = status,
+                progressPct = pct,
+                onClick = {
+                    if (item.status == UploadStatus.FAILED || item.status == UploadStatus.STOPPED) {
+                        onRetryItem(item.id)
+                    }
+                }
+            )
+        }
+
+        BackupAndActivitySheet(
+            subtitle = when {
+                isScanning -> "Scanning folders..."
+                actualIsOffline -> "Offline Â· Connect to back up"
+                selectedAccount == null -> "No Google account connected"
+                else -> selectedAccount.email
             },
+            headerActionLabel = "Accounts",
+            onHeaderAction = {
+                showBackupActionsSheet = false
+                onNavigateToAccounts()
+            },
+            primaryActionLabel = "Scan now",
+            primaryActionIsSync = false,
+            primaryActionEnabled = selectedAccount != null && !actualIsOffline && !isScanning,
+            onPrimaryAction = onStartBackup,
             onPickMedia = {
                 showBackupActionsSheet = false
                 photoPickerLauncher.launch(
@@ -606,16 +688,29 @@ fun BackupScreen(
                 showBackupActionsSheet = false
                 documentPickerLauncher.launch(arrayOf("*/*"))
             },
-            onOpenAccounts = {
+            onAddFolder = {
                 showBackupActionsSheet = false
-                onNavigateToAccounts()
+                onOpenFolders()
             },
-            onSelectAccount = handleSelectAccount,
-            onDismiss = { showBackupActionsSheet = false },
-            onOpenTripAlbum = {
+            liveStrip = liveStrip,
+            secondaryLinkLabel = "Event album",
+            onSecondaryLink = {
                 showBackupActionsSheet = false
                 showTripAlbumSheet = true
-            }
+            },
+            activityActionLabel = when {
+                failedCount > 0 -> "Retry ($failedCount)"
+                hasClearable -> "Clear"
+                else -> null
+            },
+            onActivityAction = when {
+                failedCount > 0 -> onRetryFailed
+                hasClearable -> onClearCompleted
+                else -> null
+            },
+            recentItems = activityItems,
+            emptyActivityMessage = "No recent backup activity yet",
+            onDismiss = { showBackupActionsSheet = false }
         )
     }
 
@@ -663,9 +758,9 @@ fun BackupScreen(
 
     val statusSubtitle: Pair<Color, String>? = when {
         actualIsOffline -> Color(0xFFEF4444) to "Offline"
-        scanState is ScanState.Scanning -> MaterialTheme.colorScheme.primary to "Scanning…"
+        scanState is ScanState.Scanning -> MaterialTheme.colorScheme.primary to "Scanningâ€¦"
         isPaused -> Color(0xFFF59E0B) to "Paused"
-        isUploading -> MaterialTheme.colorScheme.primary to "Uploading…"
+        isUploading -> MaterialTheme.colorScheme.primary to "Uploadingâ€¦"
         conditionNotice != null -> Color(0xFFF59E0B) to conditionNotice
         else -> null
     }
@@ -760,7 +855,7 @@ fun BackupScreen(
                 }
             }
 
-            // ① Top Hero Action Card (tap expands to Sync Folder / Pick Media / Pick File / Recent Activity)
+            // â‘  Top Hero Action Card (tap expands to Sync Folder / Pick Media / Pick File / Recent Activity)
             item(key = "hero-action") {
                 Box(modifier = Modifier.animateContentSize(spring(dampingRatio = 0.80f, stiffness = 440f))) {
                     GPhotosHeroActionCard(
@@ -791,7 +886,7 @@ fun BackupScreen(
                 }
             }
 
-            // ② Storage Bubbles Card (Photos, Videos, More)
+            // â‘¡ Storage Bubbles Card (Photos, Videos, More)
             item(key = "storage-bubbles") {
                 GPhotosStorageBubblesCard(
                     quota = galleryQuota,
@@ -804,7 +899,7 @@ fun BackupScreen(
                 )
             }
 
-            // ③ Symmetrical 3x3 Library Dock matching Gallery tab sections
+            // â‘¢ Symmetrical 3x3 Library Dock matching Gallery tab sections
             item(key = "library-dock") {
                 val activeCount = queue.count {
                     it.status == UploadStatus.QUEUED ||
@@ -830,11 +925,7 @@ fun BackupScreen(
     }
 }
 
-@Composable
-private fun gphotosAuroraCardColor(): Color = auroraCardColor()
 
-@Composable
-private fun gphotosAuroraBorder(): BorderStroke = auroraBorder()
 
 /**
  * Matches TeleDrive's DriveAvatarSwitcher gesture & animation:
@@ -968,7 +1059,7 @@ private fun GPhotosHeroActionCard(
                     .colorOsSpringPress(0.985f)
                     .clickable(role = Role.Button, onClick = onExpand),
                 shape = shape,
-                color = gphotosAuroraCardColor(),
+                color = auroraCardColor(),
                 border = BorderStroke(1.dp, accent.copy(alpha = 0.5f))
             ) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -976,7 +1067,7 @@ private fun GPhotosHeroActionCard(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (scanState.filesFound > 0) {
-                                    "Scanning · ${scanState.filesFound} found"
+                                    "Scanning Â· ${scanState.filesFound} found"
                                 } else {
                                     stringResource(R.string.title_indexing_folders)
                                 },
@@ -1034,7 +1125,7 @@ private fun GPhotosHeroActionCard(
                     .colorOsSpringPress(0.985f)
                     .clickable(role = Role.Button, onClick = onExpand),
                 shape = shape,
-                color = gphotosAuroraCardColor(),
+                color = auroraCardColor(),
                 border = BorderStroke(1.dp, accent.copy(alpha = 0.55f))
             ) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -1043,10 +1134,10 @@ private fun GPhotosHeroActionCard(
                             Text(
                                 text = buildString {
                                     if (isPaused) {
-                                        append("Paused · $pct%")
+                                        append("Paused Â· $pct%")
                                     } else {
-                                        append("Uploading $remainingCount · $pct%")
-                                        if (!uploadSpeed.isNullOrBlank()) append(" · $uploadSpeed")
+                                        append("Uploading $remainingCount Â· $pct%")
+                                        if (!uploadSpeed.isNullOrBlank()) append(" Â· $uploadSpeed")
                                     }
                                 },
                                 style = MaterialTheme.typography.titleSmall,
@@ -1059,7 +1150,7 @@ private fun GPhotosHeroActionCard(
                             Text(
                                 text = when {
                                     currentUploadingItem != null && !eta.isNullOrBlank() ->
-                                        "${currentUploadingItem.fileName} · $eta"
+                                        "${currentUploadingItem.fileName} Â· $eta"
                                     currentUploadingItem != null -> currentUploadingItem.fileName
                                     conditionNotice != null -> conditionNotice
                                     else -> stringResource(R.string.backup_paused_subtitle, remainingCount)
@@ -1117,7 +1208,7 @@ private fun GPhotosHeroActionCard(
                     .colorOsSpringPress(0.985f)
                     .clickable(role = Role.Button, onClick = onExpand),
                 shape = shape,
-                color = gphotosAuroraCardColor(),
+                color = auroraCardColor(),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
             ) {
                 Row(
@@ -1177,7 +1268,7 @@ private fun GPhotosHeroActionCard(
             val subText = when {
                 isOffline -> "Tap for folders & queue"
                 selectedAccount == null -> "Tap to add an account"
-                completedCount > 0 -> "$completedCount uploaded · Tap for options"
+                completedCount > 0 -> "$completedCount uploaded Â· Tap for options"
                 else -> "Tap for sync folder, pick media & activity"
             }
             val iconTint = when {
@@ -1196,8 +1287,8 @@ private fun GPhotosHeroActionCard(
                     .colorOsSpringPress(0.985f)
                     .clickable(role = Role.Button, onClick = onExpand),
                 shape = shape,
-                color = gphotosAuroraCardColor(),
-                border = gphotosAuroraBorder()
+                color = auroraCardColor(),
+                border = auroraBorder()
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -1285,13 +1376,13 @@ private fun GPhotosStorageBubblesCard(
     val suffix = if (hasMoreItems && totalLoaded > 0) "+" else ""
     val countLabel = if (totalLoaded > 0) "$totalLoaded$suffix files" else null
     val headerTitle = if (quota != null) {
-        "Storage · ${Formatters.bytes(quota.usedByPhotosBytes)}"
+        "Storage Â· ${Formatters.bytes(quota.usedByPhotosBytes)}"
     } else {
         "Storage"
     }
     val headerSub = when {
         quota != null && countLabel != null ->
-            "$countLabel · ${Formatters.bytes(quota.totalUsedBytes)} / ${Formatters.bytes(quota.totalAvailableBytes)}"
+            "$countLabel Â· ${Formatters.bytes(quota.totalUsedBytes)} / ${Formatters.bytes(quota.totalAvailableBytes)}"
         quota != null -> "${Formatters.bytes(quota.totalUsedBytes)} / ${Formatters.bytes(quota.totalAvailableBytes)}"
         countLabel != null -> countLabel
         else -> "Quota details"
@@ -1333,8 +1424,8 @@ private fun GPhotosStorageBubblesCard(
             .colorOsSpringPress(0.99f)
             .clickable(role = Role.Button, onClick = onOpenMore),
         shape = RoundedCornerShape(28.dp),
-        color = gphotosAuroraCardColor(),
-        border = gphotosAuroraBorder()
+        color = auroraCardColor(),
+        border = auroraBorder()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -1515,7 +1606,7 @@ private fun GPhotosLibraryDock(
                             .colorOsSpringPress(0.94f)
                             .clickable(role = Role.Button, onClick = tile.onClick),
                         shape = RoundedCornerShape(20.dp),
-                        color = gphotosAuroraCardColor(),
+                        color = auroraCardColor(),
                         border = BorderStroke(
                             width = 1.dp,
                             color = tile.tint.copy(alpha = if (tile.highlighted) 0.62f else 0.45f)
@@ -1602,8 +1693,8 @@ private fun GPhotosStorageSheet(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
-                    color = gphotosAuroraCardColor(),
-                    border = gphotosAuroraBorder()
+                    color = auroraCardColor(),
+                    border = auroraBorder()
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -1734,624 +1825,6 @@ private fun GPhotosStorageSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun BackupActionsBottomSheet(
-    selectedAccount: GoogleAccount?,
-    accounts: List<GoogleAccount>,
-    isUploading: Boolean,
-    isPaused: Boolean,
-    isOffline: Boolean,
-    scanState: ScanState,
-    currentUploadingItem: UploadItem?,
-    uploadProgressBytes: Map<String, Long>,
-    uploadSpeed: String?,
-    queue: List<UploadItem>,
-    selectedQueueStatusFilter: String?,
-    onSelectQueueStatusFilter: (String?) -> Unit,
-    onStartBackup: () -> Unit,
-    onPauseBackup: () -> Unit,
-    onResumeBackup: () -> Unit,
-    onCancelBackup: () -> Unit,
-    onCancelScan: () -> Unit,
-    onRetryFailed: () -> Unit,
-    onClearCompleted: () -> Unit,
-    onRetryItem: (String) -> Unit,
-    onOpenFolders: () -> Unit,
-    onPickMedia: () -> Unit,
-    onPickFiles: () -> Unit,
-    onOpenAccounts: () -> Unit,
-    onSelectAccount: (GoogleAccount) -> Unit,
-    onDismiss: () -> Unit,
-    onOpenTripAlbum: () -> Unit = {}
-) {
-    GlassModalBottomSheet(onDismissRequest = onDismiss) {
-        val scrollState = rememberScrollState()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 640.dp)
-                .verticalScroll(scrollState)
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Backup & Activity",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = selectedAccount?.email ?: "No Google account connected",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                FilledTonalButton(
-                    onClick = onOpenAccounts,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.height(34.dp)
-                ) {
-                    Text("Accounts", style = MaterialTheme.typography.labelMedium)
-                }
-            }
-
-            // Quick Actions: Sync Folder, Pick Media, Pick File
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val actions = listOf(
-                    Triple("Sync folder", Icons.Rounded.FolderCopy, Color(0xFF00BFA6)) to onOpenFolders,
-                    Triple("Pick media", Icons.Rounded.AddPhotoAlternate, Color(0xFF2563EB)) to onPickMedia,
-                    Triple("Pick file", Icons.Rounded.AttachFile, Color(0xFF7C3AED)) to onPickFiles
-                )
-                actions.forEach { (meta, onClick) ->
-                    val (label, icon, tint) = meta
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(78.dp)
-                            .colorOsSpringPress(0.94f)
-                            .clickable(role = Role.Button, onClick = onClick),
-                        shape = RoundedCornerShape(18.dp),
-                        color = gphotosAuroraCardColor(),
-                        border = gphotosAuroraBorder()
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxSize().padding(8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Event / Trip album override shortcut
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .colorOsSpringPress(0.98f)
-                    .clickable(role = Role.Button, onClick = onOpenTripAlbum),
-                shape = RoundedCornerShape(16.dp),
-                color = gphotosAuroraCardColor(),
-                border = gphotosAuroraBorder()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhotoAlbum,
-                        contentDescription = null,
-                        tint = Color(0xFFF59E0B),
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.trip_album_chip_label),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Temporarily route new backups to one album",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            // Live control strip
-            if (isUploading || isPaused || scanState is ScanState.Scanning) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    color = gphotosAuroraCardColor(),
-                    border = gphotosAuroraBorder()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = when {
-                                    scanState is ScanState.Scanning -> "Scanning ${scanState.currentFolderName}"
-                                    isPaused -> "Backup paused"
-                                    else -> currentUploadingItem?.fileName ?: "Uploading…"
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            uploadSpeed?.takeIf { !isPaused && scanState !is ScanState.Scanning }?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        if (scanState is ScanState.Scanning) {
-                            FilledTonalButton(onClick = onCancelScan, modifier = Modifier.height(34.dp)) {
-                                Text("Cancel", style = MaterialTheme.typography.labelMedium)
-                            }
-                        } else {
-                            FilledTonalButton(
-                                onClick = if (isPaused) onResumeBackup else onPauseBackup,
-                                modifier = Modifier.height(34.dp)
-                            ) {
-                                Text(if (isPaused) "Resume" else "Pause", style = MaterialTheme.typography.labelMedium)
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            FilledTonalIconButton(
-                                onClick = onCancelBackup,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Cancel", modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                }
-            } else if (selectedAccount != null && !isOffline) {
-                Button(
-                    onClick = onStartBackup,
-                    modifier = Modifier.fillMaxWidth().height(42.dp).colorOsSpringPress(0.97f)
-                ) {
-                    Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Scan & Back up Now", fontWeight = FontWeight.SemiBold)
-                }
-            }
-
-            // Recent Activity Section
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-            RecentActivityPane(
-                queue = queue,
-                uploadProgressBytes = uploadProgressBytes,
-                accounts = accounts,
-                selectedQueueStatusFilter = selectedQueueStatusFilter,
-                onSelectQueueStatusFilter = onSelectQueueStatusFilter,
-                onRetryFailed = onRetryFailed,
-                onClearCompleted = onClearCompleted,
-                onRetryItem = onRetryItem,
-                listState = rememberLazyListState(),
-                isEmbeddedInScroll = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
-}
-
-@Composable
-private fun RecentActivityPane(
-    queue: List<UploadItem>,
-    uploadProgressBytes: Map<String, Long> = emptyMap(),
-    accounts: List<GoogleAccount>,
-    selectedQueueStatusFilter: String?,
-    onSelectQueueStatusFilter: (String?) -> Unit,
-    onRetryFailed: () -> Unit,
-    onClearCompleted: () -> Unit,
-    onRetryItem: (String) -> Unit,
-    listState: LazyListState,
-    modifier: Modifier = Modifier,
-    isEmbeddedInScroll: Boolean = false
-) {
-    val context = LocalContext.current
-    Column(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 38.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = stringResource(R.string.backup_recent_activity, queue.size),
-                style = MaterialTheme.typography.titleMediumEmphasized,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 8.dp)
-            )
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val hasFailed = queue.any { it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED }
-                if (hasFailed) {
-                    val failedCount = queue.count { it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED }
-                    ExpressiveTextButton(
-                        onClick = onRetryFailed,
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.btn_retry_failed_count, failedCount), fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(modifier = Modifier.width(4.dp))
-                }
-
-                if (queue.any { it.status == UploadStatus.COMPLETED || it.status == UploadStatus.SKIPPED || it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED }) {
-                    ExpressiveTextButton(
-                        onClick = onClearCompleted,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(stringResource(R.string.btn_clear))
-                    }
-                }
-            }
-        }
-
-        if (queue.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(4.dp))
-            QueueFilterChips(
-                queue = queue,
-                selectedFilter = selectedQueueStatusFilter,
-                onSelectFilter = onSelectQueueStatusFilter
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        if (queue.isEmpty()) {
-            Column(
-                modifier = if (isEmbeddedInScroll) {
-                    Modifier.fillMaxWidth()
-                } else {
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                }
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp),
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow
-                ) {
-                    Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Surface(
-                            modifier = Modifier.size(64.dp),
-                            shape = MaterialShapes.Clover8Leaf.toShape(),
-                            color = MaterialTheme.colorScheme.secondaryContainer
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CloudDone,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(30.dp)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = stringResource(R.string.backup_queue_empty_title),
-                            style = MaterialTheme.typography.titleMediumEmphasized,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(R.string.empty_state_default_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-        } else {
-            val motionScheme = MaterialTheme.motionScheme
-            AnimatedContent(
-                targetState = selectedQueueStatusFilter,
-                transitionSpec = {
-                    (fadeIn(animationSpec = motionScheme.fastEffectsSpec()) +
-                     slideInVertically(animationSpec = motionScheme.fastSpatialSpec()) { height -> height / 6 })
-                        .togetherWith(
-                            fadeOut(animationSpec = motionScheme.fastEffectsSpec()) +
-                            slideOutVertically(animationSpec = motionScheme.fastSpatialSpec()) { height -> -height / 6 }
-                        )
-                },
-                label = "queueFilterAnimation"
-            ) { activeFilter ->
-                val currentFilteredQueue = remember(queue, activeFilter) {
-                    when (activeFilter) {
-                        "uploading" -> queue.filter {
-                            it.status == UploadStatus.UPLOADING ||
-                            it.status == UploadStatus.HASHING ||
-                            it.status == UploadStatus.CHECKING ||
-                            it.status == UploadStatus.COMMITTING
-                        }
-                        "failed" -> queue.filter { it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED }
-                        "done" -> queue.filter { it.status == UploadStatus.COMPLETED || it.status == UploadStatus.SKIPPED }
-                        else -> queue
-                    }
-                }
-
-                if (currentFilteredQueue.isEmpty()) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 16.dp),
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = stringResource(R.string.filter_no_items_match),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                } else if (isEmbeddedInScroll) {
-                    val displayQueue = remember(currentFilteredQueue) {
-                        currentFilteredQueue.takeLast(50).reversed()
-                    }
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        displayQueue.forEachIndexed { index, item ->
-                            androidx.compose.runtime.key(item.id) {
-                                UploadItemRow(
-                                    item = item,
-                                    liveBytesUploaded = uploadProgressBytes[item.id],
-                                    position = groupPositionOf(index, displayQueue.size),
-                                    accounts = accounts,
-                                    showAccountBadge = accounts.size > 1,
-                                    onRetry = { onRetryItem(item.id) }
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(16.dp))
-                    }
-                } else {
-                    val displayQueue = remember(currentFilteredQueue) {
-                        currentFilteredQueue.takeLast(50).reversed()
-                    }
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        itemsIndexed(displayQueue, key = { _, item -> item.id }) { index, item ->
-                            UploadItemRow(
-                                item = item,
-                                liveBytesUploaded = uploadProgressBytes[item.id],
-                                position = groupPositionOf(index, displayQueue.size),
-                                accounts = accounts,
-                                showAccountBadge = accounts.size > 1,
-                                onRetry = { onRetryItem(item.id) }
-                            )
-                        }
-                        item {
-                            Spacer(modifier = Modifier.height(16.dp))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-
-
-@Composable
-fun UploadItemRow(
-    item: UploadItem,
-    liveBytesUploaded: Long? = null,
-    position: GroupPosition = GroupPosition.Single,
-    accounts: List<GoogleAccount> = emptyList(),
-    showAccountBadge: Boolean = false,
-    onRetry: (() -> Unit)? = null
-) {
-    val canRetry = onRetry != null && (item.status == UploadStatus.FAILED || item.status == UploadStatus.STOPPED)
-    val haptic = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by rememberExpressivePressed(interactionSource)
-    val shape = animatedGroupedCardShape(
-        position = position,
-        pressed = canRetry && isPressed
-    )
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .then(
-                if (canRetry) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = LocalIndication.current
-                    ) {
-                        try {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        } catch (_: Exception) {}
-                        onRetry()
-                    }
-                } else {
-                    Modifier
-                }
-            ),
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (item.status == UploadStatus.UPLOADING || item.status == UploadStatus.HASHING || item.status == UploadStatus.CHECKING || item.status == UploadStatus.COMMITTING) {
-                ExpressiveLoadingIndicator(
-                    size = 24.dp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            } else {
-                val (icon, color) = when (item.status) {
-                    UploadStatus.COMPLETED -> Icons.Rounded.CheckCircle to MaterialTheme.colorScheme.primary
-                    UploadStatus.SKIPPED -> Icons.Rounded.CloudDone to MaterialTheme.colorScheme.secondary
-                    UploadStatus.FAILED -> Icons.Rounded.Error to MaterialTheme.colorScheme.error
-                    else -> Icons.Rounded.HourglassEmpty to MaterialTheme.colorScheme.outline
-                }
-
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = color,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = item.fileName,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (showAccountBadge && !item.accountEmail.isNullOrBlank()) {
-                        val acc = accounts.find { it.email.equals(item.accountEmail, ignoreCase = true) }
-                        val badgeText = acc?.displayName?.takeIf { it.isNotBlank() && it != "null" }
-                            ?: item.accountEmail.substringBefore("@")
-
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                        ) {
-                            Text(
-                                text = badgeText,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = when (item.status) {
-                        UploadStatus.COMPLETED -> stringResource(R.string.status_backed_up)
-                        UploadStatus.SKIPPED -> stringResource(R.string.status_already_in_photos)
-                        UploadStatus.FAILED -> item.error ?: stringResource(R.string.status_failed)
-                        UploadStatus.STOPPED -> item.error ?: stringResource(R.string.status_stopped)
-                        UploadStatus.UPLOADING -> stringResource(
-                            R.string.status_uploading_bytes,
-                            formatBytes(liveBytesUploaded ?: item.bytesUploaded),
-                            formatBytes(item.fileSize)
-                        )
-                        UploadStatus.HASHING -> stringResource(R.string.status_hashing)
-                        UploadStatus.CHECKING -> stringResource(R.string.status_checking_library)
-                        UploadStatus.COMMITTING -> stringResource(R.string.status_committing)
-                        UploadStatus.QUEUED -> stringResource(R.string.status_queued)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (item.status == UploadStatus.FAILED || item.status == UploadStatus.STOPPED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (canRetry) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.queue_item_tap_to_retry),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-fun formatBytes(bytes: Long): String {
-    if (bytes < 1024) return "$bytes B"
-    val kb = bytes / 1024.0
-    if (kb < 1024) return "%.1f KB".format(kb)
-    val mb = kb / 1024.0
-    if (mb < 1024) return "%.1f MB".format(mb)
-    val gb = mb / 1024.0
-    return "%.2f GB".format(gb)
-}
-
 fun calculateRemainingTimeText(
     context: android.content.Context,
     remainingBytes: Long,
@@ -2392,68 +1865,4 @@ fun parseSpeedToBytesPerSecond(speedStr: String): Long? {
     }
 }
 
-@Composable
-private fun QueueFilterChips(
-    queue: List<UploadItem>,
-    selectedFilter: String?,
-    onSelectFilter: (String?) -> Unit
-) {
-    if (queue.isEmpty()) return
 
-    val uploadingCount = queue.count {
-        it.status == UploadStatus.UPLOADING ||
-        it.status == UploadStatus.HASHING ||
-        it.status == UploadStatus.CHECKING ||
-        it.status == UploadStatus.COMMITTING
-    }
-    val failedCount = queue.count { it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED }
-    val doneCount = queue.count { it.status == UploadStatus.COMPLETED || it.status == UploadStatus.SKIPPED }
-
-    androidx.compose.foundation.lazy.LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        contentPadding = PaddingValues(vertical = 2.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        item {
-            com.reiux.lumen.ui.components.ExpressiveFilterChip(
-                selected = selectedFilter == null,
-                onClick = { onSelectFilter(null) },
-                label = { Text("${stringResource(R.string.albums_filter_all)} (${queue.size})", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold) }
-            )
-        }
-        if (uploadingCount > 0) {
-            item {
-                val isSelected = selectedFilter == "uploading"
-                com.reiux.lumen.ui.components.ExpressiveFilterChip(
-                    selected = isSelected,
-                    onClick = { onSelectFilter(if (isSelected) null else "uploading") },
-                    label = { Text(stringResource(R.string.filter_uploading, uploadingCount), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold) }
-                )
-            }
-        }
-        if (failedCount > 0) {
-            item {
-                val isSelected = selectedFilter == "failed"
-                com.reiux.lumen.ui.components.ExpressiveFilterChip(
-                    selected = isSelected,
-                    onClick = { onSelectFilter(if (isSelected) null else "failed") },
-                    label = { Text(stringResource(R.string.filter_failed, failedCount), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold) },
-                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                )
-            }
-        }
-        if (doneCount > 0) {
-            item {
-                val isSelected = selectedFilter == "done"
-                com.reiux.lumen.ui.components.ExpressiveFilterChip(
-                    selected = isSelected,
-                    onClick = { onSelectFilter(if (isSelected) null else "done") },
-                    label = { Text(stringResource(R.string.filter_done, doneCount), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold) }
-                )
-            }
-        }
-    }
-}

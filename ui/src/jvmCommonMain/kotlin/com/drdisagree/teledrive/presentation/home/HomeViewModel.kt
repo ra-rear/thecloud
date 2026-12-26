@@ -207,28 +207,6 @@ class HomeViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
-    /** A folder scan never reaches files added by hand, or canceled or failed on their way up. */
-    fun backUpPending() {
-        if (_scanning.value) return
-        viewModelScope.launch {
-            _scanning.value = true
-            val message = when (val result = transferRepository.enqueuePendingUploads()) {
-                is AppResult.Success -> if (result.value == 0) {
-                    UiText.Resource(Res.string.home_nothing_new_to_back_up)
-                } else {
-                    UiText.PluralResource(
-                        Res.plurals.home_queued_files, result.value,
-                        result.value
-                    )
-                }
-
-                is AppResult.Failure -> result.error.toUiText()
-            }
-            _scanning.value = false
-            _messages.tryEmit(message)
-        }
-    }
-
     val pendingSync: StateFlow<PendingSync> = combine(
         fileDao.observePendingPublishCount(),
         folderDao.observePendingPublishCount()
@@ -304,20 +282,6 @@ class HomeViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeSections.of(UserPreferences()))
 
     fun claimFirstConnect(): Boolean = firstConnectClaimed.compareAndSet(false, true)
-
-    private val lockedPromptDismissed = MutableStateFlow(false)
-
-    val lockedFilesPrompt: StateFlow<Int> = combine(
-        activeChannel.observe(),
-        syncRepository.lockedFileCounts,
-        lockedPromptDismissed
-    ) { chatId, counts, dismissed ->
-        if (dismissed || chatId == null) 0 else counts[chatId] ?: 0
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
-
-    fun dismissLockedFilesPrompt() {
-        lockedPromptDismissed.value = true
-    }
 
     fun scanNow() {
         if (_scanning.value) return

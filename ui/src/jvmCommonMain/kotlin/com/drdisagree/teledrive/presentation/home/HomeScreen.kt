@@ -116,6 +116,10 @@ import com.drdisagree.teledrive.presentation.common.AgeBucket
 import com.drdisagree.teledrive.presentation.common.CollectSnackbarMessages
 import com.drdisagree.teledrive.presentation.common.Formatters
 import com.drdisagree.teledrive.presentation.common.add
+import com.drdisagree.teledrive.presentation.components.BackupActivityRowData
+import com.drdisagree.teledrive.presentation.components.BackupActivityStatus
+import com.drdisagree.teledrive.presentation.components.BackupAndActivitySheet
+import com.drdisagree.teledrive.presentation.components.BackupLiveStripData
 import com.drdisagree.teledrive.presentation.components.BottomBarSnackbarHost
 import com.drdisagree.teledrive.presentation.components.ConfirmDialog
 import com.drdisagree.teledrive.presentation.components.ConnectionDot
@@ -264,15 +268,87 @@ fun HomeScreen(
     }
 
     if (showBackupActionsSheet) {
-        TeleDriveBackupActionsSheet(
-            activeTransfers = activeTransfers,
-            pausedTransfers = pausedTransfers,
-            recentTransfers = recentTransfers,
-            activeBackup = state.activeBackup,
-            scanning = scanning,
-            pendingSyncVisible = pendingSync.visible,
-            supportsAutoBackup = capabilities.supportsAutoBackup,
-            onSyncOrScan = {
+        val hasTransfers = activeTransfers.isNotEmpty() || pausedTransfers.isNotEmpty()
+        val allPaused = hasTransfers && activeTransfers.isEmpty() && pausedTransfers.isNotEmpty()
+        val activeBackup = state.activeBackup
+        val backupRunning = activeBackup != null &&
+            (activeBackup.status == BackupSessionStatus.RUNNING ||
+                activeBackup.status == BackupSessionStatus.PAUSED)
+        val liveStrip = when {
+            hasTransfers -> {
+                val all = if (activeTransfers.isNotEmpty()) activeTransfers else pausedTransfers
+                val totalB = all.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+                val doneB = all.sumOf { it.transferredBytes.coerceIn(0L, it.sizeBytes.coerceAtLeast(0L)) }
+                val frac = if (totalB > 0L) (doneB.toFloat() / totalB).coerceIn(0f, 1f) else 0f
+                val accent = if (allPaused) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
+                BackupLiveStripData(
+                    title = if (allPaused) "Transfers paused · ${(frac * 100).toInt()}%" else "Transferring ${all.size} · ${(frac * 100).toInt()}%",
+                    subtitle = "${Formatters.bytes(doneB)} / ${Formatters.bytes(totalB)}",
+                    progress = frac,
+                    isPaused = allPaused,
+                    accentColor = accent,
+                    pauseResumeLabel = stringResource(if (allPaused) Res.string.common_resume else Res.string.common_pause),
+                    cancelContentDescription = stringResource(Res.string.common_cancel),
+                    onPauseResume = if (allPaused) viewModel::resumeAllTransfers else viewModel::pauseAllTransfers,
+                    onCancel = { confirmCancelTransfers = true }
+                )
+            }
+            backupRunning -> {
+                val isPaused = activeBackup.status == BackupSessionStatus.PAUSED
+                val accent = if (isPaused) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
+                BackupLiveStripData(
+                    title = if (isPaused) "Backup paused" else "Backing up ${activeBackup.completedFiles}/${activeBackup.totalFiles}",
+                    subtitle = "${Formatters.bytes(activeBackup.transferredBytes)} of ${Formatters.bytes(activeBackup.totalBytes)}",
+                    progress = activeBackup.progress,
+                    isPaused = isPaused,
+                    accentColor = accent,
+                    pauseResumeLabel = stringResource(if (isPaused) Res.string.common_resume else Res.string.common_pause),
+                    cancelContentDescription = stringResource(Res.string.common_cancel),
+                    onPauseResume = { if (isPaused) viewModel.resumeBackup(activeBackup.id) else viewModel.pauseBackup(activeBackup.id) },
+                    onCancel = { confirmCancelBackup = activeBackup.id }
+                )
+            }
+            else -> null
+        }
+
+        val activityItems = recentTransfers.take(8).map { task ->
+            val (status, statusLabel) = when (task.state) {
+                TransferState.COMPLETED -> BackupActivityStatus.COMPLETED to "Done"
+                TransferState.RUNNING -> BackupActivityStatus.RUNNING to "${(task.progress * 100).toInt()}%"
+                TransferState.PAUSED -> BackupActivityStatus.PAUSED to "Paused"
+                TransferState.FAILED -> BackupActivityStatus.FAILED to "Failed"
+                TransferState.QUEUED -> BackupActivityStatus.QUEUED to "Queued"
+                TransferState.CANCELLED -> BackupActivityStatus.CANCELLED to "Cancelled"
+            }
+            BackupActivityRowData(
+                id = task.id,
+                title = task.displayName,
+                subtitle = "${Formatters.bytes(task.sizeBytes)} · $statusLabel",
+                status = status,
+                progressPct = (task.progress * 100).toInt(),
+                onClick = {
+                    showBackupActionsSheet = false
+                    onOpenTransfers()
+                }
+            )
+        }
+
+        BackupAndActivitySheet(
+            subtitle = when {
+                pendingSync.visible -> "Pending changes ready to sync"
+                scanning -> "Scanning folders..."
+                else -> "Sync, upload files or inspect recent activity"
+            },
+            headerActionLabel = "Queue",
+            onHeaderAction = {
+                showBackupActionsSheet = false
+                onOpenTransfers()
+            },
+            primaryActionLabel = if (pendingSync.visible) "Sync now" else "Scan now",
+            primaryActionIsSync = pendingSync.visible,
+            primaryActionEnabled = (capabilities.supportsAutoBackup || pendingSync.visible) &&
+                !(pendingSync.visible.not() && scanning),
+            onPrimaryAction = {
                 if (pendingSync.visible) viewModel.syncNow() else viewModel.scanNow()
             },
             onPickMedia = {
@@ -293,20 +369,21 @@ fun HomeScreen(
                     if (result is PickResult.Picked) viewModel.importAndUpload(listOf(result.path))
                 }
             },
-            onPauseTransfers = viewModel::pauseAllTransfers,
-            onResumeTransfers = viewModel::resumeAllTransfers,
-            onCancelTransfers = { confirmCancelTransfers = true },
-            onPauseBackup = viewModel::pauseBackup,
-            onResumeBackup = viewModel::resumeBackup,
-            onCancelBackup = { confirmCancelBackup = it },
-            onOpenTransfers = {
+            liveStrip = liveStrip,
+            secondaryLinkLabel = if (capabilities.supportsAutoBackup) "Backup settings & watched folders" else null,
+            onSecondaryLink = if (capabilities.supportsAutoBackup) {
+                {
+                    showBackupActionsSheet = false
+                    onOpenBackupSettings()
+                }
+            } else null,
+            activityActionLabel = "See all",
+            onActivityAction = {
                 showBackupActionsSheet = false
                 onOpenTransfers()
             },
-            onOpenBackupSettings = {
-                showBackupActionsSheet = false
-                onOpenBackupSettings()
-            },
+            recentItems = activityItems,
+            emptyActivityMessage = "No recent transfer activity yet",
             onDismiss = { showBackupActionsSheet = false }
         )
     }
@@ -846,413 +923,6 @@ private data class BubbleSlot(
     val colorBottom: Color,
     val onClick: () -> Unit
 )
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TeleDriveBackupActionsSheet(
-    activeTransfers: List<TransferTask>,
-    pausedTransfers: List<TransferTask>,
-    recentTransfers: List<TransferTask>,
-    activeBackup: BackupSession?,
-    scanning: Boolean,
-    pendingSyncVisible: Boolean,
-    supportsAutoBackup: Boolean,
-    onSyncOrScan: () -> Unit,
-    onPickMedia: () -> Unit,
-    onPickFiles: () -> Unit,
-    onAddFolder: () -> Unit,
-    onPauseTransfers: () -> Unit,
-    onResumeTransfers: () -> Unit,
-    onCancelTransfers: () -> Unit,
-    onPauseBackup: (String) -> Unit,
-    onResumeBackup: (String) -> Unit,
-    onCancelBackup: (String) -> Unit,
-    onOpenTransfers: () -> Unit,
-    onOpenBackupSettings: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val hasTransfers = activeTransfers.isNotEmpty() || pausedTransfers.isNotEmpty()
-    val allPaused = hasTransfers && activeTransfers.isEmpty() && pausedTransfers.isNotEmpty()
-    val backupRunning = activeBackup != null &&
-            (activeBackup.status == BackupSessionStatus.RUNNING ||
-                    activeBackup.status == BackupSessionStatus.PAUSED)
-
-    GlassModalBottomSheet(onDismissRequest = onDismiss) {
-        val scrollState = rememberScrollState()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 620.dp)
-                .verticalScroll(scrollState)
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Backup & Activity",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = if (pendingSyncVisible) {
-                            "Pending changes ready to sync"
-                        } else if (scanning) {
-                            "Scanning folders..."
-                        } else {
-                            "Sync, upload files or inspect recent activity"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                FilledTonalButton(
-                    onClick = onOpenTransfers,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.height(34.dp)
-                ) {
-                    Text("Queue", style = MaterialTheme.typography.labelMedium)
-                }
-            }
-
-            // Quick Actions: 2x2 grid matching G-photos options
-            val quickRows = listOf(
-                listOf(
-                    Triple(
-                        if (pendingSyncVisible) "Sync now" else "Scan now",
-                        if (pendingSyncVisible) Icons.Filled.CloudSync else Icons.Filled.CloudUpload,
-                        Color(0xFF00BFA6)
-                    ) to (supportsAutoBackup || pendingSyncVisible) to onSyncOrScan,
-                    Triple(
-                        "Pick media",
-                        Icons.Filled.AddPhotoAlternate,
-                        Color(0xFF2563EB)
-                    ) to true to onPickMedia
-                ),
-                listOf(
-                    Triple(
-                        "Pick files",
-                        Icons.Filled.AttachFile,
-                        Color(0xFF7C3AED)
-                    ) to true to onPickFiles,
-                    Triple(
-                        "Add folder",
-                        Icons.Filled.FolderCopy,
-                        Color(0xFFF59E0B)
-                    ) to true to onAddFolder
-                )
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                quickRows.forEach { rowActions ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rowActions.forEach { (metaEnabled, onClick) ->
-                            val (meta, enabled) = metaEnabled
-                            val (label, icon, tint) = meta
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(72.dp)
-                                    .colorOsSpringPress(0.95f)
-                                    .clickable(enabled = enabled && !(label == "Scan now" && scanning), role = Role.Button, onClick = onClick),
-                                shape = RoundedCornerShape(18.dp),
-                                color = auroraCardColor(),
-                                border = BorderStroke(1.dp, tint.copy(alpha = if (enabled) 0.42f else 0.16f))
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(tint.copy(alpha = 0.16f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = icon,
-                                            contentDescription = label,
-                                            tint = if (enabled) tint else tint.copy(alpha = 0.4f),
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                    }
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (enabled) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (hasTransfers) {
-                val all = if (activeTransfers.isNotEmpty()) activeTransfers else pausedTransfers
-                val totalB = all.sumOf { it.sizeBytes.coerceAtLeast(0L) }
-                val doneB = all.sumOf { it.transferredBytes.coerceIn(0L, it.sizeBytes.coerceAtLeast(0L)) }
-                val frac = if (totalB > 0L) (doneB.toFloat() / totalB).coerceIn(0f, 1f) else 0f
-                val accent = if (allPaused) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    color = auroraCardColor(),
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (allPaused) "Transfers paused · ${(frac * 100).toInt()}%" else "Transferring ${all.size} · ${(frac * 100).toInt()}%",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = accent
-                                )
-                                Text(
-                                    text = "${Formatters.bytes(doneB)} / ${Formatters.bytes(totalB)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            FilledTonalButton(
-                                onClick = if (allPaused) onResumeTransfers else onPauseTransfers,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.height(32.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(if (allPaused) Res.string.common_resume else Res.string.common_pause),
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            FilledTonalIconButton(
-                                onClick = onCancelTransfers,
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                ),
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(Icons.Filled.Close, contentDescription = stringResource(Res.string.common_cancel), modifier = Modifier.size(16.dp))
-                            }
-                        }
-                        LiquidGlassProgressBar(progress = { frac }, color = accent, height = 5.dp, active = !allPaused)
-                    }
-                }
-            } else if (backupRunning && activeBackup != null) {
-                val isPaused = activeBackup.status == BackupSessionStatus.PAUSED
-                val accent = if (isPaused) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    color = auroraCardColor(),
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isPaused) "Backup paused" else "Backing up ${activeBackup.completedFiles}/${activeBackup.totalFiles}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = accent
-                                )
-                                Text(
-                                    text = "${Formatters.bytes(activeBackup.transferredBytes)} of ${Formatters.bytes(activeBackup.totalBytes)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            FilledTonalButton(
-                                onClick = { if (isPaused) onResumeBackup(activeBackup.id) else onPauseBackup(activeBackup.id) },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.height(32.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(if (isPaused) Res.string.common_resume else Res.string.common_pause),
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            FilledTonalIconButton(
-                                onClick = { onCancelBackup(activeBackup.id) },
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                ),
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(Icons.Filled.Close, contentDescription = stringResource(Res.string.common_cancel), modifier = Modifier.size(16.dp))
-                            }
-                        }
-                        LiquidGlassProgressBar(progress = { activeBackup.progress }, color = accent, height = 5.dp, active = !isPaused)
-                    }
-                }
-            }
-
-            if (supportsAutoBackup) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(role = Role.Button, onClick = onOpenBackupSettings)
-                        .padding(horizontal = 6.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Backup settings & watched folders",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "RECENT ACTIVITY",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        letterSpacing = 1.sp
-                    )
-                    if (recentTransfers.isNotEmpty()) {
-                        Text(
-                            text = "See all",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(role = Role.Button, onClick = onOpenTransfers)
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-                if (recentTransfers.isEmpty()) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = auroraCardColor(),
-                        border = auroraBorder()
-                    ) {
-                        Text(
-                            text = "No recent transfer activity yet",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
-                        )
-                    }
-                } else {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        color = auroraCardColor(),
-                        border = auroraBorder()
-                    ) {
-                        Column {
-                            recentTransfers.take(8).forEachIndexed { idx, task ->
-                                val (statusIcon, statusTint, statusLabel) = when (task.state) {
-                                    TransferState.COMPLETED -> Triple(Icons.Filled.CheckCircle, Color(0xFF10B981), "Done")
-                                    TransferState.RUNNING -> Triple(Icons.Filled.CloudUpload, MaterialTheme.colorScheme.primary, "${(task.progress * 100).toInt()}%")
-                                    TransferState.PAUSED -> Triple(Icons.Filled.Pause, Color(0xFFF59E0B), "Paused")
-                                    TransferState.FAILED -> Triple(Icons.Outlined.ErrorOutline, MaterialTheme.colorScheme.error, "Failed")
-                                    TransferState.QUEUED -> Triple(Icons.Filled.History, MaterialTheme.colorScheme.onSurfaceVariant, "Queued")
-                                    TransferState.CANCELLED -> Triple(Icons.Filled.Close, MaterialTheme.colorScheme.onSurfaceVariant, "Cancelled")
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable(role = Role.Button, onClick = onOpenTransfers)
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(statusTint.copy(alpha = 0.14f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(statusIcon, contentDescription = null, tint = statusTint, modifier = Modifier.size(17.dp))
-                                    }
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = task.displayName,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${Formatters.bytes(task.sizeBytes)} · $statusLabel",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                if (idx < minOf(recentTransfers.lastIndex, 7)) {
-                                    HorizontalDivider(
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                                        modifier = Modifier.padding(horizontal = 12.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun StorageBubblesCard(

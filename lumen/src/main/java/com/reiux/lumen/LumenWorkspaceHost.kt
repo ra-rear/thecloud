@@ -532,7 +532,10 @@ fun LumenWorkspaceHost(
                                 galleryState.cachedHasMoreItems
                             },
                             onRequestQuotaRefresh = { galleryViewModel.refreshQuotaIfNeeded() },
-                            onOpenFolders = { showDeviceFoldersScreen = true },
+                            onOpenFolders = {
+                                viewModel.selectDestination(NavDestination.FOLDERS)
+                                showDeviceFoldersScreen = true
+                            },
                             onOpenGalleryTab = { tab ->
                                 galleryViewModel.openTab(tab)
                                 viewModel.selectDestination(NavDestination.GALLERY)
