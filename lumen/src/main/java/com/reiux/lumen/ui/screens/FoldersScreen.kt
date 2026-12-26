@@ -101,6 +101,8 @@ import com.reiux.lumen.ui.components.TabletopSplitLayout
 import com.reiux.lumen.ui.components.GroupPosition
 import com.reiux.lumen.ui.components.groupPositionOf
 import com.reiux.lumen.ui.components.groupedCardShape
+import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
+import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.reiux.lumen.ui.components.resolveFolderMediaKindForPath
 import com.reiux.lumen.util.LocalMediaFolder
 
@@ -545,9 +547,12 @@ fun FoldersScreen(
                 ) {
                     Spacer(modifier = Modifier.height(4.dp))
                     FoldersHeader(
+                        activeCount = filteredFolders.count { it.enabled },
+                        totalCount = filteredFolders.size,
                         hasAlbumAssignedFolders = hasAlbumAssignedFolders,
                         isSyncingAlbums = isSyncingAlbums,
-                        onSyncAllAlbums = onSyncAllAlbums
+                        onSyncAllAlbums = onSyncAllAlbums,
+                        onAddFolder = onOpenDeviceFolders
                     )
 
                     AlbumSyncStatusCard(
@@ -625,14 +630,17 @@ fun FoldersScreen(
                 .wrapContentWidth(Alignment.CenterHorizontally)
                 .widthIn(max = 720.dp)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
                 Spacer(modifier = Modifier.height(8.dp))
                 FoldersHeader(
+                    activeCount = filteredFolders.count { it.enabled },
+                    totalCount = filteredFolders.size,
                     hasAlbumAssignedFolders = hasAlbumAssignedFolders,
                     isSyncingAlbums = isSyncingAlbums,
-                    onSyncAllAlbums = onSyncAllAlbums
+                    onSyncAllAlbums = onSyncAllAlbums,
+                    onAddFolder = onOpenDeviceFolders
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 AccountFilterChips(
@@ -783,9 +791,12 @@ private fun FoldersEmptyStateCard(
 
 @Composable
 private fun FoldersHeader(
+    activeCount: Int = 0,
+    totalCount: Int = 0,
     hasAlbumAssignedFolders: Boolean,
     isSyncingAlbums: Boolean,
-    onSyncAllAlbums: () -> Unit
+    onSyncAllAlbums: () -> Unit,
+    onAddFolder: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -800,35 +811,62 @@ private fun FoldersHeader(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = stringResource(R.string.folders_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
+                text = if (totalCount > 0) "$activeCount of $totalCount active" else stringResource(R.string.folders_subtitle),
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
-        if (hasAlbumAssignedFolders) {
-            Spacer(modifier = Modifier.width(8.dp))
-            ExpressiveTextButton(
-                onClick = onSyncAllAlbums,
-                enabled = !isSyncingAlbums
-            ) {
-                if (isSyncingAlbums) {
-                    ExpressiveLoadingIndicator(
-                        size = 20.dp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Sync,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (hasAlbumAssignedFolders) {
+                Surface(
+                    onClick = onSyncAllAlbums,
+                    enabled = !isSyncingAlbums,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                    border = ColorOsStyle.glassBorder(emphasized = false),
+                    modifier = Modifier.colorOsSpringPress(0.94f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (isSyncingAlbums) {
+                            ExpressiveLoadingIndicator(size = 14.dp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        } else {
+                            Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                        }
+                        Text(
+                            text = if (isSyncingAlbums) stringResource(R.string.settings_action_syncing) else "Sync",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (isSyncingAlbums) stringResource(R.string.settings_action_syncing) else stringResource(R.string.btn_sync_albums),
-                    maxLines = 1
-                )
+            }
+            if (onAddFolder != null) {
+                Surface(
+                    onClick = onAddFolder,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                    border = ColorOsStyle.glassBorder(emphasized = true),
+                    modifier = Modifier.size(36.dp).colorOsSpringPress(0.92f)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = stringResource(R.string.folders_btn_add),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -1466,26 +1504,26 @@ private fun FolderRowItem(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val cardShape = groupedCardShape(position)
+    val cardShape = RoundedCornerShape(18.dp)
     val cardColor = if (isSelected) {
-        MaterialTheme.colorScheme.surfaceContainerHighest
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+        ColorOsStyle.subtleCardColor()
     }
-    val cardBorder = if (isSelected) {
-        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
-    } else {
-        null
+    val cardBorder = when {
+        isSelected -> BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f))
+        folder.enabled -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+        else -> ColorOsStyle.glassBorder(emphasized = false)
     }
 
     val cardContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            // Row 1: Folder Icon (with optional Account badge), Folder Name, Switch, Edit, Delete
+            // Row 1: Icon + Title/Path + Compact Actions + Switch
             val showAccountBadge = accountsCount > 1 && !folder.accountEmail.isNullOrBlank()
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1493,11 +1531,11 @@ private fun FolderRowItem(
             ) {
                 Box(modifier = Modifier.size(40.dp)) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(13.dp),
                         color = if (folder.enabled) {
-                            MaterialTheme.colorScheme.primaryContainer
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
+                            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.75f)
                         },
                         modifier = Modifier
                             .size(38.dp)
@@ -1508,7 +1546,7 @@ private fun FolderRowItem(
                                 imageVector = Icons.Rounded.Folder,
                                 contentDescription = null,
                                 tint = if (folder.enabled) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                    MaterialTheme.colorScheme.primary
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
@@ -1521,31 +1559,63 @@ private fun FolderRowItem(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .background(cardColor, CircleShape)
+                                .background(MaterialTheme.colorScheme.background, CircleShape)
                                 .padding(1.5.dp)
                         ) {
                             com.reiux.lumen.ui.components.AccountAvatar(
                                 account = acc,
                                 emailFallback = folder.accountEmail,
-                                size = 17.dp
+                                size = 16.dp
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(11.dp))
 
-                Text(
-                    text = folder.displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = folder.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = folder.path.removePrefix("/storage/emulated/0").ifBlank { folder.path },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                ExpressiveIconButton(
+                    onClick = { onEditFolder(folder) },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = stringResource(R.string.folders_edit_desc),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                ExpressiveIconButton(
+                    onClick = { onRemoveFolder(folder) },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = stringResource(R.string.btn_delete),
+                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
 
                 ExpressiveSwitch(
                     checked = folder.enabled,
@@ -1557,32 +1627,6 @@ private fun FolderRowItem(
                         }
                     }
                 )
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                ExpressiveIconButton(
-                    onClick = { onEditFolder(folder) }
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = stringResource(R.string.folders_edit_desc),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(2.dp))
-
-                ExpressiveIconButton(
-                    onClick = { onRemoveFolder(folder) }
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = stringResource(R.string.btn_delete),
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
             }
 
             // Row 2: Media type chip, Subfolders chip, Auto-delete badge, and Album label
@@ -1704,14 +1748,6 @@ private fun FolderRowItem(
                 }
             }
 
-            // Row 3: Path (small, ellipsize)
-            Text(
-                text = folder.path,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 

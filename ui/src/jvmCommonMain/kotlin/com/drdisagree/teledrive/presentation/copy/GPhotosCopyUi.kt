@@ -84,6 +84,13 @@ data class CopyItemUi(
 /** Which way a copy run moves media. */
 enum class CopyDirection { TO_TELEDRIVE, TO_GPHOTOS, TO_DEVICE }
 
+/** The three isolated tabs inside the unified full-screen Activity center. */
+enum class BackupActivityTab(val label: String) {
+    UPLOADING("Uploading"),
+    DOWNLOADING("Downloading"),
+    COPYING("Copying")
+}
+
 /** One copy run: a selection or an album heading into one TeleDrive folder. */
 data class CopyRunUi(
     val id: Long = 0L,
@@ -158,7 +165,8 @@ class GPhotosCopyController(
     val onCancel: () -> Unit,
     val onCancelItem: (String) -> Unit,
     val onRetryFailed: () -> Unit,
-    val onDismissRun: () -> Unit
+    val onDismissRun: () -> Unit,
+    val onClearHistory: () -> Unit = onDismissRun
 )
 
 val LocalGPhotosCopy = staticCompositionLocalOf<GPhotosCopyController?> { null }

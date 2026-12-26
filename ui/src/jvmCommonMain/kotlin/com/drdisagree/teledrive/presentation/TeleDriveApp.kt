@@ -143,6 +143,7 @@ import com.drdisagree.teledrive.presentation.components.SessionBrokenDialog
 import com.drdisagree.teledrive.presentation.components.DamagedUploadsDialog
 import com.drdisagree.teledrive.presentation.components.MagneticCloudIntroOverlay
 import com.drdisagree.teledrive.presentation.components.enterFromSideOnly
+import com.drdisagree.teledrive.presentation.copy.BackupActivityTab
 import com.drdisagree.teledrive.presentation.navigation.AppNavHost
 import com.drdisagree.teledrive.presentation.navigation.BottomBarHeight
 import com.drdisagree.teledrive.presentation.navigation.LocalBottomBarHeight
@@ -196,7 +197,7 @@ fun TeleDriveApp(
     lumenAutoBackupEnabled: Boolean = false,
     onSyncTeleDrive: () -> Unit = {},
     onSyncLumen: () -> Unit = {},
-    liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit, (AppWorkspace) -> Unit) -> Unit)? = null,
+    liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit, (AppWorkspace, BackupActivityTab) -> Unit) -> Unit)? = null,
     lumenContent: (@Composable (Int, () -> Unit) -> Unit)? = null,
     overlayContent: (@Composable () -> Unit)? = null,
     viewModel: AppViewModel = koinViewModel()
@@ -262,9 +263,11 @@ fun TeleDriveApp(
     var activeWorkspace by rememberSaveable { mutableStateOf(AppWorkspace.TELEDRIVE) }
     var topSwitcherVisible by rememberSaveable { mutableStateOf(true) }
     var inTeledriveFullscreen by remember { mutableStateOf(false) }
+    val sharedDock = remember { SharedBottomDockController() }
     var openTeledriveBackupNonce by remember { mutableIntStateOf(0) }
     var openLumenBackupNonce by remember { mutableIntStateOf(0) }
-    val onOpenBackupActivity: (AppWorkspace) -> Unit = { target ->
+    val onOpenBackupActivity: (AppWorkspace, BackupActivityTab) -> Unit = { target, tab ->
+        sharedDock.requestedActivityTab = tab
         activeWorkspace = target
         topSwitcherVisible = true
         if (target == AppWorkspace.LUMEN) {
@@ -344,13 +347,13 @@ fun TeleDriveApp(
                     else -> {
                         val stateHolder = rememberSaveableStateHolder()
                         val workspaceBackdrop = if (liquidGlass) rememberGlassBackdrop() else null
-                        val sharedDock = remember { SharedBottomDockController() }
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(MaterialTheme.colorScheme.background)
                         ) {
-                            val hideTopBar = activeWorkspace == AppWorkspace.TELEDRIVE && inTeledriveFullscreen
+                            val hideTopBar = (activeWorkspace == AppWorkspace.TELEDRIVE && inTeledriveFullscreen) ||
+                                sharedDock.activityOverlayOpen
                             CompositionLocalProvider(LocalGlassBackdrop provides workspaceBackdrop) {
                                 if (!hideTopBar && lumenContent != null) {
                                     WorkspaceTopSwitcherBar(
@@ -445,7 +448,7 @@ fun TeleDriveApp(
                                         }
                                     }
                                     if (lumenContent != null) {
-                                        val dockVisible = if (activeWorkspace == AppWorkspace.TELEDRIVE) {
+                                        val dockVisible = !sharedDock.activityOverlayOpen && if (activeWorkspace == AppWorkspace.TELEDRIVE) {
                                             sharedDock.teledriveVisible && !inTeledriveFullscreen
                                         } else {
                                             sharedDock.lumenVisible
@@ -809,8 +812,8 @@ private fun WorkspaceTopSwitcherBar(
     onSyncTeleDrive: () -> Unit,
     onSyncLumen: () -> Unit,
     backdrop: GlassBackdrop?,
-    liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit, (AppWorkspace) -> Unit) -> Unit)?,
-    onOpenBackupActivity: (AppWorkspace) -> Unit
+    liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit, (AppWorkspace, BackupActivityTab) -> Unit) -> Unit)?,
+    onOpenBackupActivity: (AppWorkspace, BackupActivityTab) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     // The upload dot only exists while a workspace is uploading; when nothing is running the

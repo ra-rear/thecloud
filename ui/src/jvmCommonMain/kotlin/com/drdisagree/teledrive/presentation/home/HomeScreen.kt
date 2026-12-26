@@ -118,7 +118,11 @@ import com.drdisagree.teledrive.presentation.common.Formatters
 import com.drdisagree.teledrive.presentation.common.add
 import com.drdisagree.teledrive.presentation.components.BackupActivityRowData
 import com.drdisagree.teledrive.presentation.components.BackupActivityStatus
-import com.drdisagree.teledrive.presentation.components.BackupAndActivitySheet
+import com.drdisagree.teledrive.presentation.components.ActivityCenterScreen
+import com.drdisagree.teledrive.presentation.components.ActivityTabContent
+import com.drdisagree.teledrive.presentation.components.glass.LocalSharedBottomDock
+import com.drdisagree.teledrive.presentation.components.rememberIsolatedCopyTabSlices
+import com.drdisagree.teledrive.presentation.copy.BackupActivityTab
 import com.drdisagree.teledrive.presentation.components.BackupLiveHeroCard
 import com.drdisagree.teledrive.presentation.components.BackupLiveStripData
 import com.drdisagree.teledrive.presentation.components.BottomBarSnackbarHost
@@ -210,6 +214,9 @@ fun HomeScreen(
     val pausedTransfers by viewModel.pausedTransfers.collectAsStateWithLifecycle()
     val recentTransfers by viewModel.recentTransfers.collectAsStateWithLifecycle()
     val unifiedCopy = rememberUnifiedCopyActivity()
+    val isolatedCopy = rememberIsolatedCopyTabSlices()
+    val sharedDock = LocalSharedBottomDock.current
+    var activityInitialTab by remember { mutableStateOf(BackupActivityTab.UPLOADING) }
     var lastConnectionStatus by remember { mutableStateOf<ConnectionStatus?>(null) }
     val scanning by viewModel.scanning.collectAsStateWithLifecycle()
     val pendingSync by viewModel.pendingSync.collectAsStateWithLifecycle()
@@ -225,13 +232,17 @@ fun HomeScreen(
 
     var showAllCategoriesSheet by remember { mutableStateOf(false) }
     var showBackupActionsSheet by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(showBackupActionsSheet, sharedDock) {
+        if (sharedDock != null) sharedDock.activityOverlayOpen = showBackupActionsSheet
+        onDispose { if (sharedDock != null) sharedDock.activityOverlayOpen = false }
+    }
     LaunchedEffect(openBackupActivityNonce) {
         if (openBackupActivityNonce > 0) {
             try {
-                // Wait for workspace/tab switch transition to finish so GlassModalBottomSheet's
-                // PixelCopy captures TeleDrive Home instead of the outgoing screen (e.g. Gallery grid).
-                kotlinx.coroutines.delay(320L)
-                androidx.compose.runtime.withFrameNanos {}
+                sharedDock?.requestedActivityTab?.let {
+                    activityInitialTab = it
+                    sharedDock.requestedActivityTab = null
+                }
                 showBackupActionsSheet = true
             } finally {
                 onConsumedOpenBackupActivity()
@@ -282,128 +293,6 @@ fun HomeScreen(
         )
     }
 
-    if (showBackupActionsSheet) {
-        val hasTransfers = activeTransfers.isNotEmpty() || pausedTransfers.isNotEmpty()
-        val allPaused = hasTransfers && activeTransfers.isEmpty() && pausedTransfers.isNotEmpty()
-        val activeBackup = state.activeBackup
-        val backupRunning = activeBackup != null &&
-            (activeBackup.status == BackupSessionStatus.RUNNING ||
-                activeBackup.status == BackupSessionStatus.PAUSED)
-        val liveStrip = when {
-            hasTransfers -> {
-                val all = if (activeTransfers.isNotEmpty()) activeTransfers else pausedTransfers
-                val totalB = all.sumOf { it.sizeBytes.coerceAtLeast(0L) }
-                val doneB = all.sumOf { it.transferredBytes.coerceIn(0L, it.sizeBytes.coerceAtLeast(0L)) }
-                val frac = if (totalB > 0L) (doneB.toFloat() / totalB).coerceIn(0f, 1f) else 0f
-                val accent = if (allPaused) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
-                BackupLiveStripData(
-                    title = if (allPaused) "Transfers paused · ${(frac * 100).toInt()}%" else "Transferring ${all.size} · ${(frac * 100).toInt()}%",
-                    subtitle = "${Formatters.bytes(doneB)} / ${Formatters.bytes(totalB)}",
-                    progress = frac,
-                    isPaused = allPaused,
-                    accentColor = accent,
-                    pauseResumeLabel = stringResource(if (allPaused) Res.string.common_resume else Res.string.common_pause),
-                    cancelContentDescription = stringResource(Res.string.common_cancel),
-                    onPauseResume = if (allPaused) viewModel::resumeAllTransfers else viewModel::pauseAllTransfers,
-                    onCancel = { confirmCancelTransfers = true }
-                )
-            }
-            backupRunning -> {
-                val isPaused = activeBackup.status == BackupSessionStatus.PAUSED
-                val accent = if (isPaused) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
-                BackupLiveStripData(
-                    title = if (isPaused) "Backup paused" else "Backing up ${activeBackup.completedFiles}/${activeBackup.totalFiles}",
-                    subtitle = "${Formatters.bytes(activeBackup.transferredBytes)} of ${Formatters.bytes(activeBackup.totalBytes)}",
-                    progress = activeBackup.progress,
-                    isPaused = isPaused,
-                    accentColor = accent,
-                    pauseResumeLabel = stringResource(if (isPaused) Res.string.common_resume else Res.string.common_pause),
-                    cancelContentDescription = stringResource(Res.string.common_cancel),
-                    onPauseResume = { if (isPaused) viewModel.resumeBackup(activeBackup.id) else viewModel.pauseBackup(activeBackup.id) },
-                    onCancel = { confirmCancelBackup = activeBackup.id }
-                )
-            }
-            else -> null
-        }
-
-        val activityItems = recentTransfers.take(8).map { task ->
-            val (status, statusLabel) = when (task.state) {
-                TransferState.COMPLETED -> BackupActivityStatus.COMPLETED to "Done"
-                TransferState.RUNNING -> BackupActivityStatus.RUNNING to "${(task.progress * 100).toInt()}%"
-                TransferState.PAUSED -> BackupActivityStatus.PAUSED to "Paused"
-                TransferState.FAILED -> BackupActivityStatus.FAILED to "Failed"
-                TransferState.QUEUED -> BackupActivityStatus.QUEUED to "Queued"
-                TransferState.CANCELLED -> BackupActivityStatus.CANCELLED to "Cancelled"
-            }
-            BackupActivityRowData(
-                id = task.id,
-                title = task.displayName,
-                subtitle = "${Formatters.bytes(task.sizeBytes)} · $statusLabel",
-                status = status,
-                progressPct = (task.progress * 100).toInt(),
-                onClick = {
-                    showBackupActionsSheet = false
-                    onOpenTransfers()
-                }
-            )
-        }
-
-        BackupAndActivitySheet(
-            subtitle = when {
-                pendingSync.visible -> "Pending changes ready to sync"
-                scanning -> "Scanning folders..."
-                else -> "Sync, upload files or inspect recent activity"
-            },
-            headerActionLabel = "Queue",
-            onHeaderAction = {
-                showBackupActionsSheet = false
-                onOpenTransfers()
-            },
-            primaryActionLabel = if (pendingSync.visible) "Sync now" else "Scan now",
-            primaryActionIsSync = pendingSync.visible,
-            primaryActionEnabled = (capabilities.supportsAutoBackup || pendingSync.visible) &&
-                !(pendingSync.visible.not() && scanning),
-            onPrimaryAction = {
-                if (pendingSync.visible) viewModel.syncNow() else viewModel.scanNow()
-            },
-            onPickMedia = {
-                showBackupActionsSheet = false
-                imagePicker.pick { result ->
-                    if (result is PickResult.Picked) viewModel.importAndUpload(listOf(result.path))
-                }
-            },
-            onPickFiles = {
-                showBackupActionsSheet = false
-                multiFilePicker.pick { refs ->
-                    if (refs.isNotEmpty()) viewModel.importAndUpload(refs)
-                }
-            },
-            onAddFolder = {
-                showBackupActionsSheet = false
-                folderPicker.pick { result ->
-                    if (result is PickResult.Picked) viewModel.importAndUpload(listOf(result.path))
-                }
-            },
-            liveStrip = liveStrip,
-            liveStrips = unifiedCopy.liveStrips,
-            secondaryLinkLabel = if (capabilities.supportsAutoBackup) "Backup settings & watched folders" else null,
-            onSecondaryLink = if (capabilities.supportsAutoBackup) {
-                {
-                    showBackupActionsSheet = false
-                    onOpenBackupSettings()
-                }
-            } else null,
-            activityActionLabel = "See all",
-            onActivityAction = {
-                showBackupActionsSheet = false
-                onOpenTransfers()
-            },
-            recentItems = (unifiedCopy.recentRows + activityItems).take(12),
-            emptyActivityMessage = "No recent transfer activity yet",
-            onDismiss = { showBackupActionsSheet = false }
-        )
-    }
-
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshPermissions()
@@ -423,7 +312,8 @@ fun HomeScreen(
 
     val listState = rememberLazyListState()
 
-    GlassScaffold(
+    Box(modifier = Modifier.fillMaxSize()) {
+        GlassScaffold(
         backdropScrollActive = { listState.isScrollInProgress },
         modifier = Modifier
             .nestedScroll(scrollBehavior.nestedScrollConnection)
@@ -586,6 +476,178 @@ fun HomeScreen(
                     top = padding.calculateTopPadding(),
                     bottom = padding.calculateBottomPadding()
                 )
+            )
+        }
+    }
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showBackupActionsSheet,
+            enter = androidx.compose.animation.slideInHorizontally(
+                androidx.compose.animation.core.spring(dampingRatio = 0.84f, stiffness = 460f)
+            ) { w -> w / 5 } + fadeIn(androidx.compose.animation.core.tween(180)),
+            exit = androidx.compose.animation.slideOutHorizontally(
+                androidx.compose.animation.core.tween(170)
+            ) { w -> w / 5 } + fadeOut(androidx.compose.animation.core.tween(140))
+        ) {
+            val tdAllLive = activeTransfers + pausedTransfers
+            val tdActiveIds = activeTransfers.mapTo(hashSetOf()) { it.id }
+            val tdUploadsLive = tdAllLive.filter { !it.type.isIncoming }
+            val tdDownloadsLive = tdAllLive.filter { it.type.isIncoming }
+            val tdUploadsRecent = recentTransfers.filter { !it.type.isIncoming }
+            val tdDownloadsRecent = recentTransfers.filter { it.type.isIncoming }
+            val pausedColor = Color(0xFFF59E0B)
+            val primaryColor = MaterialTheme.colorScheme.primary
+            val pauseLabel = stringResource(Res.string.common_pause)
+            val resumeLabel = stringResource(Res.string.common_resume)
+            val cancelLabel = stringResource(Res.string.common_cancel)
+
+            val buildTdStrip: (List<TransferTask>, String) -> BackupLiveStripData? = { tasks, label ->
+                if (tasks.isEmpty()) null else {
+                    val allPaused = tasks.none { it.id in tdActiveIds }
+                    val totalB = tasks.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+                    val doneB = tasks.sumOf { it.transferredBytes.coerceIn(0L, it.sizeBytes.coerceAtLeast(0L)) }
+                    val frac = if (totalB > 0L) (doneB.toFloat() / totalB).coerceIn(0f, 1f) else 0f
+                    val ids = tasks.map { it.id }
+                    BackupLiveStripData(
+                        title = if (allPaused) "$label paused · ${(frac * 100).toInt()}%" else "$label ${tasks.size} · ${(frac * 100).toInt()}%",
+                        subtitle = "${Formatters.bytes(doneB)} / ${Formatters.bytes(totalB)}",
+                        progress = frac,
+                        isPaused = allPaused,
+                        accentColor = if (allPaused) pausedColor else primaryColor,
+                        pauseResumeLabel = if (allPaused) resumeLabel else pauseLabel,
+                        cancelContentDescription = cancelLabel,
+                        onPauseResume = { if (allPaused) viewModel.resumeTransfers(ids) else viewModel.pauseTransfers(ids) },
+                        onCancel = { viewModel.cancelTransfers(ids) }
+                    )
+                }
+            }
+
+            val mapTdRow: (TransferTask) -> BackupActivityRowData = { task ->
+                val (status, statusLabel) = when (task.state) {
+                    TransferState.COMPLETED -> BackupActivityStatus.COMPLETED to "Done"
+                    TransferState.RUNNING -> BackupActivityStatus.RUNNING to "${(task.progress * 100).toInt()}%"
+                    TransferState.PAUSED -> BackupActivityStatus.PAUSED to "Paused"
+                    TransferState.FAILED -> BackupActivityStatus.FAILED to "Failed"
+                    TransferState.QUEUED -> BackupActivityStatus.QUEUED to "Queued"
+                    TransferState.CANCELLED -> BackupActivityStatus.CANCELLED to "Cancelled"
+                }
+                BackupActivityRowData(
+                    id = task.id,
+                    title = task.displayName,
+                    subtitle = "${Formatters.bytes(task.sizeBytes)} · $statusLabel",
+                    status = status,
+                    progressPct = (task.progress * 100).toInt(),
+                    onClick = {
+                        showBackupActionsSheet = false
+                        onOpenTransfers()
+                    }
+                )
+            }
+
+            val activeBackup = state.activeBackup
+            val backupStrip = if (activeBackup != null &&
+                (activeBackup.status == BackupSessionStatus.RUNNING || activeBackup.status == BackupSessionStatus.PAUSED)
+            ) {
+                val isPaused = activeBackup.status == BackupSessionStatus.PAUSED
+                BackupLiveStripData(
+                    title = if (isPaused) "Backup paused" else "Auto backup ${activeBackup.completedFiles}/${activeBackup.totalFiles}",
+                    subtitle = "${Formatters.bytes(activeBackup.transferredBytes)} of ${Formatters.bytes(activeBackup.totalBytes)}",
+                    progress = activeBackup.progress,
+                    isPaused = isPaused,
+                    accentColor = if (isPaused) pausedColor else primaryColor,
+                    pauseResumeLabel = stringResource(if (isPaused) Res.string.common_resume else Res.string.common_pause),
+                    cancelContentDescription = stringResource(Res.string.common_cancel),
+                    onPauseResume = { if (isPaused) viewModel.resumeBackup(activeBackup.id) else viewModel.pauseBackup(activeBackup.id) },
+                    onCancel = { confirmCancelBackup = activeBackup.id }
+                )
+            } else null
+
+            val ulFailedIds = tdUploadsRecent.filter { it.state == TransferState.FAILED }.map { it.id }
+            val ulHasClearable = tdUploadsRecent.any { it.state == TransferState.COMPLETED || it.state == TransferState.CANCELLED || it.state == TransferState.FAILED }
+            val dlFailedIds = tdDownloadsRecent.filter { it.state == TransferState.FAILED }.map { it.id }
+            val dlHasClearable = tdDownloadsRecent.any { it.state == TransferState.COMPLETED || it.state == TransferState.CANCELLED || it.state == TransferState.FAILED } || isolatedCopy.downloadHasClearable
+
+            ActivityCenterScreen(
+                subtitle = when {
+                    pendingSync.visible -> "Pending changes ready to sync"
+                    scanning -> "Scanning folders..."
+                    else -> "TeleDrive · Live transfers & history"
+                },
+                initialTab = activityInitialTab,
+                headerActionLabel = "Queue",
+                onHeaderAction = {
+                    showBackupActionsSheet = false
+                    onOpenTransfers()
+                },
+                primaryActionLabel = if (pendingSync.visible) "Sync now" else "Scan now",
+                primaryActionIsSync = pendingSync.visible,
+                primaryActionEnabled = (capabilities.supportsAutoBackup || pendingSync.visible) &&
+                    !(pendingSync.visible.not() && scanning),
+                onPrimaryAction = {
+                    if (pendingSync.visible) viewModel.syncNow() else viewModel.scanNow()
+                },
+                onPickMedia = {
+                    showBackupActionsSheet = false
+                    imagePicker.pick { result ->
+                        if (result is PickResult.Picked) viewModel.importAndUpload(listOf(result.path))
+                    }
+                },
+                onPickFiles = {
+                    showBackupActionsSheet = false
+                    multiFilePicker.pick { refs ->
+                        if (refs.isNotEmpty()) viewModel.importAndUpload(refs)
+                    }
+                },
+                onAddFolder = {
+                    showBackupActionsSheet = false
+                    folderPicker.pick { result ->
+                        if (result is PickResult.Picked) viewModel.importAndUpload(listOf(result.path))
+                    }
+                },
+                uploading = ActivityTabContent(
+                    liveStrips = listOfNotNull(
+                        buildTdStrip(tdUploadsLive, "TeleDrive upload"),
+                        backupStrip
+                    ),
+                    recentItems = tdUploadsRecent.take(40).map(mapTdRow),
+                    failedCount = ulFailedIds.size,
+                    onRetryFailed = { viewModel.retryTransfers(ulFailedIds) },
+                    hasClearable = ulHasClearable,
+                    onClear = viewModel::clearFinishedTransfers,
+                    emptyMessage = "No active or recent uploads"
+                ),
+                downloading = ActivityTabContent(
+                    liveStrips = listOfNotNull(buildTdStrip(tdDownloadsLive, "TeleDrive download")) + isolatedCopy.downloadStrips,
+                    recentItems = isolatedCopy.downloadRows + tdDownloadsRecent.take(40).map(mapTdRow),
+                    failedCount = dlFailedIds.size + isolatedCopy.downloadFailedCount,
+                    onRetryFailed = {
+                        if (dlFailedIds.isNotEmpty()) viewModel.retryTransfers(dlFailedIds)
+                        isolatedCopy.onRetryDownloads()
+                    },
+                    hasClearable = dlHasClearable,
+                    onClear = {
+                        isolatedCopy.onClearDownloads()
+                        viewModel.clearFinishedTransfers()
+                    },
+                    emptyMessage = "No active or recent downloads"
+                ),
+                copying = ActivityTabContent(
+                    liveStrips = isolatedCopy.copyStrips,
+                    recentItems = isolatedCopy.copyRows,
+                    failedCount = isolatedCopy.copyFailedCount,
+                    onRetryFailed = isolatedCopy.onRetryCopies,
+                    hasClearable = isolatedCopy.copyHasClearable,
+                    onClear = isolatedCopy.onClearCopies,
+                    emptyMessage = "No active or recent copies"
+                ),
+                secondaryLinkLabel = if (capabilities.supportsAutoBackup) "Backup settings & watched folders" else null,
+                onSecondaryLink = if (capabilities.supportsAutoBackup) {
+                    {
+                        showBackupActionsSheet = false
+                        onOpenBackupSettings()
+                    }
+                } else null,
+                onBack = { showBackupActionsSheet = false }
             )
         }
     }

@@ -223,6 +223,16 @@ class GPhotosUploadEngine(
         clearStore()
     }
 
+    /** Clears finished copy-to-G-photos history and (when idle) dismisses the finished run. */
+    fun clearHistory() {
+        if (isRunning) {
+            _state.update { it.copy(history = emptyList()) }
+        } else {
+            _state.update { GPhotosCopyUiState() }
+            clearStore()
+        }
+    }
+
     // ---------------------------------------------------------------------------------------
 
     private suspend fun run(

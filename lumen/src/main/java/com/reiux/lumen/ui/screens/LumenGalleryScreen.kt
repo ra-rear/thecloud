@@ -1167,10 +1167,36 @@ fun LumenGalleryScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Text(
-                            "Google Photos: ${Formatters.bytes(q.usedByPhotosBytes)}",
+                            "Google Photos quota: ${Formatters.bytes(q.usedByPhotosBytes)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        val activeCounts = when {
+                            state.isCountingLibrary && state.countingProgress != null -> state.countingProgress
+                            state.libraryCounts != null -> state.libraryCounts
+                            else -> null
+                        }
+                        if (activeCounts != null) {
+                            val numFmt = remember { java.text.NumberFormat.getIntegerInstance() }
+                            val suffix = if (activeCounts.isExact && !state.isCountingLibrary) "" else "…"
+                            Text(
+                                buildString {
+                                    append("${numFmt.format(activeCounts.photosCount)}$suffix photos · ")
+                                    append("${numFmt.format(activeCounts.videosCount)}$suffix videos")
+                                    if (activeCounts.archivedCount > 0) {
+                                        append(" · ${numFmt.format(activeCounts.archivedCount)} archived")
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else if (state.isCountingLibrary) {
+                            Text(
+                                "Counting items from Google Photos…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             },
@@ -2782,62 +2808,13 @@ private fun GPhotosAddToAlbumSheet(
                             items = albums,
                             key = { it.mediaKey }
                         ) { album ->
-                            Surface(
-                                onClick = { onSelectAlbum(album) },
-                                shape = RoundedCornerShape(14.dp),
-                                color = ColorOsStyle.subtleCardColor(),
-                                border = ColorOsStyle.glassBorder(emphasized = false),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .colorOsSpringPress(0.96f)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier.size(44.dp)
-                                    ) {
-                                        val thumb = album.coverThumbUrl(160)
-                                        if (thumb.isNotBlank()) {
-                                            AsyncImage(
-                                                model = thumb,
-                                                imageLoader = imageLoader,
-                                                contentDescription = album.title,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        } else {
-                                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.PhotoLibrary,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = album.title,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = if (album.itemCount > 0) "${album.itemCount} items" else "Google Photos album",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
+                            com.reiux.lumen.ui.components.AlbumCoverCardRow(
+                                title = album.title,
+                                subtitle = if (album.itemCount > 0) "${album.itemCount} items" else "Google Photos album",
+                                thumbUrl = album.coverThumbUrl(160),
+                                imageLoader = imageLoader,
+                                onClick = { onSelectAlbum(album) }
+                            )
                         }
                     }
                 }

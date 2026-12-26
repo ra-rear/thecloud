@@ -40,19 +40,22 @@ data class GoogleAlbum(
     val mediaKey: String,
     val title: String,
     val accountEmail: String? = null,
-    val isMissing: Boolean = false
+    val isMissing: Boolean = false,
+    val thumbUrl: String = "",
+    val itemCount: Int = 0
 ) {
     fun getSubtitle(): String {
         if (isMissing) {
             return "Missing in Google Photos"
         }
         val keyRegex = Regex("^AF1Qip[A-Za-z0-9_-]+$")
-        return if (mediaKey.startsWith("AF1Qip") || keyRegex.matches(mediaKey)) {
+        val keyLabel = if (mediaKey.startsWith("AF1Qip") || keyRegex.matches(mediaKey)) {
             val suffix = if (mediaKey.length >= 6) mediaKey.takeLast(6) else mediaKey
             "Key ending ...$suffix"
         } else {
             "Created on first upload"
         }
+        return if (itemCount > 0) "$keyLabel · $itemCount items" else keyLabel
     }
 }
 

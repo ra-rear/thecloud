@@ -133,7 +133,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     mediaKey = webAlbum.mediaKey,
                                     title = webAlbum.title,
                                     accountEmail = acc.email,
-                                    isMissing = false
+                                    isMissing = false,
+                                    thumbUrl = webAlbum.coverThumbUrl(160),
+                                    itemCount = webAlbum.itemCount
                                 )
                             }
                         }

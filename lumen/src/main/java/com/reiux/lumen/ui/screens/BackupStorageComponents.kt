@@ -15,16 +15,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material.icons.rounded.PhotoAlbum
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,23 +43,53 @@ import com.drdisagree.teledrive.presentation.components.auroraBorder
 import com.drdisagree.teledrive.presentation.components.auroraCardColor
 import com.drdisagree.teledrive.presentation.components.glass.GlassModalBottomSheet
 import com.reiux.lumen.R
+import com.reiux.lumen.data.network.GPhotosLibraryCounts
 import com.reiux.lumen.data.network.GooglePhotosQuota
+import java.text.NumberFormat
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GPhotosStorageSheet(
     accountEmail: String?,
     quota: GooglePhotosQuota?,
+    libraryCounts: GPhotosLibraryCounts?,
+    isCounting: Boolean,
+    countingProgress: GPhotosLibraryCounts?,
     photosCount: Int,
     videosCount: Int,
     albumsCount: Int,
     hasMoreItems: Boolean,
+    onRefresh: () -> Unit,
     onOpenPhotos: () -> Unit,
     onOpenVideos: () -> Unit,
+    onOpenArchive: () -> Unit,
     onOpenAlbums: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val showExact = !hasMoreItems && (photosCount + videosCount) > 0
+    val activeCounts = when {
+        isCounting && countingProgress != null -> countingProgress
+        libraryCounts != null -> libraryCounts
+        else -> null
+    }
+    val displayPhotos = activeCounts?.photosCount ?: photosCount
+    val displayVideos = activeCounts?.videosCount ?: videosCount
+    val displayArchived = activeCounts?.archivedCount ?: 0
+    val isExact = activeCounts?.isExact == true && !isCounting
+    val showPartial = (displayPhotos + displayVideos) > 0 && !isExact
+    val numFmt = remember { NumberFormat.getIntegerInstance() }
+    val statusNote = when {
+        isCounting && countingProgress != null && countingProgress.totalCount > 0 ->
+            "Counting library… ${numFmt.format(countingProgress.totalWithArchiveCount)} found so far"
+        isCounting -> "Counting items from Google Photos…"
+        isExact -> {
+            val total = displayPhotos + displayVideos + displayArchived
+            val extra = if (displayArchived > 0) " (${numFmt.format(displayArchived)} archived)" else ""
+            "Exact server count · ${numFmt.format(total)} total$extra"
+        }
+        hasMoreItems && (displayPhotos + displayVideos) > 0 -> "Showing partial count · tap refresh to scan all"
+        else -> null
+    }
+
     GlassModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -62,19 +97,51 @@ internal fun GPhotosStorageSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
         ) {
-            Text(
-                text = "Google Photos Storage",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-            accountEmail?.let {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Google Photos Storage",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    accountEmail?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onRefresh,
+                    enabled = !isCounting
+                ) {
+                    if (isCounting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh storage counts"
+                        )
+                    }
+                }
+            }
+            if (statusNote != null) {
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = statusNote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             if (quota != null) {
                 val frac = (quota.totalUsedBytes.toFloat() / quota.totalAvailableBytes.coerceAtLeast(1L)).coerceIn(0f, 1f)
                 val otherUsed = (quota.totalUsedBytes - quota.usedByPhotosBytes).coerceAtLeast(0L)
@@ -110,7 +177,7 @@ internal fun GPhotosStorageSheet(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Google Photos",
+                                text = "Google Photos quota",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -152,27 +219,63 @@ internal fun GPhotosStorageSheet(
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
+                        if (displayPhotos + displayVideos > 0) {
+                            Text(
+                                text = "Quota size reflects storage-counting items only. Unlimited backups use 0 B.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
             }
-            val rows = listOf(
-                Triple(
-                    "Photos",
-                    if (showExact) "$photosCount items" else "Browse all photos",
-                    Icons.Rounded.Photo to Color(0xFF2563EB)
-                ) to onOpenPhotos,
-                Triple(
-                    "Videos",
-                    if (showExact) "$videosCount items" else "Browse all videos",
-                    Icons.Rounded.Videocam to Color(0xFF7C3AED)
-                ) to onOpenVideos,
-                Triple(
-                    "Albums",
-                    if (albumsCount > 0) "$albumsCount albums" else "Browse albums",
-                    Icons.Rounded.PhotoAlbum to Color(0xFF9B5DE5)
-                ) to onOpenAlbums
-            )
+            val suffix = when {
+                isExact -> ""
+                isCounting -> "…"
+                showPartial -> "+"
+                else -> ""
+            }
+            val photosDetail = buildString {
+                if (displayPhotos > 0 || isExact) {
+                    append("${numFmt.format(displayPhotos)}$suffix items")
+                    if (activeCounts != null && activeCounts.inlinePhotosBytes > 0L) {
+                        append(" · ${Formatters.bytes(activeCounts.inlinePhotosBytes)}")
+                    }
+                } else {
+                    append("Browse all photos")
+                }
+            }
+            val videosDetail = buildString {
+                if (displayVideos > 0 || isExact) {
+                    append("${numFmt.format(displayVideos)}$suffix items")
+                    if (activeCounts != null && activeCounts.inlineVideosBytes > 0L) {
+                        append(" · ${Formatters.bytes(activeCounts.inlineVideosBytes)}")
+                    }
+                } else {
+                    append("Browse all videos")
+                }
+            }
+            val rows = buildList {
+                add(Triple("Photos", photosDetail, Icons.Rounded.Photo to Color(0xFF2563EB)) to onOpenPhotos)
+                add(Triple("Videos", videosDetail, Icons.Rounded.Videocam to Color(0xFF7C3AED)) to onOpenVideos)
+                if (displayArchived > 0) {
+                    add(
+                        Triple(
+                            "Archived",
+                            "${numFmt.format(displayArchived)} items",
+                            Icons.Rounded.Archive to Color(0xFF8A93A6)
+                        ) to onOpenArchive
+                    )
+                }
+                add(
+                    Triple(
+                        "Albums",
+                        if (albumsCount > 0) "${numFmt.format(albumsCount)} albums" else "Browse albums",
+                        Icons.Rounded.PhotoAlbum to Color(0xFF9B5DE5)
+                    ) to onOpenAlbums
+                )
+            }
             rows.forEachIndexed { idx, (meta, action) ->
                 val (label, sub, iconPair) = meta
                 Row(
