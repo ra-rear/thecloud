@@ -139,6 +139,7 @@ import com.drdisagree.teledrive.presentation.components.glass.liquidGlassSupport
 import com.drdisagree.teledrive.presentation.components.glass.rememberGlassBackdrop
 import com.drdisagree.teledrive.presentation.components.SessionBrokenDialog
 import com.drdisagree.teledrive.presentation.components.DamagedUploadsDialog
+import com.drdisagree.teledrive.presentation.components.MagneticCloudIntroOverlay
 import com.drdisagree.teledrive.presentation.components.enterFromSideOnly
 import com.drdisagree.teledrive.presentation.navigation.AppNavHost
 import com.drdisagree.teledrive.presentation.navigation.BottomBarHeight
@@ -259,6 +260,7 @@ fun TeleDriveApp(
     var activeWorkspace by rememberSaveable { mutableStateOf(AppWorkspace.TELEDRIVE) }
     var topSwitcherVisible by rememberSaveable { mutableStateOf(true) }
     var inTeledriveFullscreen by remember { mutableStateOf(false) }
+    var showLaunchIntro by remember { mutableStateOf(!launchIntroPlayedThisProcess) }
     val appUpdater = LocalAppUpdater.current
     val appUpdateState = appUpdater?.state?.collectAsStateWithLifecycle()?.value
     // Keep CloudAppUpdater in sync with the user preference toggle
@@ -314,7 +316,8 @@ fun TeleDriveApp(
             LocalFlowCustomization provides flowCustom
         ) {
             ProvideColorOsStretchOverscroll(enabled = state.overscrollStretch) {
-                when {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    when {
                     state.loading -> Box(
                         Modifier
                             .fillMaxSize()
@@ -434,10 +437,23 @@ fun TeleDriveApp(
                     )
                 }
                 overlayContent?.invoke()
+                    if (showLaunchIntro) {
+                        MagneticCloudIntroOverlay(
+                            ready = !state.loading,
+                            skipImmediately = state.locked,
+                            onFinished = {
+                                launchIntroPlayedThisProcess = true
+                                showLaunchIntro = false
+                            }
+                        )
+                    }
+                }
             }
         }
     }
 }
+
+private var launchIntroPlayedThisProcess = false
 
 @Composable
 private fun MainScaffold(
