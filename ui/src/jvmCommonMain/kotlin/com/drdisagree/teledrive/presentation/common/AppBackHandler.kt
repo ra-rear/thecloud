@@ -36,33 +36,34 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
 /**
- * Shared tuning constants for the app-wide dual-pane rounded-card predictive back animation.
+ * Shared tuning constants for the app-wide native Material predictive back animation.
  *
- * Designed for 120fps zero-recomposition GPU layers:
- * - Zero dynamic full-screen `shadowElevation` (avoids expensive RenderNode shadow passes).
- * - Right-edge swipe (`EDGE_RIGHT`) peels the top card left; left-edge swipe (`EDGE_LEFT`) mirrors it.
+ * Pure zero-recomposition GPU `graphicsLayer` transforms:
+ * - Subtle centered shrink (`1.0f -> 0.92f`) with smooth rounded corners (`0 -> 28.dp`).
+ * - Gentle edge-aware nudge following the user's swipe finger (no heavy sideways card peel).
+ * - Smooth underlay dim fade revealing the previous screen cleanly underneath.
  */
 object PredictiveBackDefaults {
     const val EDGE_LEFT = 0
     const val EDGE_RIGHT = 1
-    val EmphasizedDecelerate = CubicBezierEasing(0.16f, 0.94f, 0.22f, 1f)
-    val EmphasizedAccelerate = CubicBezierEasing(0.28f, 0.0f, 0.72f, 1f)
-    val CardCornerRadius: Dp = 30.dp
-    const val CARD_MIN_SCALE = 0.91f
-    const val CARD_TRAVEL_FRACTION = 0.56f
-    const val UNDERLAY_SCRIM_MAX_ALPHA = 0.40f
-    const val ENTER_MS = 260
-    const val EXIT_MS = 185
+    val EmphasizedDecelerate = CubicBezierEasing(0.18f, 0.90f, 0.22f, 1f)
+    val EmphasizedAccelerate = CubicBezierEasing(0.30f, 0.0f, 0.72f, 1f)
+    val CardCornerRadius: Dp = 28.dp
+    const val CARD_MIN_SCALE = 0.92f
+    const val EDGE_SHIFT_FRACTION = 0.055f
+    const val UNDERLAY_SCRIM_MAX_ALPHA = 0.34f
+    const val ENTER_MS = 240
+    const val EXIT_MS = 175
     const val COMMIT_MS = 135
 
     private val commitSpec = tween<Float>(durationMillis = COMMIT_MS, easing = EmphasizedAccelerate)
-    private val cancelSpec = spring<Float>(dampingRatio = 0.88f, stiffness = 480f)
+    private val cancelSpec = spring<Float>(dampingRatio = 0.90f, stiffness = 500f)
 
     internal fun commitAnimSpec() = commitSpec
     internal fun cancelAnimSpec() = cancelSpec
 }
 
-/** Simple non-card back interceptor (e.g., clearing selection or closing a search bar). */
+/** Simple non-animated back interceptor (e.g., clearing selection or closing a search bar). */
 @Suppress("DEPRECATION")
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -73,7 +74,7 @@ fun AppBackHandler(enabled: Boolean = true, onBack: () -> Unit) {
 @Stable
 class PredictiveBackCardState {
     val progress = Animatable(0f)
-    var swipeEdge by mutableIntStateOf(PredictiveBackDefaults.EDGE_RIGHT)
+    var swipeEdge by mutableIntStateOf(PredictiveBackDefaults.EDGE_LEFT)
         internal set
 }
 
@@ -82,8 +83,8 @@ fun rememberPredictiveBackCardState(): PredictiveBackCardState = remember { Pred
 
 /**
  * Unified predictive back gesture handler backed by Compose Multiplatform's
- * [PredictiveBackHandler]. Tracks live edge progress, glides cleanly back on cancel,
- * and finishes the peel smoothly before invoking [onBack].
+ * [PredictiveBackHandler]. Tracks live swipe progress, fires a subtle threshold tick,
+ * glides cleanly back on cancel, and finishes the dismiss before invoking [onBack].
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -125,40 +126,44 @@ fun AppPredictiveBackHandler(
 }
 
 /**
- * Ultra-lightweight zero-recomposition GPU-only rounded-card peel modifier.
- * Uses pure `graphicsLayer` transforms (no dynamic shadows, no extra stroke draw pass)
- * so predictive back runs effortlessly at 60–120fps across the entire app.
+ * Refined, normal Material predictive back transform (GPU-only, zero recomposition):
+ * gently scales down the current screen, rounds its corners smoothly, and nudges it slightly
+ * toward the center away from the swiped edge.
  */
 fun Modifier.predictiveBackCard(
     state: PredictiveBackCardState,
     maxCornerRadius: Dp = PredictiveBackDefaults.CardCornerRadius,
     minScale: Float = PredictiveBackDefaults.CARD_MIN_SCALE,
-    travelFraction: Float = PredictiveBackDefaults.CARD_TRAVEL_FRACTION,
-    fadeOutFactor: Float = 0.14f
+    edgeShiftFraction: Float = PredictiveBackDefaults.EDGE_SHIFT_FRACTION,
+    fadeOutFactor: Float = 0.10f
 ): Modifier = this.graphicsLayer {
     val raw = state.progress.value.coerceIn(0f, 1f)
     if (raw <= 0.004f) {
         scaleX = 1f
         scaleY = 1f
         translationX = 0f
+        translationY = 0f
         alpha = 1f
         clip = false
         return@graphicsLayer
     }
-    val direction = if (state.swipeEdge == PredictiveBackDefaults.EDGE_LEFT) 1f else -1f
-    val cornerT = (raw * 1.6f).coerceAtMost(1f)
-    val scale = 1f - (1f - minScale) * raw
+    // Smooth eased response curve so the screen feels weightless under the thumb.
+    val eased = 1f - (1f - raw) * (1f - raw)
+    val shiftDir = if (state.swipeEdge == PredictiveBackDefaults.EDGE_RIGHT) -1f else 1f
+    val scale = 1f - (1f - minScale) * eased
+    val cornerT = (eased * 1.4f).coerceAtMost(1f)
     scaleX = scale
     scaleY = scale
-    translationX = direction * size.width * travelFraction * raw
+    translationX = shiftDir * size.width * edgeShiftFraction * eased
+    translationY = size.height * 0.012f * eased
     shape = RoundedCornerShape(maxCornerRadius * cornerT)
     clip = true
-    alpha = (1f - fadeOutFactor * raw).coerceIn(0f, 1f)
+    alpha = (1f - fadeOutFactor * eased).coerceIn(0f, 1f)
 }
 
 /**
  * Reusable container for full-screen overlays (Activity Center, Device Folders,
- * Manage Accounts) with zero-recomposition live predictive back and matching tap-back exit.
+ * Manage Accounts) with normal, lightweight Material predictive back.
  */
 @Composable
 fun PredictiveBackOverlayContainer(
@@ -190,9 +195,9 @@ fun PredictiveBackOverlayContainer(
                 durationMillis = PredictiveBackDefaults.ENTER_MS,
                 easing = PredictiveBackDefaults.EmphasizedDecelerate
             )
-        ) { w -> (w * 0.24f).toInt().coerceAtLeast(30) } +
+        ) { w -> (w * 0.14f).toInt().coerceAtLeast(20) } +
             scaleIn(
-                initialScale = 0.97f,
+                initialScale = 0.965f,
                 animationSpec = tween(
                     durationMillis = PredictiveBackDefaults.ENTER_MS,
                     easing = PredictiveBackDefaults.EmphasizedDecelerate
@@ -204,12 +209,9 @@ fun PredictiveBackOverlayContainer(
                 durationMillis = PredictiveBackDefaults.EXIT_MS,
                 easing = PredictiveBackDefaults.EmphasizedAccelerate
             )
-        ) { w ->
-            val dir = if (backState.swipeEdge == PredictiveBackDefaults.EDGE_LEFT) 1 else -1
-            dir * (w * 0.56f).toInt().coerceAtLeast(48)
-        } +
+        ) { w -> (w * 0.10f).toInt().coerceAtLeast(16) } +
             scaleOut(
-                targetScale = PredictiveBackDefaults.CARD_MIN_SCALE,
+                targetScale = 0.94f,
                 animationSpec = tween(
                     durationMillis = PredictiveBackDefaults.EXIT_MS,
                     easing = PredictiveBackDefaults.EmphasizedAccelerate
@@ -222,7 +224,7 @@ fun PredictiveBackOverlayContainer(
                 .fillMaxSize()
                 .drawBehind {
                     val p = backState.progress.value
-                    if (p > 0.002f) {
+                    if (p > 0.004f) {
                         drawRect(
                             Color.Black.copy(
                                 alpha = PredictiveBackDefaults.UNDERLAY_SCRIM_MAX_ALPHA * (1f - p)
@@ -243,8 +245,8 @@ fun PredictiveBackOverlayContainer(
 }
 
 /**
- * Lightweight zero-recomposition predictive back wrapper for mounted sub-views
- * (G-photos album drilldown, fullscreen photo/video viewer).
+ * Lightweight zero-recomposition Material predictive back wrapper for mounted sub-views
+ * (such as G-photos album drilldown).
  */
 @Composable
 fun PredictiveBackSurface(
@@ -252,8 +254,7 @@ fun PredictiveBackSurface(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     minScale: Float = PredictiveBackDefaults.CARD_MIN_SCALE,
-    travelFraction: Float = PredictiveBackDefaults.CARD_TRAVEL_FRACTION,
-    fadeOutFactor: Float = 0.16f,
+    fadeOutFactor: Float = 0.10f,
     showUnderlayScrim: Boolean = false,
     content: @Composable () -> Unit
 ) {
@@ -275,8 +276,8 @@ fun PredictiveBackSurface(
                 if (showUnderlayScrim) {
                     Modifier.drawBehind {
                         val p = backState.progress.value
-                        if (p > 0.002f) {
-                            drawRect(Color.Black.copy(alpha = 0.48f * (1f - p)))
+                        if (p > 0.004f) {
+                            drawRect(Color.Black.copy(alpha = 0.36f * (1f - p)))
                         }
                     }
                 } else {
@@ -290,7 +291,6 @@ fun PredictiveBackSurface(
                 .predictiveBackCard(
                     state = backState,
                     minScale = minScale,
-                    travelFraction = travelFraction,
                     fadeOutFactor = fadeOutFactor
                 )
         ) {
