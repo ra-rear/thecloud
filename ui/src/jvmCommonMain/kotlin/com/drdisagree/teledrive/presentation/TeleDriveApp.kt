@@ -424,6 +424,7 @@ fun TeleDriveApp(
                                                 driveMissing = viewModel.driveMissing,
                                                 openBackupActivityNonce = openTeledriveBackupNonce,
                                                 onConsumedOpenBackupActivity = onConsumeTeledriveBackupActivity,
+                                                onOpenActivityCenter = { onOpenBackupActivity(AppWorkspace.TELEDRIVE, BackupActivityTab.UPLOADING) },
                                                 onFullscreenViewerChanged = { inTeledriveFullscreen = it }
                                             )
                                         } else {
@@ -451,6 +452,7 @@ fun TeleDriveApp(
                                                             driveMissing = viewModel.driveMissing,
                                                             openBackupActivityNonce = openTeledriveBackupNonce,
                                                             onConsumedOpenBackupActivity = onConsumeTeledriveBackupActivity,
+                                                            onOpenActivityCenter = { onOpenBackupActivity(AppWorkspace.TELEDRIVE, BackupActivityTab.UPLOADING) },
                                                             onSwitchToGPhotos = { activeWorkspace = AppWorkspace.LUMEN },
                                                             onFullscreenViewerChanged = { inTeledriveFullscreen = it }
                                                         )
@@ -579,6 +581,7 @@ private fun MainScaffold(
     driveMissing: Flow<Unit>,
     openBackupActivityNonce: Int = 0,
     onConsumedOpenBackupActivity: () -> Unit = {},
+    onOpenActivityCenter: () -> Unit = {},
     onSwitchToGPhotos: (() -> Unit)? = null,
     onFullscreenViewerChanged: (Boolean) -> Unit = {}
 ) {
@@ -647,7 +650,7 @@ private fun MainScaffold(
         if (!graphReady) return@LaunchedEffect
 
         when (target) {
-            NotificationDestinations.TRANSFERS -> navController.navigate(Route.Transfers)
+            NotificationDestinations.TRANSFERS -> onOpenActivityCenter()
             NotificationDestinations.FILES -> navController.navigate(Route.Files())
             NotificationDestinations.NOTE -> navController.navigate(
                 Route.NoteEditor(sharedText = pendingShare.text.value)
@@ -718,6 +721,7 @@ private fun MainScaffold(
                     tabSwitch = tabSwitch,
                     openBackupActivityNonce = openBackupActivityNonce,
                     onConsumedOpenBackupActivity = onConsumedOpenBackupActivity,
+                    onOpenActivityCenter = onOpenActivityCenter,
                     onSwitchToGPhotos = onSwitchToGPhotos,
                     modifier = Modifier
                         .fillMaxSize()

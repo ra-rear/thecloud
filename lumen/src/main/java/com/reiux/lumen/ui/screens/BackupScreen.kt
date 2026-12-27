@@ -200,6 +200,7 @@ import com.drdisagree.teledrive.presentation.components.BackupActivityRowData
 import com.drdisagree.teledrive.presentation.components.BackupActivityStatus
 import com.drdisagree.teledrive.presentation.components.ActivityCenterScreen
 import com.drdisagree.teledrive.presentation.components.ActivityTabContent
+import com.drdisagree.teledrive.presentation.components.BackupQuickOptionsSheet
 import com.drdisagree.teledrive.presentation.components.glass.LocalSharedBottomDock
 import com.drdisagree.teledrive.presentation.components.rememberIsolatedCopyTabSlices
 import com.drdisagree.teledrive.presentation.copy.BackupActivityTab
@@ -515,9 +516,10 @@ fun BackupScreen(
     val listState = rememberLazyListState()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var selectedQueueStatusFilter by rememberSaveable { mutableStateOf<String?>(null) }
-    var showBackupActionsSheet by rememberSaveable { mutableStateOf(false) }
-    androidx.compose.runtime.DisposableEffect(showBackupActionsSheet, sharedDock) {
-        if (sharedDock != null) sharedDock.activityOverlayOpen = showBackupActionsSheet
+    var showBackupOptionsSheet by rememberSaveable { mutableStateOf(false) }
+    var showActivityCenter by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(showActivityCenter, sharedDock) {
+        if (sharedDock != null) sharedDock.activityOverlayOpen = showActivityCenter
         onDispose { if (sharedDock != null) sharedDock.activityOverlayOpen = false }
     }
     LaunchedEffect(openBackupActivityNonce) {
@@ -527,7 +529,8 @@ fun BackupScreen(
                     activityInitialTab = it
                     sharedDock.requestedActivityTab = null
                 }
-                showBackupActionsSheet = true
+                showBackupOptionsSheet = false
+                showActivityCenter = true
             } finally {
                 onConsumedOpenBackupActivity()
             }
@@ -771,7 +774,7 @@ fun BackupScreen(
                     if (copyHeroStrip != null) {
                         BackupLiveHeroCard(
                             strip = copyHeroStrip,
-                            onExpand = { showBackupActionsSheet = true }
+                            onExpand = { showBackupOptionsSheet = true }
                         )
                     } else {
                         GPhotosHeroActionCard(
@@ -789,7 +792,7 @@ fun BackupScreen(
                             queue = queue,
                             completedCount = completedCount,
                             skippedCount = skippedCount,
-                            onExpand = { showBackupActionsSheet = true },
+                            onExpand = { showBackupOptionsSheet = true },
                             onStartBackup = {
                                 if (selectedAccount == null) onNavigateToAccounts() else onStartBackup()
                             },
@@ -831,7 +834,7 @@ fun BackupScreen(
                 }
                 GPhotosLibraryDock(
                     activeCount = activeCount,
-                    onOpenActivity = { showBackupActionsSheet = true },
+                    onOpenActivity = { showActivityCenter = true },
                     onOpenFavorites = { onOpenExploreSection(GPhotosExploreSection.FAVORITES) },
                     onOpenRecentAdded = { onOpenExploreSection(GPhotosExploreSection.RECENT) },
                     onOpenArchive = { onOpenExploreSection(GPhotosExploreSection.ARCHIVE) },
@@ -845,68 +848,177 @@ fun BackupScreen(
         }
     }
 
-        com.drdisagree.teledrive.presentation.common.PredictiveBackOverlayContainer(
-            visible = showBackupActionsSheet,
-            onDismiss = { showBackupActionsSheet = false }
-        ) {
-            val isScanning = scanState is ScanState.Scanning
-            val activeItems = queue.filter {
-                it.status == UploadStatus.QUEUED ||
-                    it.status == UploadStatus.HASHING ||
-                    it.status == UploadStatus.CHECKING ||
+        val isScanning = scanState is ScanState.Scanning
+        val activeItems = queue.filter {
+            it.status == UploadStatus.QUEUED ||
+                it.status == UploadStatus.HASHING ||
+                it.status == UploadStatus.CHECKING ||
+                it.status == UploadStatus.UPLOADING ||
+                it.status == UploadStatus.COMMITTING
+        }
+        val totalBytes = queue.sumOf { it.fileSize.coerceAtLeast(0L) }
+        val doneBytes = queue.sumOf { item ->
+            when (item.status) {
+                UploadStatus.COMPLETED, UploadStatus.SKIPPED -> item.fileSize.coerceAtLeast(0L)
+                UploadStatus.UPLOADING, UploadStatus.COMMITTING -> (uploadProgressBytes[item.id] ?: item.bytesUploaded).coerceIn(0L, item.fileSize.coerceAtLeast(0L))
+                else -> 0L
+            }
+        }
+        val progress = if (totalBytes > 0L) (doneBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
+
+        val gphotosLiveStrips = buildList {
+            if (isScanning) {
+                val scanningState = scanState
+                add(
+                    BackupLiveStripData(
+                        title = if (scanningState.filesFound > 0) "Scanning · ${scanningState.filesFound} found" else "Scanning folders",
+                        subtitle = scanningState.currentFolderName,
+                        progress = 0f,
+                        isPaused = false,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        pauseResumeLabel = "Cancel",
+                        cancelContentDescription = "Cancel scan",
+                        showPercent = false,
+                        isIndeterminate = true,
+                        onPauseResume = null,
+                        onCancel = { confirmCancelScan = true }
+                    )
+                )
+            }
+            if (isUploading || isPaused) {
+                val accent = if (isPaused) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
+                add(
+                    BackupLiveStripData(
+                        title = if (isPaused) "Backup paused" else "Backing up · ${activeItems.size}",
+                        subtitle = buildString {
+                            append(Formatters.bytes(doneBytes))
+                            append(" / ")
+                            append(Formatters.bytes(totalBytes))
+                            uploadSpeed?.takeIf { !isPaused && it.isNotBlank() }?.let { append(" · $it") }
+                        },
+                        progress = progress,
+                        isPaused = isPaused,
+                        accentColor = accent,
+                        pauseResumeLabel = if (isPaused) "Resume" else "Pause",
+                        cancelContentDescription = "Cancel backup",
+                        onPauseResume = if (isPaused) onResumeBackup else onPauseBackup,
+                        onCancel = { confirmCancelBackup = true }
+                    )
+                )
+            }
+        }
+
+        val buildActivityRow: (UploadItem) -> BackupActivityRowData = { item ->
+            val pct = if (item.fileSize > 0L) {
+                (((uploadProgressBytes[item.id] ?: item.bytesUploaded).toFloat() / item.fileSize) * 100).toInt().coerceIn(0, 100)
+            } else 0
+            val (status, statusLabel) = when (item.status) {
+                UploadStatus.COMPLETED -> BackupActivityStatus.COMPLETED to "Done"
+                UploadStatus.SKIPPED -> BackupActivityStatus.COMPLETED to "Backed up"
+                UploadStatus.UPLOADING, UploadStatus.COMMITTING -> BackupActivityStatus.RUNNING to "$pct%"
+                UploadStatus.HASHING, UploadStatus.CHECKING -> BackupActivityStatus.RUNNING to "Checking"
+                UploadStatus.QUEUED -> BackupActivityStatus.QUEUED to "0%"
+                UploadStatus.FAILED -> BackupActivityStatus.FAILED to "Failed"
+                UploadStatus.STOPPED -> BackupActivityStatus.PAUSED to "Paused"
+            }
+            val thumbFile = (item.originalFilePath ?: item.filePath).takeIf { it.isNotBlank() }?.let { File(it) }
+            BackupActivityRowData(
+                id = item.id,
+                title = item.fileName,
+                subtitle = buildString {
+                    append("Backup · ")
+                    append(Formatters.bytes(item.fileSize))
+                    if (item.status == UploadStatus.FAILED) item.error?.take(36)?.let { append(" · $it") }
+                },
+                status = status,
+                progressPct = pct,
+                thumbnailModel = thumbFile,
+                statusLabel = statusLabel,
+                rateLabel = if (item.status == UploadStatus.UPLOADING && !uploadSpeed.isNullOrBlank()) uploadSpeed else null,
+                onPauseResume = when (item.status) {
+                    UploadStatus.UPLOADING, UploadStatus.COMMITTING -> onPauseBackup
+                    UploadStatus.STOPPED -> ({ onRetryItem(item.id) })
+                    else -> null
+                },
+                onCancel = if (status == BackupActivityStatus.RUNNING || status == BackupActivityStatus.QUEUED || status == BackupActivityStatus.PAUSED) {
+                    { confirmCancelBackup = true }
+                } else null,
+                onRetry = if (item.status == UploadStatus.FAILED || item.status == UploadStatus.STOPPED) {
+                    { onRetryItem(item.id) }
+                } else null,
+                onClick = {
+                    if (item.status == UploadStatus.FAILED || item.status == UploadStatus.STOPPED) {
+                        onRetryItem(item.id)
+                    }
+                }
+            )
+        }
+
+        val headerSubtitle = when {
+            isScanning -> "Scanning folders..."
+            actualIsOffline -> "Offline · Connect to back up"
+            selectedAccount == null -> "No Google account connected"
+            else -> selectedAccount.email
+        }
+
+        if (showBackupOptionsSheet) {
+            val runningUploadRows = queue
+                .filter {
                     it.status == UploadStatus.UPLOADING ||
-                    it.status == UploadStatus.COMMITTING
-            }
-            val totalBytes = queue.sumOf { it.fileSize.coerceAtLeast(0L) }
-            val doneBytes = queue.sumOf { item ->
-                when (item.status) {
-                    UploadStatus.COMPLETED, UploadStatus.SKIPPED -> item.fileSize.coerceAtLeast(0L)
-                    UploadStatus.UPLOADING, UploadStatus.COMMITTING -> (uploadProgressBytes[item.id] ?: item.bytesUploaded).coerceIn(0L, item.fileSize.coerceAtLeast(0L))
-                    else -> 0L
+                        it.status == UploadStatus.COMMITTING ||
+                        it.status == UploadStatus.HASHING ||
+                        it.status == UploadStatus.CHECKING ||
+                        it.status == UploadStatus.STOPPED
                 }
-            }
-            val progress = if (totalBytes > 0L) (doneBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
+                .map(buildActivityRow)
 
-            val gphotosLiveStrips = buildList {
-                if (isScanning) {
-                    val scanningState = scanState
-                    add(
-                        BackupLiveStripData(
-                            title = "Scanning ${scanningState.currentFolderName}",
-                            subtitle = "${scanningState.filesFound} items found",
-                            progress = 0.5f,
-                            isPaused = false,
-                            accentColor = MaterialTheme.colorScheme.primary,
-                            pauseResumeLabel = "Cancel",
-                            cancelContentDescription = "Cancel scan",
-                            onPauseResume = { confirmCancelScan = true },
-                            onCancel = { confirmCancelScan = true }
-                        )
+            BackupQuickOptionsSheet(
+                subtitle = headerSubtitle,
+                headerActionLabel = "Accounts",
+                onHeaderAction = {
+                    showBackupOptionsSheet = false
+                    onNavigateToAccounts()
+                },
+                primaryActionLabel = "Scan now",
+                primaryActionIsSync = false,
+                primaryActionEnabled = selectedAccount != null && !actualIsOffline && !isScanning,
+                onPrimaryAction = {
+                    showBackupOptionsSheet = false
+                    onStartBackup()
+                },
+                onPickMedia = {
+                    showBackupOptionsSheet = false
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                     )
-                }
-                if (isUploading || isPaused) {
-                    val accent = if (isPaused) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
-                    add(
-                        BackupLiveStripData(
-                            title = if (isPaused) "Backup paused · ${(progress * 100).toInt()}%" else "Backing up ${activeItems.size} · ${(progress * 100).toInt()}%",
-                            subtitle = buildString {
-                                append(Formatters.bytes(doneBytes))
-                                append(" / ")
-                                append(Formatters.bytes(totalBytes))
-                                uploadSpeed?.takeIf { !isPaused && it.isNotBlank() }?.let { append(" · $it") }
-                            },
-                            progress = progress,
-                            isPaused = isPaused,
-                            accentColor = accent,
-                            pauseResumeLabel = if (isPaused) "Resume" else "Pause",
-                            cancelContentDescription = "Cancel backup",
-                            onPauseResume = if (isPaused) onResumeBackup else onPauseBackup,
-                            onCancel = { confirmCancelBackup = true }
-                        )
-                    )
-                }
-            }
+                },
+                onPickFiles = {
+                    showBackupOptionsSheet = false
+                    documentPickerLauncher.launch(arrayOf("*/*"))
+                },
+                onAddFolder = {
+                    showBackupOptionsSheet = false
+                    onOpenFolders()
+                },
+                liveStrips = gphotosLiveStrips + isolatedCopy.downloadStrips + isolatedCopy.copyStrips,
+                runningItems = runningUploadRows + isolatedCopy.downloadRows + isolatedCopy.copyRows,
+                secondaryLinkLabel = "Event album",
+                onSecondaryLink = {
+                    showBackupOptionsSheet = false
+                    showTripAlbumSheet = true
+                },
+                onOpenActivityCenter = {
+                    showBackupOptionsSheet = false
+                    showActivityCenter = true
+                },
+                onDismiss = { showBackupOptionsSheet = false }
+            )
+        }
 
+        com.drdisagree.teledrive.presentation.common.PredictiveBackOverlayContainer(
+            visible = showActivityCenter,
+            onDismiss = { showActivityCenter = false }
+        ) {
             val failedCount = queue.count { it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED }
             val hasClearable = queue.any {
                 it.status == UploadStatus.COMPLETED || it.status == UploadStatus.SKIPPED ||
@@ -922,63 +1034,15 @@ fun BackupScreen(
                         UploadStatus.COMPLETED, UploadStatus.SKIPPED -> 4
                     }
                 }
-                .map { item ->
-                val pct = if (item.fileSize > 0L) {
-                    (((uploadProgressBytes[item.id] ?: item.bytesUploaded).toFloat() / item.fileSize) * 100).toInt().coerceIn(0, 100)
-                } else 0
-                val (status, statusLabel) = when (item.status) {
-                    UploadStatus.COMPLETED -> BackupActivityStatus.COMPLETED to "Done"
-                    UploadStatus.SKIPPED -> BackupActivityStatus.COMPLETED to "Backed up"
-                    UploadStatus.UPLOADING, UploadStatus.COMMITTING -> BackupActivityStatus.RUNNING to "$pct%"
-                    UploadStatus.HASHING, UploadStatus.CHECKING -> BackupActivityStatus.RUNNING to "Checking"
-                    UploadStatus.QUEUED -> BackupActivityStatus.QUEUED to "Queued"
-                    UploadStatus.FAILED -> BackupActivityStatus.FAILED to "Failed"
-                    UploadStatus.STOPPED -> BackupActivityStatus.PAUSED to "Stopped"
-                }
-                BackupActivityRowData(
-                    id = item.id,
-                    title = item.fileName,
-                    subtitle = "${Formatters.bytes(item.fileSize)} · $statusLabel",
-                    status = status,
-                    progressPct = pct,
-                    onClick = {
-                        if (item.status == UploadStatus.FAILED || item.status == UploadStatus.STOPPED) {
-                            onRetryItem(item.id)
-                        }
-                    }
-                )
-            }
+                .map(buildActivityRow)
 
             ActivityCenterScreen(
-                subtitle = when {
-                    isScanning -> "Scanning folders..."
-                    actualIsOffline -> "Offline · Connect to back up"
-                    selectedAccount == null -> "No Google account connected"
-                    else -> selectedAccount.email
-                },
+                subtitle = headerSubtitle,
                 initialTab = activityInitialTab,
                 headerActionLabel = "Accounts",
                 onHeaderAction = {
-                    showBackupActionsSheet = false
+                    showActivityCenter = false
                     onNavigateToAccounts()
-                },
-                primaryActionLabel = "Scan now",
-                primaryActionIsSync = false,
-                primaryActionEnabled = selectedAccount != null && !actualIsOffline && !isScanning,
-                onPrimaryAction = onStartBackup,
-                onPickMedia = {
-                    showBackupActionsSheet = false
-                    photoPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                    )
-                },
-                onPickFiles = {
-                    showBackupActionsSheet = false
-                    documentPickerLauncher.launch(arrayOf("*/*"))
-                },
-                onAddFolder = {
-                    showBackupActionsSheet = false
-                    onOpenFolders()
                 },
                 uploading = ActivityTabContent(
                     liveStrips = gphotosLiveStrips,
@@ -1007,12 +1071,7 @@ fun BackupScreen(
                     onClear = isolatedCopy.onClearCopies,
                     emptyMessage = "No active or recent copies"
                 ),
-                secondaryLinkLabel = "Event album",
-                onSecondaryLink = {
-                    showBackupActionsSheet = false
-                    showTripAlbumSheet = true
-                },
-                onBack = { showBackupActionsSheet = false }
+                onBack = { showActivityCenter = false }
             )
         }
     }
@@ -1134,7 +1193,7 @@ private fun GPhotosHeroActionCard(
     onRefreshAlbums: () -> Unit
 ) {
     val context = LocalContext.current
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(26.dp)
     val remainingCount = queue.count {
         it.status == UploadStatus.QUEUED ||
             it.status == UploadStatus.UPLOADING ||
@@ -1145,57 +1204,28 @@ private fun GPhotosHeroActionCard(
 
     when {
         scanState is ScanState.Scanning -> {
-            val accent = MaterialTheme.colorScheme.primary
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .colorOsSpringPress(0.985f)
-                    .clickable(role = Role.Button, onClick = onExpand),
-                shape = shape,
-                color = auroraCardColor(),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.5f))
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (scanState.filesFound > 0) {
-                                    "Scanning · ${scanState.filesFound} found"
-                                } else {
-                                    stringResource(R.string.title_indexing_folders)
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = accent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = scanState.currentFolderName.ifBlank {
-                                    stringResource(R.string.backup_scanning_folders)
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        FilledTonalIconButton(
-                            onClick = onCancelScan,
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer
-                            ),
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Cancel", modifier = Modifier.size(16.dp))
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    LiquidGlassProgressBar(color = accent, height = 5.dp)
-                }
-            }
+            BackupLiveHeroCard(
+                strip = BackupLiveStripData(
+                    title = if (scanState.filesFound > 0) {
+                        "Scanning · ${scanState.filesFound} found"
+                    } else {
+                        stringResource(R.string.title_indexing_folders)
+                    },
+                    subtitle = scanState.currentFolderName.ifBlank {
+                        stringResource(R.string.backup_scanning_folders)
+                    },
+                    progress = 0f,
+                    isPaused = false,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    pauseResumeLabel = "Cancel",
+                    cancelContentDescription = "Cancel",
+                    showPercent = false,
+                    isIndeterminate = true,
+                    onPauseResume = null,
+                    onCancel = onCancelScan
+                ),
+                onExpand = onExpand
+            )
         }
 
         isUploading || isPaused -> {
@@ -1203,7 +1233,6 @@ private fun GPhotosHeroActionCard(
             val progress = currentUploadingItem?.let { item ->
                 if (item.fileSize > 0L) (item.bytesUploaded.toFloat() / item.fileSize.toFloat()).coerceIn(0f, 1f) else 0f
             } ?: 0f
-            val pct = (progress * 100).toInt()
             val remainingBytes = remember(queue, currentUploadingItem, uploadProgressBytes) {
                 queue.filter { it.status == UploadStatus.QUEUED || it.status == UploadStatus.UPLOADING }
                     .sumOf { (it.fileSize - (uploadProgressBytes[it.id] ?: it.bytesUploaded)).coerceAtLeast(0L) }
@@ -1212,86 +1241,28 @@ private fun GPhotosHeroActionCard(
                 calculateRemainingTimeText(context, remainingBytes, uploadSpeed)
             } else null
 
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .colorOsSpringPress(0.985f)
-                    .clickable(role = Role.Button, onClick = onExpand),
-                shape = shape,
-                color = auroraCardColor(),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.55f))
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = buildString {
-                                    if (isPaused) {
-                                        append("Paused · $pct%")
-                                    } else {
-                                        append("Uploading $remainingCount · $pct%")
-                                        if (!uploadSpeed.isNullOrBlank()) append(" · $uploadSpeed")
-                                    }
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = accent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = when {
-                                    currentUploadingItem != null && !eta.isNullOrBlank() ->
-                                        "${currentUploadingItem.fileName} · $eta"
-                                    currentUploadingItem != null -> currentUploadingItem.fileName
-                                    conditionNotice != null -> conditionNotice
-                                    else -> stringResource(R.string.backup_paused_subtitle, remainingCount)
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+            BackupLiveHeroCard(
+                strip = BackupLiveStripData(
+                    title = if (isPaused) "Paused · $remainingCount left" else "Uploading · $remainingCount left",
+                    subtitle = buildString {
+                        when {
+                            currentUploadingItem != null -> append(currentUploadingItem.fileName)
+                            conditionNotice != null -> append(conditionNotice)
+                            else -> append(stringResource(R.string.backup_paused_subtitle, remainingCount))
                         }
-                        Spacer(Modifier.width(8.dp))
-                        FilledTonalButton(
-                            onClick = if (isPaused) onResumeBackup else onPauseBackup,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.height(34.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = if (isPaused) "Resume" else "Pause",
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        FilledTonalIconButton(
-                            onClick = onCancelBackup,
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer
-                            ),
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Cancel", modifier = Modifier.size(16.dp))
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    LiquidGlassProgressBar(
-                        progress = { progress },
-                        color = accent,
-                        height = 5.dp,
-                        active = !isPaused
-                    )
-                }
-            }
+                        if (!isPaused && !uploadSpeed.isNullOrBlank()) append(" · $uploadSpeed")
+                        else if (!eta.isNullOrBlank()) append(" · $eta")
+                    },
+                    progress = progress,
+                    isPaused = isPaused,
+                    accentColor = accent,
+                    pauseResumeLabel = if (isPaused) "Resume" else "Pause",
+                    cancelContentDescription = "Cancel",
+                    onPauseResume = if (isPaused) onResumeBackup else onPauseBackup,
+                    onCancel = onCancelBackup
+                ),
+                onExpand = onExpand
+            )
         }
 
         hasMissingAlbum -> {
@@ -1377,6 +1348,7 @@ private fun GPhotosHeroActionCard(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 84.dp)
                     .colorOsSpringPress(0.985f)
                     .clickable(role = Role.Button, onClick = onExpand),
                 shape = shape,
@@ -1384,13 +1356,13 @@ private fun GPhotosHeroActionCard(
                 border = auroraBorder()
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(13.dp))
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(15.dp))
                             .background(iconBg),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1402,18 +1374,19 @@ private fun GPhotosHeroActionCard(
                             },
                             contentDescription = null,
                             tint = iconTint,
-                            modifier = Modifier.size(21.dp)
+                            modifier = Modifier.size(23.dp)
                         )
                     }
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = titleText,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             text = subText,
                             style = MaterialTheme.typography.bodySmall,
@@ -1422,18 +1395,18 @@ private fun GPhotosHeroActionCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(10.dp))
                     Button(
                         onClick = onStartBackup,
                         enabled = !isOffline,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         modifier = Modifier
-                            .height(36.dp)
+                            .height(40.dp)
                             .colorOsSpringPress(0.95f)
                     ) {
                         Text(
                             text = if (selectedAccount == null) "Sign in" else "Scan now",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold
                         )
                     }

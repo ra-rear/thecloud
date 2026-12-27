@@ -15,7 +15,6 @@ import com.drdisagree.teledrive.presentation.proxy.ProxyViewModel
 import com.drdisagree.teledrive.presentation.search.SearchViewModel
 import com.drdisagree.teledrive.presentation.settings.ExclusionsViewModel
 import com.drdisagree.teledrive.presentation.settings.SettingsViewModel
-import com.drdisagree.teledrive.presentation.transfers.TransfersViewModel
 import com.drdisagree.teledrive.presentation.trash.TrashViewModel
 import org.koin.core.module.dsl.singleOf
 import org.koin.core.module.dsl.viewModelOf
@@ -39,6 +38,5 @@ val sharedUiModule = module {
     viewModelOf(::SearchViewModel)
     viewModelOf(::SettingsViewModel)
     viewModelOf(::ExclusionsViewModel)
-    viewModelOf(::TransfersViewModel)
     viewModelOf(::TrashViewModel)
 }

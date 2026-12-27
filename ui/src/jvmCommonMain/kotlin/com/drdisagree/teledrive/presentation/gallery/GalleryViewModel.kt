@@ -207,7 +207,7 @@ class GalleryViewModel(
                 MediaAlbum(OFFLINE_ALBUM_ID, "Offline files", -1, null, Long.MIN_VALUE),
                 MediaAlbum(ARCHIVED_ALBUM_ID, "Archive", -1, null, Long.MIN_VALUE),
                 MediaAlbum(HIDDEN_ALBUM_ID, "Hidden", -1, null, Long.MIN_VALUE),
-                MediaAlbum(TRANSFERS_ALBUM_ID, "Transfer history", -1, null, Long.MIN_VALUE),
+                MediaAlbum(TRANSFERS_ALBUM_ID, "Activity Center", -1, null, Long.MIN_VALUE),
                 MediaAlbum(TRASH_ALBUM_ID, "Trash", -1, null, Long.MIN_VALUE)
             )
         }

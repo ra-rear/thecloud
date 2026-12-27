@@ -39,7 +39,6 @@ import com.drdisagree.teledrive.presentation.settings.ExclusionsScreen
 import com.drdisagree.teledrive.presentation.settings.SettingsScreen
 import com.drdisagree.teledrive.presentation.settings.SettingsSectionScreen
 import com.drdisagree.teledrive.presentation.settings.SettingsSectionType
-import com.drdisagree.teledrive.presentation.transfers.TransfersScreen
 import com.drdisagree.teledrive.presentation.trash.TrashScreen
 
 @Composable
@@ -51,6 +50,7 @@ fun AppNavHost(
     verticalTabMotion: Boolean = false,
     openBackupActivityNonce: Int = 0,
     onConsumedOpenBackupActivity: () -> Unit = {},
+    onOpenActivityCenter: () -> Unit = {},
     onSwitchToGPhotos: (() -> Unit)? = null
 ) {
     val currentEntry by navController.currentBackStackEntryAsState()
@@ -110,7 +110,6 @@ fun AppNavHost(
                         navController.navigateOnce(sequence.routeFor(id))
                     },
                     onOpenFolder = { navController.navigateOnce(Route.Files(it)) },
-                    onOpenTransfers = { navController.navigateOnce(Route.Transfers) },
                     onOpenTrash = { navController.navigateOnce(Route.Trash) },
                     onOpenChannels = { navController.navigateOnce(Route.Channels) },
                     onOpenCollection = { navController.navigateOnce(Route.Collection(it.name)) },
@@ -206,7 +205,7 @@ fun AppNavHost(
                                 Route.GalleryAlbum(null, album.name ?: "Hidden", collection = "HIDDEN")
                             )
 
-                            TRANSFERS_ALBUM_ID -> navController.navigateOnce(Route.Transfers)
+                            TRANSFERS_ALBUM_ID -> onOpenActivityCenter()
 
                             TRASH_ALBUM_ID -> navController.navigateOnce(Route.Trash)
 
@@ -253,9 +252,6 @@ fun AppNavHost(
                     )
                 }
             )
-        }
-        composable<Route.Transfers> {
-            TransfersScreen(onBack = { navController.popBackStackOnce() })
         }
         composable<Route.CopyStatus> { entry ->
             val route = entry.toRoute<Route.CopyStatus>()
