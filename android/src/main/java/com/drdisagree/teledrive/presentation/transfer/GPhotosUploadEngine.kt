@@ -104,6 +104,7 @@ class GPhotosUploadEngine(
     @Volatile private var pausedUploadQueue = false
     @Volatile private var activeDownloadTaskId: String? = null
     private val cancelledItems = ConcurrentHashMap.newKeySet<String>()
+    private val pausedItems = ConcurrentHashMap.newKeySet<String>()
     private val uploadItemIds = ConcurrentHashMap<String, String>()
     /** Local copies by drive file id, kept across runs so a retry does not re-download. */
     private val knownLocal = ConcurrentHashMap<String, String>()
@@ -124,6 +125,7 @@ class GPhotosUploadEngine(
         paused = false
         cancelled = false
         cancelledItems.clear()
+        pausedItems.clear()
         uploadItemIds.clear()
         lastAlbumKey = albumKey
         lastAlbumTitle = albumNickname
@@ -193,8 +195,39 @@ class GPhotosUploadEngine(
         job?.cancel()
     }
 
+    fun togglePauseItem(key: String) {
+        if (pausedItems.remove(key)) {
+            uploadItemIds[key]?.let { id ->
+                accountRepository.selectedAccount.value?.let { acc ->
+                    uploadRepository.resumeItem(id, acc, storageSaver = false, useQuota = false)
+                }
+            }
+            updateItem(key) { row ->
+                row.copy(
+                    downloadStage = if (row.downloadStage == CopyStage.PAUSED) CopyStage.DOWNLOADING else row.downloadStage,
+                    uploadStage = if (row.uploadStage == CopyStage.PAUSED) CopyStage.QUEUED else row.uploadStage
+                )
+            }
+        } else {
+            pausedItems.add(key)
+            uploadItemIds[key]?.let { id ->
+                uploadRepository.pauseItem(id)
+            }
+            updateItem(key) { row ->
+                row.copy(
+                    downloadStage = if (row.downloadStage == CopyStage.DOWNLOADING || row.downloadStage == CopyStage.QUEUED) CopyStage.PAUSED else row.downloadStage,
+                    uploadStage = if (row.uploadStage == CopyStage.UPLOADING || row.uploadStage == CopyStage.QUEUED) CopyStage.PAUSED else row.uploadStage,
+                    downloadSpeed = 0L,
+                    uploadSpeed = 0L
+                )
+            }
+        }
+        scope.launch { persist() }
+    }
+
     fun cancelItem(key: String) {
         cancelledItems.add(key)
+        pausedItems.remove(key)
         uploadItemIds.remove(key)?.let { id ->
             uploadRepository.cancelItems(setOf(id))
         }
@@ -505,6 +538,13 @@ class GPhotosUploadEngine(
                 when (item.status) {
                     UploadStatus.COMPLETED, UploadStatus.SKIPPED -> return true
                     UploadStatus.FAILED, UploadStatus.STOPPED -> {
+                        if (pausedItems.contains(key)) {
+                            updateItem(key) {
+                                if (it.uploadStage != CopyStage.PAUSED) it.copy(uploadStage = CopyStage.PAUSED, uploadSpeed = 0L) else it
+                            }
+                            delay(350L)
+                            continue
+                        }
                         val albumGone = item.error?.contains("Album not found") == true ||
                                 item.error?.contains("album no longer exists", ignoreCase = true) == true ||
                                 item.error?.contains("Failed to create album", ignoreCase = true) == true

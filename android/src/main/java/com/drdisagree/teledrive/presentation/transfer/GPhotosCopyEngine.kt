@@ -118,6 +118,7 @@ class GPhotosCopyEngine(
     @Volatile private var cancelled = false
     @Volatile private var networkWakeRequested = false
     private val cancelledItems = ConcurrentHashMap.newKeySet<String>()
+    private val pausedItems = ConcurrentHashMap.newKeySet<String>()
     private val itemTransferIds = ConcurrentHashMap<String, String>()
 
     /** Everything the run needs beyond the UI state, kept together so it can be snapshotted. */
@@ -265,8 +266,38 @@ class GPhotosCopyEngine(
         job?.cancel()
     }
 
+    fun togglePauseItem(key: String) {
+        if (pausedItems.contains(key)) {
+            pausedItems.remove(key)
+            itemTransferIds[key]?.let { id ->
+                scope.launch { runCatching { transferRepository.resume(id) } }
+            }
+            updateItem(key) { row ->
+                row.copy(
+                    downloadStage = if (row.downloadStage == CopyStage.PAUSED) CopyStage.DOWNLOADING else row.downloadStage,
+                    uploadStage = if (row.uploadStage == CopyStage.PAUSED) CopyStage.UPLOADING else row.uploadStage
+                )
+            }
+        } else {
+            pausedItems.add(key)
+            itemTransferIds[key]?.let { id ->
+                scope.launch { runCatching { transferRepository.pause(id) } }
+            }
+            updateItem(key) { row ->
+                row.copy(
+                    downloadStage = if (row.downloadStage == CopyStage.DOWNLOADING || row.downloadStage == CopyStage.QUEUED) CopyStage.PAUSED else row.downloadStage,
+                    uploadStage = if (row.uploadStage == CopyStage.UPLOADING) CopyStage.PAUSED else row.uploadStage,
+                    downloadSpeed = 0L,
+                    uploadSpeed = 0L
+                )
+            }
+        }
+        scope.launch { persist() }
+    }
+
     fun cancelItem(key: String) {
         cancelledItems.add(key)
+        pausedItems.remove(key)
         itemTransferIds.remove(key)?.let { id ->
             scope.launch { runCatching { transferRepository.cancel(id) } }
         }
@@ -1179,7 +1210,7 @@ class GPhotosCopyEngine(
 
     /** Suspends before a download or upload step while the run is paused. */
     private suspend fun awaitAllowed(key: String) {
-        while (!cancelled && !cancelledItems.contains(key) && paused) {
+        while (!cancelled && !cancelledItems.contains(key) && (paused || pausedItems.contains(key))) {
             delay(PAUSE_POLL_MS)
         }
         if (cancelled || cancelledItems.contains(key)) throw CopyItemCancelled()
@@ -1190,7 +1221,7 @@ class GPhotosCopyEngine(
      * delaying the coroutine.
      */
     private fun awaitStreamAllowed(key: String) {
-        while (!cancelled && !cancelledItems.contains(key) && paused) {
+        while (!cancelled && !cancelledItems.contains(key) && (paused || pausedItems.contains(key))) {
             updateItem(key) {
                 if (it.downloadStage == CopyStage.DOWNLOADING) {
                     it.copy(downloadStage = CopyStage.PAUSED, downloadSpeed = 0L)
@@ -1381,6 +1412,7 @@ class GPhotosCopyEngine(
             paused = false
             cancelled = false
             cancelledItems.clear()
+            pausedItems.clear()
             persist()
         }
     }

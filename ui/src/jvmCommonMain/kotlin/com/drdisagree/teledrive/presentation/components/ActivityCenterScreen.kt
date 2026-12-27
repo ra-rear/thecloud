@@ -1,6 +1,8 @@
 package com.drdisagree.teledrive.presentation.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -250,17 +252,13 @@ private fun buildSlice(
                         progressPct = pct,
                         statusLabel = if (status == BackupActivityStatus.RUNNING || status == BackupActivityStatus.PAUSED || status == BackupActivityStatus.QUEUED) "$pct%" else label,
                         rateLabel = if (status == BackupActivityStatus.RUNNING && activeSpeed > 0L) Formatters.speed(activeSpeed) else null,
-                        onPauseResume = if (status == BackupActivityStatus.RUNNING || status == BackupActivityStatus.PAUSED) {
-                            if (run.resumable) controller.onResume else controller.onPauseResume
+                        onPauseResume = if (status == BackupActivityStatus.RUNNING || status == BackupActivityStatus.PAUSED || status == BackupActivityStatus.QUEUED) {
+                            { controller.onPauseResumeItem(item.key) }
                         } else null,
                         onCancel = if (!item.isFinished) ({ controller.onCancelItem(item.key) }) else null,
                         onRetry = if (item.isFailed) controller.onRetryFailed else null,
                         onClick = {
-                            when {
-                                item.isFailed -> controller.onRetryFailed()
-                                !item.isFinished -> controller.onCancelItem(item.key)
-                                else -> controller.onDismissRun()
-                            }
+                            if (item.isFailed) controller.onRetryFailed()
                         }
                     )
                 )
@@ -308,7 +306,37 @@ fun ActivityCenterScreen(
     onBack: () -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
+    var pendingCancelItem by remember { mutableStateOf<BackupActivityRowData?>(null) }
+    var pendingCancelStrip by remember { mutableStateOf<BackupLiveStripData?>(null) }
     LaunchedEffect(initialTab) { selectedTab = initialTab }
+
+    pendingCancelItem?.let { item ->
+        ConfirmDialog(
+            title = "Cancel item?",
+            message = "Stop \"${item.title}\"? Other items will keep running.",
+            confirmLabel = "Cancel item",
+            destructive = true,
+            onConfirm = {
+                pendingCancelItem = null
+                item.onCancel?.invoke()
+            },
+            onDismiss = { pendingCancelItem = null }
+        )
+    }
+
+    pendingCancelStrip?.let { strip ->
+        ConfirmDialog(
+            title = "Cancel active task?",
+            message = "Stop \"${strip.title}\"?",
+            confirmLabel = "Cancel",
+            destructive = true,
+            onConfirm = {
+                pendingCancelStrip = null
+                strip.onCancel()
+            },
+            onDismiss = { pendingCancelStrip = null }
+        )
+    }
 
     val listState = rememberLazyListState()
     val lifted by rememberToolbarLift(listState)
@@ -402,85 +430,19 @@ fun ActivityCenterScreen(
                 }
             }
 
-            // Active live progress cards for THIS tab
+            // Active live progress cards for THIS tab (matches clean minimal Home card)
             itemsIndexed(
                 items = activeContent.liveStrips,
                 key = { idx, strip -> "live_${selectedTab.name}_${idx}_${strip.title}" },
                 contentType = { _, _ -> "live_strip" }
             ) { _, strip ->
-                Surface(
+                BackupLiveHeroCard(
+                    strip = strip.copy(onCancel = { pendingCancelStrip = strip }),
+                    onExpand = {},
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    color = auroraCardColor(),
-                    border = BorderStroke(1.dp, strip.accentColor.copy(alpha = 0.42f))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = strip.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = strip.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (strip.onPauseResume != null) {
-                                FilledTonalButton(
-                                    onClick = strip.onPauseResume,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    modifier = Modifier.height(34.dp)
-                                ) {
-                                    Text(strip.pauseResumeLabel, style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                            FilledTonalIconButton(
-                                onClick = strip.onCancel,
-                                modifier = Modifier.size(34.dp),
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
-                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Close,
-                                    contentDescription = strip.cancelContentDescription,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                        if (strip.isIndeterminate) {
-                            LiquidGlassProgressBar(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = if (strip.isPaused) strip.accentColor else MaterialTheme.colorScheme.primary,
-                                active = !strip.isPaused
-                            )
-                        } else {
-                            LiquidGlassProgressBar(
-                                progress = { strip.progress.coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = if (strip.isPaused) strip.accentColor else MaterialTheme.colorScheme.primary,
-                                active = !strip.isPaused
-                            )
-                        }
-                    }
-                }
+                        .animateItem()
+                        .padding(bottom = 2.dp)
+                )
             }
 
             val activeItems = visibleRecent.filter {
@@ -532,7 +494,11 @@ fun ActivityCenterScreen(
                         key = { _, item -> "${selectedTab.name}_act_${item.id}" },
                         contentType = { _, _ -> "activity_card" }
                     ) { _, item ->
-                        ActivityTransferCard(item = item)
+                        ActivityTransferCard(
+                            item = item,
+                            modifier = Modifier.animateItem(),
+                            onRequestCancel = { pendingCancelItem = item }
+                        )
                     }
                 }
                 if (pausedItems.isNotEmpty()) {
@@ -544,7 +510,11 @@ fun ActivityCenterScreen(
                         key = { _, item -> "${selectedTab.name}_pau_${item.id}" },
                         contentType = { _, _ -> "activity_card" }
                     ) { _, item ->
-                        ActivityTransferCard(item = item)
+                        ActivityTransferCard(
+                            item = item,
+                            modifier = Modifier.animateItem(),
+                            onRequestCancel = { pendingCancelItem = item }
+                        )
                     }
                 }
                 if (failedItems.isNotEmpty()) {
@@ -561,7 +531,11 @@ fun ActivityCenterScreen(
                         key = { _, item -> "${selectedTab.name}_fail_${item.id}" },
                         contentType = { _, _ -> "activity_card" }
                     ) { _, item ->
-                        ActivityTransferCard(item = item)
+                        ActivityTransferCard(
+                            item = item,
+                            modifier = Modifier.animateItem(),
+                            onRequestCancel = { pendingCancelItem = item }
+                        )
                     }
                 }
                 if (finishedItems.isNotEmpty()) {
@@ -578,7 +552,11 @@ fun ActivityCenterScreen(
                         key = { _, item -> "${selectedTab.name}_fin_${item.id}" },
                         contentType = { _, _ -> "activity_card" }
                     ) { _, item ->
-                        ActivityTransferCard(item = item)
+                        ActivityTransferCard(
+                            item = item,
+                            modifier = Modifier.animateItem(),
+                            onRequestCancel = { pendingCancelItem = item }
+                        )
                     }
                 }
             }
@@ -639,8 +617,10 @@ private fun ActivitySectionHeader(
 @Composable
 fun ActivityTransferCard(
     item: BackupActivityRowData,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRequestCancel: (() -> Unit)? = null
 ) {
+    val haptic = LocalHapticFeedback.current
     val isActive = item.status == BackupActivityStatus.RUNNING ||
         item.status == BackupActivityStatus.PAUSED ||
         item.status == BackupActivityStatus.QUEUED
@@ -656,8 +636,9 @@ fun ActivityTransferCard(
         border = ColorOsStyle.glassBorder(),
         modifier = modifier
             .fillMaxWidth()
+            .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 460f))
             .clip(MaterialTheme.shapes.large)
-            .clickable(role = Role.Button, onClick = item.onClick)
+            .clickable(enabled = isFailed, role = Role.Button, onClick = item.onClick)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -711,17 +692,26 @@ fun ActivityTransferCard(
                 }
                 when {
                     item.status == BackupActivityStatus.RUNNING && item.onPauseResume != null -> {
-                        IconButton(onClick = item.onPauseResume) {
+                        IconButton(onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            item.onPauseResume.invoke()
+                        }) {
                             Icon(Icons.Filled.Pause, contentDescription = "Pause")
                         }
                     }
                     item.status == BackupActivityStatus.PAUSED && item.onPauseResume != null -> {
-                        IconButton(onClick = item.onPauseResume) {
+                        IconButton(onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            item.onPauseResume.invoke()
+                        }) {
                             Icon(Icons.Filled.PlayArrow, contentDescription = "Resume")
                         }
                     }
                     isFailed && item.onRetry != null -> {
-                        IconButton(onClick = item.onRetry) {
+                        IconButton(onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            item.onRetry.invoke()
+                        }) {
                             Icon(
                                 imageVector = Icons.Filled.Refresh,
                                 contentDescription = "Retry",
@@ -751,7 +741,10 @@ fun ActivityTransferCard(
                     }
                 }
                 if (isActive && item.onCancel != null) {
-                    IconButton(onClick = item.onCancel) {
+                    IconButton(onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onRequestCancel?.invoke() ?: item.onCancel.invoke()
+                    }) {
                         Icon(
                             imageVector = Icons.Filled.Cancel,
                             contentDescription = "Cancel"
@@ -759,39 +752,41 @@ fun ActivityTransferCard(
                     }
                 }
             }
-            if (isActive) {
-                Spacer(Modifier.height(10.dp))
-                LiquidGlassProgressBar(
-                    progress = { (item.progressPct / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = if (item.status == BackupActivityStatus.PAUSED) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary,
-                    active = item.status == BackupActivityStatus.RUNNING
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = item.statusLabel ?: "${item.progressPct.coerceIn(0, 100)}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (item.status == BackupActivityStatus.PAUSED) {
-                            Color(0xFFF59E0B)
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+            AnimatedVisibility(visible = isActive) {
+                Column {
+                    Spacer(Modifier.height(10.dp))
+                    LiquidGlassProgressBar(
+                        progress = { (item.progressPct / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = if (item.status == BackupActivityStatus.PAUSED) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary,
+                        active = item.status == BackupActivityStatus.RUNNING
                     )
-                    if (!item.rateLabel.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = item.rateLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
+                            text = item.statusLabel ?: "${item.progressPct.coerceIn(0, 100)}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (item.status == BackupActivityStatus.PAUSED) {
+                                Color(0xFFF59E0B)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
+                        if (!item.rateLabel.isNullOrBlank()) {
+                            Text(
+                                text = item.rateLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }

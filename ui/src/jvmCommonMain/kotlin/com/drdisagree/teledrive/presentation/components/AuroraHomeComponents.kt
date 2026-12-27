@@ -1,6 +1,9 @@
 package com.drdisagree.teledrive.presentation.components
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -46,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,6 +70,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -257,11 +263,7 @@ fun rememberUnifiedCopyActivity(): UnifiedCopyActivity {
                         status = status,
                         progressPct = (item.fraction * 100).toInt(),
                         onClick = {
-                            when {
-                                item.isFailed -> controller.onRetryFailed()
-                                !item.isFinished -> controller.onCancelItem(item.key)
-                                else -> controller.onDismissRun()
-                            }
+                            if (item.isFailed) controller.onRetryFailed()
                         }
                     )
                 )
@@ -290,11 +292,13 @@ fun BackupLiveHeroCard(
     onExpand: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
     val pct = (strip.progress * 100).toInt().coerceIn(0, 100)
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 84.dp)
+            .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 460f))
             .colorOsSpringPress(0.985f)
             .clickable(role = Role.Button, onClick = onExpand),
         shape = RoundedCornerShape(26.dp),
@@ -337,7 +341,7 @@ fun BackupLiveHeroCard(
                     Spacer(Modifier.width(10.dp))
                     Text(
                         text = "$pct%",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
                         color = strip.accentColor
                     )
@@ -345,7 +349,10 @@ fun BackupLiveHeroCard(
                 if (strip.onPauseResume != null) {
                     Spacer(Modifier.width(10.dp))
                     FilledTonalIconButton(
-                        onClick = strip.onPauseResume,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            strip.onPauseResume.invoke()
+                        },
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
                             contentColor = MaterialTheme.colorScheme.onSurface
@@ -435,6 +442,36 @@ fun BackupQuickOptionsSheet(
         it.status == BackupActivityStatus.RUNNING || it.status == BackupActivityStatus.PAUSED
     }
     val activeCount = maxOf(liveStrips.size, activeOnly.size)
+    var pendingCancelItem by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<BackupActivityRowData?>(null) }
+    var pendingCancelStrip by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<BackupLiveStripData?>(null) }
+
+    pendingCancelItem?.let { item ->
+        ConfirmDialog(
+            title = "Cancel item?",
+            message = "Stop \"${item.title}\"? Other items will keep running.",
+            confirmLabel = "Cancel item",
+            destructive = true,
+            onConfirm = {
+                pendingCancelItem = null
+                item.onCancel?.invoke()
+            },
+            onDismiss = { pendingCancelItem = null }
+        )
+    }
+
+    pendingCancelStrip?.let { strip ->
+        ConfirmDialog(
+            title = "Cancel active task?",
+            message = "Stop \"${strip.title}\"?",
+            confirmLabel = "Cancel",
+            destructive = true,
+            onConfirm = {
+                pendingCancelStrip = null
+                strip.onCancel()
+            },
+            onDismiss = { pendingCancelStrip = null }
+        )
+    }
 
     GlassModalBottomSheet(onDismissRequest = onDismiss) {
         val scrollState = rememberScrollState()
@@ -593,7 +630,7 @@ fun BackupQuickOptionsSheet(
             // Live running progress strips ONLY
             liveStrips.forEach { strip ->
                 BackupLiveHeroCard(
-                    strip = strip,
+                    strip = strip.copy(onCancel = { pendingCancelStrip = strip }),
                     onExpand = onOpenActivityCenter
                 )
             }
@@ -611,7 +648,8 @@ fun BackupQuickOptionsSheet(
                     )
                     activeOnly.take(6).forEach { item ->
                         ActivityTransferCard(
-                            item = item.copy(onClick = onOpenActivityCenter)
+                            item = item.copy(onClick = onOpenActivityCenter),
+                            onRequestCancel = { pendingCancelItem = item }
                         )
                     }
                 }

@@ -620,6 +620,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun pauseSingleItem(itemId: String) {
+        LumenLogger.i("BackupUI", "User paused single upload item $itemId")
+        uploadRepo.pauseItem(itemId)
+    }
+
+    fun resumeSingleItem(itemId: String) {
+        val appCtx = getApplication<Application>()
+        if (!isOnline.value) {
+            android.widget.Toast.makeText(appCtx, appCtx.getString(R.string.backup_offline_toast), android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val account = selectedAccount.value ?: accounts.value.firstOrNull() ?: return
+        LumenLogger.i("BackupUI", "User resumed single upload item $itemId")
+        uploadRepo.resumeItem(
+            itemId = itemId,
+            account = account,
+            storageSaver = settings.value.storageSaverQuality,
+            useQuota = settings.value.useQuota
+        )
+    }
+
+    fun cancelSingleItem(itemId: String) {
+        LumenLogger.i("BackupUI", "User cancelled single upload item $itemId")
+        uploadRepo.cancelItems(setOf(itemId))
+    }
+
     fun retrySingleItem(itemId: String) {
         val appCtx = getApplication<Application>()
         if (!isOnline.value) {

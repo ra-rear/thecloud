@@ -139,6 +139,9 @@ class UploadRepository(
     val isUploading: StateFlow<Boolean> = _isUploading.asStateFlow()
 
     private val pausedFlag = AtomicBoolean(false)
+    private val pausedItemIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val cancelledItemIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val itemJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     private val _isPaused = MutableStateFlow(false)
     val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
 
@@ -871,9 +874,52 @@ class UploadRepository(
         LumenLogger.i("UploadEngine") { "Re-queued ${itemIds.size} claimed items" }
     }
 
+    /** Pauses only the given queue item (preserving progress/checkpoint); sibling items keep running. */
+    fun pauseItem(itemId: String) {
+        pausedItemIds.add(itemId)
+        synchronized(_queue) {
+            _queue.value = _queue.value.map { item ->
+                val isPausable = item.status == UploadStatus.QUEUED ||
+                    item.status == UploadStatus.HASHING ||
+                    item.status == UploadStatus.CHECKING ||
+                    item.status == UploadStatus.UPLOADING ||
+                    item.status == UploadStatus.COMMITTING
+                if (item.id == itemId && isPausable) {
+                    item.copy(status = UploadStatus.STOPPED)
+                } else item
+            }
+            _currentUploadingItem.value = getActiveUploadingItem()
+        }
+        itemJobs[itemId]?.cancel()
+        LumenLogger.i("UploadEngine") { "Paused single queue item $itemId" }
+    }
+
+    /** Resumes only the given paused/stopped queue item without interrupting sibling items. */
+    fun resumeItem(itemId: String, account: GoogleAccount, storageSaver: Boolean, useQuota: Boolean = false) {
+        pausedItemIds.remove(itemId)
+        cancelledItemIds.remove(itemId)
+        var resumed = false
+        synchronized(_queue) {
+            _queue.value = _queue.value.map { item ->
+                if (item.id == itemId && item.status == UploadStatus.STOPPED) {
+                    resumed = true
+                    item.copy(status = UploadStatus.QUEUED, error = null)
+                } else item
+            }
+            _currentUploadingItem.value = getActiveUploadingItem()
+        }
+        if (resumed) {
+            resumeQueue(account, storageSaver, useQuota)
+            LumenLogger.i("UploadEngine") { "Resumed single queue item $itemId" }
+        }
+    }
+
     /** Cancels only the given queue items; the rest of the queue keeps running. */
     fun cancelItems(itemIds: Set<String>) {
         if (itemIds.isEmpty()) return
+        cancelledItemIds.addAll(itemIds)
+        pausedItemIds.removeAll(itemIds)
+        itemIds.forEach { itemJobs[it]?.cancel() }
         val removedPaths = mutableListOf<String>()
         synchronized(_queue) {
             val (kept, removed) = _queue.value.partition { item ->
@@ -929,6 +975,10 @@ class UploadRepository(
         LumenLogger.w("UploadEngine") { "Cancelling upload queue ($pendingCount pending items)" }
         pausedFlag.set(false)
         _isPaused.value = false
+        pausedItemIds.clear()
+        cancelledItemIds.clear()
+        itemJobs.values.forEach { it.cancel() }
+        itemJobs.clear()
         detachAndCancelJobs()
         speedTracker.reset()
         _uploadSpeed.value = null
@@ -1032,26 +1082,40 @@ class UploadRepository(
 
                         val tokenProvider: suspend () -> String = { authClient.getBearerToken(itemAccount) }
 
+                        val itemJob = launch {
+                            try {
+                                uploadSingleItem(nextItem, tokenProvider, nextItem.storageSaver, nextItem.useQuota, itemAccountEmail, opId, workerIndex)
+                            } catch (e: CancellationException) {
+                                if (nextItem.id !in pausedItemIds && nextItem.id !in cancelledItemIds) {
+                                    throw e
+                                }
+                            } catch (e: Exception) {
+                                LumenLogger.log(
+                                    level = LogLevel.ERROR,
+                                    tag = "UploadEngine",
+                                    opId = opId,
+                                    tr = e,
+                                    fileName = nextItem.fileName,
+                                    userMessage = "Unhandled error on item for account ${LumenLogger.redact(itemAccountEmail)}"
+                                ) {
+                                    "Unhandled error on item for account ${LumenLogger.redact(itemAccountEmail)}: ${e.message}"
+                                }
+                                val errorMsg = if (e is com.reiux.lumen.util.AuthFailureException) {
+                                    "Authentication failed for $itemAccountEmail: ${e.message}"
+                                } else {
+                                    "Upload failed: ${e.message}"
+                                }
+                                updateItemError(nextItem.id, errorMsg)
+                            }
+                        }
+                        itemJobs[nextItem.id] = itemJob
                         try {
-                            uploadSingleItem(nextItem, tokenProvider, nextItem.storageSaver, nextItem.useQuota, itemAccountEmail, opId, workerIndex)
-                        } catch (e: Exception) {
-                            if (e is CancellationException) throw e
-                            LumenLogger.log(
-                                level = LogLevel.ERROR,
-                                tag = "UploadEngine",
-                                opId = opId,
-                                tr = e,
-                                fileName = nextItem.fileName,
-                                userMessage = "Unhandled error on item for account ${LumenLogger.redact(itemAccountEmail)}"
-                            ) {
-                                "Unhandled error on item for account ${LumenLogger.redact(itemAccountEmail)}: ${e.message}"
+                            itemJob.join()
+                        } finally {
+                            itemJobs.remove(nextItem.id)
+                            if (nextItem.id in pausedItemIds) {
+                                updateItemStatus(nextItem.id, UploadStatus.STOPPED)
                             }
-                            val errorMsg = if (e is com.reiux.lumen.util.AuthFailureException) {
-                                "Authentication failed for $itemAccountEmail: ${e.message}"
-                            } else {
-                                "Upload failed: ${e.message}"
-                            }
-                            updateItemError(nextItem.id, errorMsg)
                         }
                     }
                 }

@@ -166,7 +166,8 @@ class GPhotosCopyController(
     val onCancelItem: (String) -> Unit,
     val onRetryFailed: () -> Unit,
     val onDismissRun: () -> Unit,
-    val onClearHistory: () -> Unit = onDismissRun
+    val onClearHistory: () -> Unit = onDismissRun,
+    val onPauseResumeItem: (String) -> Unit = { _ -> onPauseResume() }
 )
 
 val LocalGPhotosCopy = staticCompositionLocalOf<GPhotosCopyController?> { null }

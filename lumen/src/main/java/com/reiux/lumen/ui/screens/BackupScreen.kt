@@ -252,6 +252,9 @@ fun BackupScreen(
     onClearCompleted: () -> Unit,
     onRetryFailed: () -> Unit = {},
     onRetryItem: (String) -> Unit = {},
+    onPauseItem: (String) -> Unit = {},
+    onResumeItem: (String) -> Unit = {},
+    onCancelItem: (String) -> Unit = {},
     triggerPickMediaNonce: Int = 0,
     onConsumedPickMedia: () -> Unit = {},
     incomingShareUris: List<Uri> = emptyList(),
@@ -936,12 +939,12 @@ fun BackupScreen(
                 statusLabel = statusLabel,
                 rateLabel = if (item.status == UploadStatus.UPLOADING && !uploadSpeed.isNullOrBlank()) uploadSpeed else null,
                 onPauseResume = when (item.status) {
-                    UploadStatus.UPLOADING, UploadStatus.COMMITTING -> onPauseBackup
-                    UploadStatus.STOPPED -> ({ onRetryItem(item.id) })
+                    UploadStatus.UPLOADING, UploadStatus.COMMITTING, UploadStatus.HASHING, UploadStatus.CHECKING, UploadStatus.QUEUED -> ({ onPauseItem(item.id) })
+                    UploadStatus.STOPPED -> ({ onResumeItem(item.id) })
                     else -> null
                 },
                 onCancel = if (status == BackupActivityStatus.RUNNING || status == BackupActivityStatus.QUEUED || status == BackupActivityStatus.PAUSED) {
-                    { confirmCancelBackup = true }
+                    { onCancelItem(item.id) }
                 } else null,
                 onRetry = if (item.status == UploadStatus.FAILED || item.status == UploadStatus.STOPPED) {
                     { onRetryItem(item.id) }

@@ -357,7 +357,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         if (gphotosCopy.retryFailed()) startCopyService()
                     },
                     onDismissRun = gphotosCopy::dismissRun,
-                    onClearHistory = gphotosCopy::clearHistory
+                    onClearHistory = gphotosCopy::clearHistory,
+                    onPauseResumeItem = gphotosCopy::togglePauseItem
                 )
             }
             var copyRequest by remember { mutableStateOf<GPhotosCopyRequest?>(null) }
@@ -393,7 +394,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     onCancelItem = gphotosUpload::cancelItem,
                     onRetryFailed = { gphotosUpload.retryFailed() },
                     onDismissRun = gphotosUpload::dismissRun,
-                    onClearHistory = gphotosUpload::clearHistory
+                    onClearHistory = gphotosUpload::clearHistory,
+                    onPauseResumeItem = gphotosUpload::togglePauseItem
                 )
             }
             val uploadController = remember(gphotosUpload, uploadStatusController) {
@@ -412,7 +414,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     onCancelItem = downloadRepo::cancelItem,
                     onRetryFailed = { downloadRepo.retryFailed() },
                     onDismissRun = downloadRepo::dismissRun,
-                    onClearHistory = downloadRepo::clearHistory
+                    onClearHistory = downloadRepo::clearHistory,
+                    onPauseResumeItem = downloadRepo::togglePauseItem
                 )
             }
 
