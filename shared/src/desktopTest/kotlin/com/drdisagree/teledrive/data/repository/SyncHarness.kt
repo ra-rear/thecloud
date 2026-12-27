@@ -4,13 +4,12 @@ import com.drdisagree.teledrive.core.files.MergedFolders
 import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.drdisagree.teledrive.core.crypto.StreamCrypto
-import com.drdisagree.teledrive.core.crypto.WrappedKeyRepository
 import com.drdisagree.teledrive.core.files.NoteStore
 import com.drdisagree.teledrive.data.local.database.TeleDriveDatabase
 import com.drdisagree.teledrive.data.remote.telegram.ManifestCodec
 import com.drdisagree.teledrive.data.remote.telegram.RemoteFileManifest
 import com.drdisagree.teledrive.domain.model.UserPreferences
-import com.drdisagree.teledrive.testing.unused
+import com.drdisagree.teledrive.testing.testDriveKeys
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 
@@ -24,7 +23,8 @@ internal class SyncHarness : AutoCloseable {
     val settings = FakeSettings(UserPreferences(storageChatId = TEST_CHAT))
     val telegram = FakeTelegram()
     val scheduler = CountingScheduler()
-    val codec = ManifestCodec()
+    val driveKeys = testDriveKeys(settings = settings, channelDao = database.storageChannelDao())
+    val codec = ManifestCodec(StreamCrypto(), driveKeys)
     val activeChannel = ActiveChannel(settings)
     val folderPaths = FolderPathResolver(
         database.folderDao(),
@@ -46,7 +46,7 @@ internal class SyncHarness : AutoCloseable {
         database.folderTombstoneDao(),
         settings,
         StreamCrypto(),
-        unused<WrappedKeyRepository>(),
+        driveKeys,
         folderMerger
     )
     val indexSnapshot = IndexSnapshot(storagePaths, telegram, folderState)
@@ -73,10 +73,12 @@ internal class SyncHarness : AutoCloseable {
         settingsRepository = settings,
         noteStore = noteStore,
         transferDao = database.transferDao(),
-        database = database
+        database = database,
+        driveKeys = driveKeys
     )
 
-    fun caption(manifest: RemoteFileManifest) = codec.encode(manifest)
+    fun caption(manifest: RemoteFileManifest, encrypt: Boolean = false, chatId: Long? = TEST_CHAT) =
+        codec.encode(manifest, encrypt, chatId)
 
     override fun close() {
         database.close()

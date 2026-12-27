@@ -2,6 +2,7 @@ package com.drdisagree.teledrive.presentation.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.drdisagree.teledrive.core.common.AppError
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.files.DeleteConsentRequest
 import com.drdisagree.teledrive.core.files.SpaceCleanupScheduler
@@ -13,11 +14,13 @@ import com.drdisagree.teledrive.core.transfer.MaintenanceScheduler
 import com.drdisagree.teledrive.core.transfer.TransferScheduler
 import com.drdisagree.teledrive.data.repository.LocalDataWiper
 import com.drdisagree.teledrive.domain.model.BackupTrigger
+import com.drdisagree.teledrive.domain.model.DriveChannel
 import com.drdisagree.teledrive.domain.model.UserPreferences
 import com.drdisagree.teledrive.domain.repository.BackupRepository
 import com.drdisagree.teledrive.domain.repository.CacheRepository
 import com.drdisagree.teledrive.domain.repository.ChannelRepository
 import com.drdisagree.teledrive.domain.repository.FileRepository
+import com.drdisagree.teledrive.domain.repository.KeyBackupRepository
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.domain.repository.SyncRepository
 import com.drdisagree.teledrive.domain.repository.TelegramAuthRepository
@@ -42,6 +45,7 @@ import com.drdisagree.teledrive.resources.settings_free_up_space_started
 import com.drdisagree.teledrive.resources.settings_nothing_to_remove
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +69,7 @@ class SettingsViewModel(
     private val telegramClient: TelegramClient,
     private val cacheRepository: CacheRepository,
     private val fileRepository: FileRepository,
+    private val keyBackupRepository: KeyBackupRepository,
     private val syncRepository: SyncRepository,
     private val localDataWiper: LocalDataWiper,
     private val channelRepository: ChannelRepository,
@@ -83,6 +88,9 @@ class SettingsViewModel(
 
     private val _shareRequests = MutableSharedFlow<ShareRequest>(extraBufferCapacity = 1)
     val shareRequests = _shareRequests.asSharedFlow()
+
+    private val _keyBackupWorking = MutableStateFlow(false)
+    val keyBackupWorking: StateFlow<Boolean> = _keyBackupWorking.asStateFlow()
 
     val uiState: StateFlow<SettingsUiState> = combine(
         settingsRepository.preferences,
@@ -205,6 +213,95 @@ class SettingsViewModel(
 
     fun notify(message: UiText) {
         _messages.tryEmit(message)
+    }
+
+    val currentDrive: StateFlow<DriveChannel?> = activeDrive
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /**
+     * Turns encryption on only after the key backup is saved, so nothing is sealed with an
+     * unrecoverable key.
+     */
+    fun backUpEncryptionKey(passphrase: String, hint: String, enableEncryption: Boolean) {
+        val chatId = currentDrive.value?.chatId ?: return
+        _keyBackupWorking.value = true
+
+        viewModelScope.launch {
+            val result = try {
+                keyBackupRepository.createBackup(
+                    chatId,
+                    passphrase.toCharArray(),
+                    hint.takeIf { it.isNotBlank() }
+                )
+            } finally {
+                _keyBackupWorking.value = false
+            }
+
+            when (result) {
+                is AppResult.Success -> {
+                    if (enableEncryption) channelRepository.setEncryptUploads(chatId, true)
+                    _messages.tryEmit(UiText.Resource(Res.string.message_key_backup_saved))
+                }
+
+                is AppResult.Failure -> _messages.tryEmit(result.error.toUiText())
+            }
+        }
+    }
+
+    /** Only callable once a key backup exists. */
+    fun enableEncryption() = setEncryptUploads(true)
+
+    fun disableEncryption() = setEncryptUploads(false)
+
+    private fun setEncryptUploads(encrypt: Boolean) {
+        val chatId = currentDrive.value?.chatId ?: return
+        viewModelScope.launch { channelRepository.setEncryptUploads(chatId, encrypt) }
+    }
+
+    private val _keyHint = MutableStateFlow<KeyHint>(KeyHint.Unknown)
+    val keyHint: StateFlow<KeyHint> = _keyHint.asStateFlow()
+    private var keyHintJob: Job? = null
+
+    fun loadKeyHint() {
+        val chatId = currentDrive.value?.chatId ?: return
+        keyHintJob?.cancel()
+        _keyHint.value = KeyHint.Loading
+
+        keyHintJob = viewModelScope.launch {
+            _keyHint.value = when (val result = keyBackupRepository.backupHint(chatId)) {
+                is AppResult.Success -> KeyHint.Loaded(result.value)
+                is AppResult.Failure -> {
+                    if (result.error == AppError.NotFound) KeyHint.Missing else KeyHint.Failed
+                }
+            }
+        }
+    }
+
+    fun restoreEncryptionKey(passphrase: String, enableEncryption: Boolean = false) {
+        val chatId = currentDrive.value?.chatId ?: return
+        _keyBackupWorking.value = true
+
+        viewModelScope.launch {
+            val result = try {
+                keyBackupRepository.restore(chatId, passphrase.toCharArray())
+            } finally {
+                _keyBackupWorking.value = false
+            }
+
+            when (result) {
+                is AppResult.Success -> {
+                    if (result.value) {
+                        if (enableEncryption) channelRepository.setEncryptUploads(chatId, true)
+                        _messages.tryEmit(UiText.Resource(Res.string.message_key_restored))
+                        syncRepository.fullResync()
+                    } else {
+                        _messages.tryEmit(UiText.Resource(Res.string.message_wrong_passphrase))
+                    }
+                }
+
+                is AppResult.Failure -> _messages.tryEmit(result.error.toUiText())
+            }
+        }
     }
 
     val reclaimableBytes: StateFlow<Long> = fileRepository.observeReclaimableBytes()

@@ -127,6 +127,11 @@ fun AppNavHost(
                             Route.SettingsSection(SettingsSectionType.BACKUP.name)
                         )
                     },
+                    onOpenSecuritySettings = {
+                        navController.navigateOnce(
+                            Route.SettingsSection(SettingsSectionType.SECURITY.name)
+                        )
+                    },
                     onOpenCopyStatus = { direction ->
                         navController.navigateOnce(Route.CopyStatus(direction.name))
                     },

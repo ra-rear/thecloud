@@ -777,6 +777,20 @@
     <string name="settings_turn_off_app_lock">Turn off app lock</string>
     <string name="settings_unlock_files_encrypted_earlier">Unlock files encrypted with an earlier passphrase, on this device or another one</string>
     <string name="settings_uploads_stay_unencrypted_set">Uploads stay unencrypted until you set one. Files already encrypted on this device can still be covered.</string>
+    <string name="settings_back_encryption_key">Back up encryption key</string>
+    <string name="settings_change_passphrase_action">Change</string>
+    <string name="settings_drive_own_key">This drive has its own key</string>
+    <string name="settings_enter_passphrase_used_backing">Enter the passphrase you used when backing up the key.</string>
+    <string name="settings_hint_optional">Hint (optional)</string>
+    <string name="settings_key_hint">Hint: %1$s</string>
+    <string name="settings_key_no_hint">No hint was saved with this backup.</string>
+    <string name="settings_passphrase">Passphrase</string>
+    <string name="settings_passphrase_min_length">At least %1$d characters</string>
+    <string name="settings_passphrases_do_not_match">Passphrases do not match</string>
+    <string name="settings_repeat_passphrase">Repeat passphrase</string>
+    <string name="settings_required_encryption_key_wrapped">Required for encryption. Your key is wrapped with this passphrase and stored in your Telegram channel, so you can recover files on a new device. Telegram never sees the passphrase.</string>
+    <string name="settings_save_backup">Save backup</string>
+    <string name="settings_stored_unencrypted_never_put">Stored unencrypted. Never put the passphrase here.</string>
     <string name="settings_nothing_to_remove">Nothing to remove</string>
 
     <!-- Settings: appearance -->

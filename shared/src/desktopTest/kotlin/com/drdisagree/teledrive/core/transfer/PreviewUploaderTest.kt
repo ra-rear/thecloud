@@ -68,7 +68,7 @@ class PreviewUploaderTest {
 
     private fun uploader() = PreviewUploader(
         telegramClient = telegram,
-        wrappedKeyRepository = unused(),
+        driveKeys = harness.driveKeys,
         streamCrypto = StreamCrypto(),
         thumbnailStore = unused(),
         storagePaths = harness.storagePaths,

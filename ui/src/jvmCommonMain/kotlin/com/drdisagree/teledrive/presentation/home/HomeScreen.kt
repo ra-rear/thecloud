@@ -207,6 +207,7 @@ fun HomeScreen(
     onOpenBackupSettings: () -> Unit,
     onOpenCopyStatus: (CopyDirection) -> Unit,
     onOpenAlbums: () -> Unit = {},
+    onOpenSecuritySettings: () -> Unit = {},
     openBackupActivityNonce: Int = 0,
     onConsumedOpenBackupActivity: () -> Unit = {},
     viewModel: HomeViewModel = koinViewModel()
@@ -228,6 +229,17 @@ fun HomeScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val permissionRequester = LocalPermissionRequester.current
     val capabilities = LocalPlatformCapabilities.current
+    val lockedFiles by viewModel.lockedFilesPrompt.collectAsStateWithLifecycle()
+    if (lockedFiles > 0) {
+        EncryptedFilesDialog(
+            count = lockedFiles,
+            onOpenSettings = {
+                viewModel.dismissLockedFilesPrompt()
+                onOpenSecuritySettings()
+            },
+            onDismiss = viewModel::dismissLockedFilesPrompt
+        )
+    }
     val multiFilePicker = LocalMultiFilePicker.current
     val imagePicker = LocalImagePicker.current
     val folderPicker = LocalFolderPicker.current

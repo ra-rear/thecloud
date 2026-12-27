@@ -95,7 +95,7 @@ class PartDownloaderTest {
         telegramClient = telegram,
         filePartDao = parts,
         streamCrypto = StreamCrypto(),
-        wrappedKeyRepository = unused(),
+        driveKeys = com.drdisagree.teledrive.testing.testDriveKeys(),
         dispatchers = object : DispatcherProvider {
             override val main = Dispatchers.Unconfined
             override val io = Dispatchers.IO

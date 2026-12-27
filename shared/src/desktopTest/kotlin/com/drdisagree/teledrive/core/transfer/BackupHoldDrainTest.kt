@@ -130,7 +130,8 @@ class BackupHoldDrainTest {
         network: NetworkStatus = NetworkStatus.UNMETERED
     ): TransferQueueDrainer {
         val settings = FakeSettings(prefs.copy(transferRetryCount = 0))
-        val codec = ManifestCodec()
+        val driveKeys = com.drdisagree.teledrive.testing.testDriveKeys(settings = settings)
+        val codec = ManifestCodec(StreamCrypto(), driveKeys)
         val executor = TransferExecutor(
             messages = namedErrorMessages(),
             storagePaths = unused(),
@@ -146,21 +147,21 @@ class BackupHoldDrainTest {
             ),
             thumbnailStore = unused(),
             streamCrypto = StreamCrypto(),
-            wrappedKeyRepository = unused(),
+            driveKeys = driveKeys,
             downloadWriter = unused(),
             fileImporter = unused(),
             settingsRepository = settings,
             filePartDao = database.filePartDao(),
             partUploader = PartUploader(
-                unused(), unused(), database.filePartDao(), codec, StreamCrypto(), unused(),
+                unused(), unused(), database.filePartDao(), codec, StreamCrypto(), driveKeys,
                 unused(), unused<DispatcherProvider>()
             ),
             partDownloader = PartDownloader(
-                unused(), database.filePartDao(), StreamCrypto(), unused(), unused()
+                unused(), database.filePartDao(), StreamCrypto(), driveKeys, unused()
             ),
             previewUploader = testPreviewUploader(database),
             localCopyDeleter = unused(),
-            uploadVerifier = UploadVerifier(unused(), StreamCrypto(), unused())
+            uploadVerifier = UploadVerifier(unused(), StreamCrypto(), driveKeys)
         )
         return TransferQueueDrainer(
             transferDao = transfers,

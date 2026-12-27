@@ -3,6 +3,7 @@ package com.drdisagree.teledrive.data.repository
 import com.drdisagree.teledrive.core.common.AppError
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.common.SafeLog
+import com.drdisagree.teledrive.core.crypto.DriveKeys
 import com.drdisagree.teledrive.core.files.StorageInspector
 import com.drdisagree.teledrive.core.telegram.TelegramClient
 import com.drdisagree.teledrive.core.telegram.TelegramException
@@ -40,7 +41,8 @@ class TransferRepositoryImpl(
     private val settingsRepository: SettingsRepository,
     private val validateUpload: ValidateUploadUseCase,
     private val storageInspector: StorageInspector,
-    private val backupSessionTracker: BackupSessionTracker
+    private val backupSessionTracker: BackupSessionTracker,
+    private val driveKeys: DriveKeys
 ) : TransferRepository {
 
     private val enqueueLock = Mutex()
@@ -175,7 +177,7 @@ class TransferRepositoryImpl(
                 if (fileId in alreadyQueued) continue
                 val entity = fileDao.byId(fileId) ?: continue
                 if (entity.localPath == null) continue
-                val scratch = if (prefs.encryptFiles) {
+                val scratch = if (driveKeys.encryptsUploads(entity.chatId ?: prefs.storageChatId)) {
                     minOf(entity.sizeBytes, FileParts.PART_SIZE)
                 } else {
                     0
@@ -231,7 +233,7 @@ class TransferRepositoryImpl(
 
         val limits = currentLimits()
         val prefs = settingsRepository.preferences.first()
-        val scratch = if (prefs.encryptFiles) {
+        val scratch = if (driveKeys.encryptsUploads(entity.chatId ?: prefs.storageChatId)) {
             minOf(entity.sizeBytes, FileParts.PART_SIZE)
         } else {
             0
