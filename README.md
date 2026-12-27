@@ -30,7 +30,7 @@ Explore your full Google Photos & Teledrive library and back up privately in one
     <img src=".github/media/thecloud_promo.gif" width="90%" alt="The Cloud Showcase Video" />
   </a>
   <br />
-  <sub><a href=".github/media/thecloud_promo.mp4">&#9654; Watch full 2-minute showcase with sound</a></sub>
+  <sub><a href=".github/media/thecloud_promo.mp4">&#9654; Watch full showcase with sound</a></sub>
 </div>
 
 ## Features
