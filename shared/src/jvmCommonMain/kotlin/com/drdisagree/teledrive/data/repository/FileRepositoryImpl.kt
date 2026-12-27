@@ -588,6 +588,7 @@ class FileRepositoryImpl(
 
     override suspend fun setFolderIcon(id: String, icon: String?) {
         folderDao.setIcon(id, icon, System.currentTimeMillis())
+        markFolderStateDirty()
     }
 
     override suspend fun importLocalFile(

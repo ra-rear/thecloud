@@ -179,11 +179,17 @@ class FolderStateSynchronizer(
         for (entry in state.folders.sortedBy { depthOf(it, state.folders) }) {
             val existing = folderDao.byId(entry.id)
             if (existing?.chatId != null && existing.chatId != chatId) continue
-            if (existing != null && existing.changedAt >= entry.clock &&
-                existing.parentId == entry.parentId
-            ) continue
             if (existing != null && existing.changedAt >= entry.clock) {
-                folderDao.update(existing.copy(parentId = entry.parentId))
+                val fillIcon = existing.changedAt == entry.clock &&
+                    existing.icon == null &&
+                    entry.icon != null
+                if (existing.parentId == entry.parentId && !fillIcon) continue
+                folderDao.update(
+                    existing.copy(
+                        parentId = entry.parentId,
+                        icon = if (fillIcon) entry.icon else existing.icon
+                    )
+                )
                 changed++
                 continue
             }
@@ -197,6 +203,7 @@ class FolderStateSynchronizer(
                 isFavorite = entry.favorite,
                 isPinned = existing?.isPinned == true,
                 isAvailableOffline = existing?.isAvailableOffline == true,
+                icon = entry.icon,
                 trashedAt = entry.trashedAt,
                 preTrashParentId = entry.preTrashParentId,
                 pendingPublish = existing?.pendingPublish == true,
@@ -264,6 +271,7 @@ class FolderStateSynchronizer(
         hidden = isHidden,
         archived = isArchived,
         favorite = isFavorite,
+        icon = icon,
         trashedAt = trashedAt,
         preTrashParentId = preTrashParentId,
         createdAt = createdAt,
