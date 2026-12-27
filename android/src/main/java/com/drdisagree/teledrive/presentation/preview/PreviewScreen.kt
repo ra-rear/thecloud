@@ -331,8 +331,8 @@ fun PreviewScreen(
             val window = activity?.window ?: return@onDispose
             WindowInsetsControllerCompat(window, view)
                 .show(WindowInsetsCompat.Type.systemBars())
-            if (activity?.requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
-                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            if (activity.requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
             if (window.attributes.screenBrightness >= 0f) {
                 window.attributes = window.attributes.apply {

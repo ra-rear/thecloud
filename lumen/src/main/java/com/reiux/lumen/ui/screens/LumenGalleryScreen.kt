@@ -570,7 +570,7 @@ fun LumenGalleryScreen(
                                                 onClick = { showAccountMenu = true },
                                                 modifier = Modifier.colorOsSpringPress(0.90f)
                                             ) {
-                                                AccountAvatar(account = selectedAccount!!, size = 26.dp)
+                                                selectedAccount?.let { AccountAvatar(account = it, size = 26.dp) }
                                             }
                                             GlassDropdownMenu(
                                                 expanded = showAccountMenu,
@@ -1052,7 +1052,7 @@ fun LumenGalleryScreen(
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier.fillMaxSize()
                                 ) {
-                                    items(18) {
+                                    items(18, key = { "skel_$it" }, contentType = { "skeleton" }) {
                                         GridItemSkeleton(brush, compact = true)
                                     }
                                 }
@@ -1256,16 +1256,17 @@ fun LumenGalleryScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
                         } else if (state.dashboardSummary != null) {
-                            val dash = state.dashboardSummary!!
-                            Text(
-                                buildString {
-                                    append("~${dash.formattedPhotos} photos")
-                                    dash.formattedVideos?.let { append(" · ~$it videos") }
-                                    append(" (Google Dashboard estimate)")
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            state.dashboardSummary?.let { dash ->
+                                Text(
+                                    buildString {
+                                        append("~${dash.formattedPhotos} photos")
+                                        dash.formattedVideos?.let { append(" · ~$it videos") }
+                                        append(" (Google Dashboard estimate)")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         } else if (state.isCountingLibrary) {
                             Text(
                                 "Counting items from Google Photos…",
@@ -1283,7 +1284,7 @@ fun LumenGalleryScreen(
     }
 
     state.busyActionMessage?.let { msg ->
-        // Downloads run as a background task shown in the live island, so they must not
+        // Downloads run in the background (shown in top activity pills & Activity Center), so they must not
         // block the UI with the generic progress dialog.
         if (!msg.startsWith("Downloading")) {
             BlockingProgressDialog(message = msg)

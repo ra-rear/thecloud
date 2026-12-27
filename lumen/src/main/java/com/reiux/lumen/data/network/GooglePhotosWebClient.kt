@@ -962,8 +962,7 @@ class GooglePhotosWebClient(context: Context) {
         includeArchive: Boolean = true,
         onProgress: (GPhotosLibraryCounts) -> Unit = {}
     ): GPhotosLibraryCounts {
-        val incrementalMode = existing?.isExact == true && !existing.newestLibraryKey.isNullOrBlank()
-        if (incrementalMode && existing != null) {
+        if (existing != null && existing.isExact && !existing.newestLibraryKey.isNullOrBlank()) {
             return runIncrementalCount(account, existing, pageSize, includeArchive, onProgress)
         }
 

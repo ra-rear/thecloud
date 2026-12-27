@@ -535,18 +535,18 @@ fun LumenWorkspaceHost(
                             isCountingLibrary = galleryState.isCountingLibrary,
                             countingProgress = galleryState.countingProgress,
                             loadedPhotosCount = when {
-                                galleryState.libraryCounts != null -> galleryState.libraryCounts!!.photosCount
+                                galleryState.libraryCounts != null -> galleryState.libraryCounts?.photosCount ?: 0
                                 galleryState.rawItems.isNotEmpty() -> galleryState.rawItems.count { !it.isVideo }
                                 else -> maxOf(galleryState.cachedPhotosCount, cachedMediaCounts.photos)
                             },
                             loadedVideosCount = when {
-                                galleryState.libraryCounts != null -> galleryState.libraryCounts!!.videosCount
+                                galleryState.libraryCounts != null -> galleryState.libraryCounts?.videosCount ?: 0
                                 galleryState.rawItems.isNotEmpty() -> galleryState.rawItems.count { it.isVideo }
                                 else -> maxOf(galleryState.cachedVideosCount, cachedMediaCounts.videos)
                             },
                             loadedAlbumsCount = galleryState.albums.size,
                             hasMoreGalleryItems = when {
-                                galleryState.libraryCounts != null -> !galleryState.libraryCounts!!.isExact
+                                galleryState.libraryCounts != null -> galleryState.libraryCounts?.isExact != true
                                 galleryState.rawItems.isNotEmpty() -> galleryState.nextPageId != null
                                 else -> galleryState.cachedHasMoreItems
                             },

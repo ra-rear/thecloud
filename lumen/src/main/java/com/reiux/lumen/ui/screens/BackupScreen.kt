@@ -297,7 +297,6 @@ fun BackupScreen(
 ) {
     val context = LocalContext.current
     val unifiedCopy = rememberUnifiedCopyActivity()
-    val isolatedCopy = rememberIsolatedCopyTabSlices()
     val sharedDock = LocalSharedBottomDock.current
     var activityInitialTab by remember { mutableStateOf(BackupActivityTab.UPLOADING) }
     var showSignInDialog by rememberSaveable { mutableStateOf(false) }
@@ -851,23 +850,29 @@ fun BackupScreen(
         }
     }
 
-        val isScanning = scanState is ScanState.Scanning
-        val activeItems = queue.filter {
-            it.status == UploadStatus.QUEUED ||
-                it.status == UploadStatus.HASHING ||
-                it.status == UploadStatus.CHECKING ||
-                it.status == UploadStatus.UPLOADING ||
-                it.status == UploadStatus.COMMITTING
-        }
-        val totalBytes = queue.sumOf { it.fileSize.coerceAtLeast(0L) }
-        val doneBytes = queue.sumOf { item ->
-            when (item.status) {
-                UploadStatus.COMPLETED, UploadStatus.SKIPPED -> item.fileSize.coerceAtLeast(0L)
-                UploadStatus.UPLOADING, UploadStatus.COMMITTING -> (uploadProgressBytes[item.id] ?: item.bytesUploaded).coerceIn(0L, item.fileSize.coerceAtLeast(0L))
-                else -> 0L
+        if (showBackupOptionsSheet || showActivityCenter) {
+            val isolatedCopy = rememberIsolatedCopyTabSlices()
+            val isScanning = scanState is ScanState.Scanning
+            val activeItems = remember(queue) {
+                queue.filter {
+                    it.status == UploadStatus.QUEUED ||
+                        it.status == UploadStatus.HASHING ||
+                        it.status == UploadStatus.CHECKING ||
+                        it.status == UploadStatus.UPLOADING ||
+                        it.status == UploadStatus.COMMITTING
+                }
             }
-        }
-        val progress = if (totalBytes > 0L) (doneBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
+            val totalBytes = remember(queue) { queue.sumOf { it.fileSize.coerceAtLeast(0L) } }
+            val doneBytes = remember(queue, uploadProgressBytes) {
+                queue.sumOf { item ->
+                    when (item.status) {
+                        UploadStatus.COMPLETED, UploadStatus.SKIPPED -> item.fileSize.coerceAtLeast(0L)
+                        UploadStatus.UPLOADING, UploadStatus.COMMITTING -> (uploadProgressBytes[item.id] ?: item.bytesUploaded).coerceIn(0L, item.fileSize.coerceAtLeast(0L))
+                        else -> 0L
+                    }
+                }
+            }
+            val progress = if (totalBytes > 0L) (doneBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
 
         val gphotosLiveStrips = buildList {
             if (isScanning) {
@@ -1027,17 +1032,19 @@ fun BackupScreen(
                 it.status == UploadStatus.COMPLETED || it.status == UploadStatus.SKIPPED ||
                     it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED
             }
-            val activityItems = queue
-                .sortedBy { item ->
-                    when (item.status) {
-                        UploadStatus.UPLOADING, UploadStatus.COMMITTING, UploadStatus.HASHING, UploadStatus.CHECKING -> 0
-                        UploadStatus.FAILED -> 1
-                        UploadStatus.STOPPED -> 2
-                        UploadStatus.QUEUED -> 3
-                        UploadStatus.COMPLETED, UploadStatus.SKIPPED -> 4
+            val activityItems = remember(queue, uploadProgressBytes, uploadSpeed) {
+                queue
+                    .sortedBy { item ->
+                        when (item.status) {
+                            UploadStatus.UPLOADING, UploadStatus.COMMITTING, UploadStatus.HASHING, UploadStatus.CHECKING -> 0
+                            UploadStatus.FAILED -> 1
+                            UploadStatus.STOPPED -> 2
+                            UploadStatus.QUEUED -> 3
+                            UploadStatus.COMPLETED, UploadStatus.SKIPPED -> 4
+                        }
                     }
-                }
-                .map(buildActivityRow)
+                    .map(buildActivityRow)
+            }
 
             ActivityCenterScreen(
                 subtitle = headerSubtitle,
@@ -1076,6 +1083,7 @@ fun BackupScreen(
                 ),
                 onBack = { showActivityCenter = false }
             )
+        }
         }
     }
 }
@@ -1561,7 +1569,7 @@ private fun GPhotosStorageBubblesCard(
             ) {
                 Text(
                     text = headerTitle,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1569,7 +1577,7 @@ private fun GPhotosStorageBubblesCard(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = headerSub,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

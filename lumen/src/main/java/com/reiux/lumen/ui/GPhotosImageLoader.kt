@@ -117,7 +117,9 @@ internal class GPhotosImageCache(
     }
 
     private fun fileFor(url: String): File {
-        val digest = md5.get()!!.digest(url.toByteArray()).also { md5.get()!!.reset() }
+        val hasher = md5.get() ?: MessageDigest.getInstance("MD5").also { md5.set(it) }
+        hasher.reset()
+        val digest = hasher.digest(url.toByteArray())
         val name = digest.joinToString("") { "%02x".format(it) }
         return File(dir, name)
     }
@@ -210,7 +212,7 @@ internal fun buildGPhotosImageLoader(
                 .build()
         }
         .allowHardware(true)
-        .crossfade(120)
+        .crossfade(160)
         .components {
             add(AuthenticatedPhotosFetcher.Factory(webClient, emailProvider, cache))
         }

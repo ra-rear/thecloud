@@ -473,8 +473,9 @@ class GooglePhotosClient(
                 }
 
                 if (attemptResult == null) {
+                    val provider = tokenProvider ?: throw IOException("Missing token provider for token refresh")
                     onInvalidateToken?.invoke()
-                    currentBearer = tokenProvider!!()
+                    currentBearer = provider()
                     refreshedInFile = true
                     continue
                 }
@@ -584,8 +585,9 @@ class GooglePhotosClient(
                     }
 
                     if (attemptResult == null) {
+                        val provider = tokenProvider ?: throw IOException("Missing token provider for token refresh")
                         onInvalidateToken?.invoke()
-                        currentBearer = tokenProvider!!()
+                        currentBearer = provider()
                         refreshedInFile = true
                         continue
                     }

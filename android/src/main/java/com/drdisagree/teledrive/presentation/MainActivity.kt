@@ -315,7 +315,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             // Reading list identity at the root made every Room progress tick recompose the
             // whole setContent tree. Derive the two booleans TeleDriveApp actually needs so
             // the root scope only invalidates when a flag flips. The full lists are still
-            // passed to the live island inside its lambda, read in the island's scope.
+            // passed to the top activity pills inside their lambda, read in their scope.
             val teledriveActiveUpload by remember {
                 derivedStateOf { tdActiveTransfers.isNotEmpty() }
             }

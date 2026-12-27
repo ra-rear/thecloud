@@ -147,8 +147,7 @@ fun FoldersScreen(
     var pendingEnableEncoded by rememberSaveable(stateSaver = StringListSaver) { mutableStateOf<List<String>>(emptyList()) }
     var returningFromPermission by rememberSaveable { mutableStateOf(false) }
 
-    if (folderToEdit != null) {
-        val editingOriginal = folderToEdit!!
+    folderToEdit?.let { editingOriginal ->
         com.reiux.lumen.ui.components.EditFolderDialog(
             folder = editingOriginal,
             accounts = accounts,
@@ -237,8 +236,7 @@ fun FoldersScreen(
         }
     }
 
-    if (folderToRemove != null) {
-        val target = folderToRemove!!
+    folderToRemove?.let { target ->
         ExpressiveAlertDialog(
             onDismissRequest = { folderToRemove = null },
             icon = Icons.Rounded.FolderDelete,

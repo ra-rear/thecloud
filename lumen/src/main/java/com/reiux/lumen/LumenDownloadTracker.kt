@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * Lightweight state for G-photos "Save to device" (download) operations.
  *
  * The upload queue has [LumenEngine.liveStatus]; downloads are tracked here so the
- * live island can show them without tying the gallery to the upload engine.
+ * top activity pills and Activity Center can show them without tying the gallery to the upload engine.
  */
 data class LumenDownloadStatus(
     val totalCount: Int,

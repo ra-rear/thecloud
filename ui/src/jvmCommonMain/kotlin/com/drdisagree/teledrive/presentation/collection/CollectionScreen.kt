@@ -519,7 +519,11 @@ private fun CollectionMediaGrid(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(count = folders.size) { index ->
+                items(
+                    count = folders.size,
+                    key = { index -> folders[index].id },
+                    contentType = { "folder_tile" }
+                ) { index ->
                     val folder = folders[index]
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,

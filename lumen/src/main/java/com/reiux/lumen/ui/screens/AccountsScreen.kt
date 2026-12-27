@@ -177,8 +177,9 @@ fun AccountsScreen(
     val avatarPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null && targetAvatarAccountEmail != null) {
-            onUpdateAvatar(targetAvatarAccountEmail!!, uri)
+        val email = targetAvatarAccountEmail
+        if (uri != null && email != null) {
+            onUpdateAvatar(email, uri)
             targetAvatarAccountEmail = null
         }
     }

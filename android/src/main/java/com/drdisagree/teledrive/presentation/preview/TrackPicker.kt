@@ -54,7 +54,7 @@ private fun trackLabel(format: Format, fallback: String): String {
             ?.takeIf { it.isNotBlank() }
         val name = language ?: format.label
         add(name ?: fallback)
-        if (language != null && format.label != null) add(format.label!!)
+        if (language != null) format.label?.let { add(it) }
         channelLabel(format.channelCount)?.let { add(it) }
         codecLabel(format.sampleMimeType)?.let { add(it) }
     }

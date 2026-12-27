@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -217,7 +218,7 @@ fun TopActivityPills(
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     border = ColorOsStyle.glassBorder(emphasized = false)
                         ?: BorderStroke(0.8.dp, pill.accent.copy(alpha = 0.35f)),
-                    shadowElevation = if (t > 0f) 4.dp else 1.dp
+                    shadowElevation = 0.dp
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -226,12 +227,11 @@ fun TopActivityPills(
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
+                                .graphicsLayer {
+                                    alpha = if (pill.isPaused) 0.7f else (dotAlpha?.value ?: 1f)
+                                }
                                 .clip(CircleShape)
-                                .background(
-                                    pill.accent.copy(
-                                        alpha = if (pill.isPaused) 0.7f else (dotAlpha?.value ?: 1f)
-                                    )
-                                )
+                                .background(pill.accent)
                         )
                         Spacer(Modifier.width(6.dp))
                         Icon(

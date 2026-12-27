@@ -214,7 +214,6 @@ fun HomeScreen(
     val pausedTransfers by viewModel.pausedTransfers.collectAsStateWithLifecycle()
     val recentTransfers by viewModel.recentTransfers.collectAsStateWithLifecycle()
     val unifiedCopy = rememberUnifiedCopyActivity()
-    val isolatedCopy = rememberIsolatedCopyTabSlices()
     val sharedDock = LocalSharedBottomDock.current
     var activityInitialTab by remember { mutableStateOf(BackupActivityTab.UPLOADING) }
     var lastConnectionStatus by remember { mutableStateOf<ConnectionStatus?>(null) }
@@ -481,7 +480,9 @@ fun HomeScreen(
         }
     }
 
-        val tdAllLive = activeTransfers + pausedTransfers
+        if (showBackupOptionsSheet || showActivityCenter) {
+            val isolatedCopy = rememberIsolatedCopyTabSlices()
+            val tdAllLive = activeTransfers + pausedTransfers
         val tdActiveIds = activeTransfers.mapTo(hashSetOf()) { it.id }
         val tdUploadsLive = tdAllLive.filter { !it.type.isIncoming }
         val tdDownloadsLive = tdAllLive.filter { it.type.isIncoming }
@@ -692,6 +693,7 @@ fun HomeScreen(
                 ),
                 onBack = { showActivityCenter = false }
             )
+        }
         }
     }
 }
@@ -1068,7 +1070,8 @@ private fun StorageBubblesCard(
                                 fontSize = if (b.diameter >= 98.dp) 12.5.sp else if (b.diameter >= 74.dp) 10.sp else 8.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = bubbleInk,
-                                maxLines = 1
+                                maxLines = 1,
+                                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
                             )
                             Text(
                                 text = b.label,

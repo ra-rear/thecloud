@@ -367,7 +367,7 @@ private fun UniversalThemeColorRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(ThemeColor.entries) { color ->
+            items(ThemeColor.entries, key = { it.name }) { color ->
                 val isSelected = color == selected
                 val isAuto = color == ThemeColor.AUTO
                 Surface(

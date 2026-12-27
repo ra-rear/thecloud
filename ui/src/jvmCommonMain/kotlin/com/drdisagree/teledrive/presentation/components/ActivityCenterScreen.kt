@@ -309,6 +309,12 @@ fun ActivityCenterScreen(
     var pendingCancelItem by remember { mutableStateOf<BackupActivityRowData?>(null) }
     var pendingCancelStrip by remember { mutableStateOf<BackupLiveStripData?>(null) }
     LaunchedEffect(initialTab) { selectedTab = initialTab }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            pendingCancelItem = null
+            pendingCancelStrip = null
+        }
+    }
 
     pendingCancelItem?.let { item ->
         ConfirmDialog(
