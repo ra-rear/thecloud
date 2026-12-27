@@ -490,6 +490,15 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 Toast.makeText(this@MainActivity, "Auto Backup disabled (G-photos)", Toast.LENGTH_SHORT).show()
                             }
                         },
+                        onWorkspaceChanged = { workspace ->
+                            if (workspace == AppWorkspace.TELEDRIVE) {
+                                lumenEngine.trimGPhotosImageCacheHalf()
+                            } else {
+                                coil3.SingletonImageLoader.get(applicationContext).memoryCache?.let { cache ->
+                                    cache.trimToSize(cache.maxSize / 2)
+                                }
+                            }
+                        },
                         liveAlertPill = { _, _, onOpenBackupActivity ->
                             TopActivityPills(
                                 teledriveTransfers = tdActiveTransfers,

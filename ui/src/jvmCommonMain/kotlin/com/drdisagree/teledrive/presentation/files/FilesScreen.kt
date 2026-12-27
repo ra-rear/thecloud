@@ -1524,6 +1524,7 @@ private fun FilesContent(
             sortDirection = state.sortDirection
         )
     }
+    val shimmerBrush = rememberShimmerBrush()
     Box(modifier = Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             state = gridState,
@@ -1611,9 +1612,9 @@ private fun FilesContent(
                 val file = files[index]
                 if (file == null) {
                     if (state.viewMode == ViewMode.GRID) {
-                        GridItemSkeleton(rememberShimmerBrush())
+                        GridItemSkeleton(shimmerBrush)
                     } else {
-                        ListItemSkeleton(rememberShimmerBrush())
+                        ListItemSkeleton(shimmerBrush)
                     }
                     return@items
                 }

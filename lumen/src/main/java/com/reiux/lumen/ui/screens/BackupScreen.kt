@@ -200,7 +200,9 @@ import com.drdisagree.teledrive.presentation.components.BackupActivityRowData
 import com.drdisagree.teledrive.presentation.components.BackupActivityStatus
 import com.drdisagree.teledrive.presentation.components.ActivityCenterScreen
 import com.drdisagree.teledrive.presentation.components.ActivityTabContent
+import com.drdisagree.teledrive.presentation.components.AuroraLibraryDock
 import com.drdisagree.teledrive.presentation.components.BackupQuickOptionsSheet
+import com.drdisagree.teledrive.presentation.components.DockTileData
 import com.drdisagree.teledrive.presentation.components.glass.LocalSharedBottomDock
 import com.drdisagree.teledrive.presentation.components.rememberIsolatedCopyTabSlices
 import com.drdisagree.teledrive.presentation.copy.BackupActivityTab
@@ -1673,15 +1675,6 @@ private fun GPhotosStorageBubblesCard(
     }
 }
 
-private data class GPhotosDockTileData(
-    val label: String,
-    val sub: String?,
-    val icon: ImageVector,
-    val tint: Color,
-    val highlighted: Boolean = false,
-    val onClick: () -> Unit
-)
-
 @Composable
 private fun GPhotosLibraryDock(
     activeCount: Int,
@@ -1696,91 +1689,26 @@ private fun GPhotosLibraryDock(
     onOpenAlbums: () -> Unit
 ) {
     val tiles = listOf(
-        GPhotosDockTileData(
+        DockTileData(
             "Activity",
             activeCount.takeIf { it > 0 }?.let { "$it active" },
             Icons.Rounded.History,
             Color(0xFF4F86F7),
             onClick = onOpenActivity
         ),
-        GPhotosDockTileData("Favorites", null, Icons.Rounded.Star, Color(0xFFF2617A), onClick = onOpenFavorites),
-        GPhotosDockTileData("Added", null, Icons.Rounded.Schedule, Color(0xFF00BFA6), onClick = onOpenRecentAdded),
-        GPhotosDockTileData("Archive", null, Icons.Rounded.Archive, Color(0xFF8A93A6), onClick = onOpenArchive),
-        GPhotosDockTileData("Trash", null, Icons.Rounded.Delete, Color(0xFFEF4444), onClick = onOpenTrash),
-        GPhotosDockTileData("Screenshots", null, Icons.Rounded.Screenshot, Color(0xFFF4A62A), onClick = onOpenScreenshots),
-        GPhotosDockTileData("Videos", null, Icons.Rounded.Videocam, Color(0xFF7C3AED), onClick = onOpenVideos),
-        GPhotosDockTileData("Photos", null, Icons.Rounded.Photo, Color(0xFF2563EB), onClick = onOpenPhotos),
-        GPhotosDockTileData(
+        DockTileData("Favorites", null, Icons.Rounded.Star, Color(0xFFF2617A), onClick = onOpenFavorites),
+        DockTileData("Added", null, Icons.Rounded.Schedule, Color(0xFF00BFA6), onClick = onOpenRecentAdded),
+        DockTileData("Archive", null, Icons.Rounded.Archive, Color(0xFF8A93A6), onClick = onOpenArchive),
+        DockTileData("Trash", null, Icons.Rounded.Delete, Color(0xFFEF4444), onClick = onOpenTrash),
+        DockTileData("Screenshots", null, Icons.Rounded.Screenshot, Color(0xFFF4A62A), onClick = onOpenScreenshots),
+        DockTileData("Videos", null, Icons.Rounded.Videocam, Color(0xFF7C3AED), onClick = onOpenVideos),
+        DockTileData("Photos", null, Icons.Rounded.Photo, Color(0xFF2563EB), onClick = onOpenPhotos),
+        DockTileData(
             "Albums", "Gallery", Icons.Rounded.PhotoAlbum, Color(0xFF9B5DE5),
             highlighted = true, onClick = onOpenAlbums
         )
     )
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "LIBRARY",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            letterSpacing = 1.1.sp,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-        tiles.chunked(3).forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                rowItems.forEach { tile ->
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(74.dp)
-                            .colorOsSpringPress(0.94f)
-                            .clickable(role = Role.Button, onClick = tile.onClick),
-                        shape = RoundedCornerShape(20.dp),
-                        color = auroraCardColor(),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = tile.tint.copy(alpha = if (tile.highlighted) 0.62f else 0.45f)
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 6.dp, vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = tile.icon,
-                                contentDescription = tile.label,
-                                tint = tile.tint,
-                                modifier = Modifier.size(21.dp)
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = tile.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            tile.sub?.let { sub ->
-                                Text(
-                                    text = sub,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    fontSize = 9.sp
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    AuroraLibraryDock(tiles = tiles)
 }
 
 

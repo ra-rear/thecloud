@@ -201,6 +201,7 @@ fun TeleDriveApp(
     lumenAutoBackupEnabled: Boolean = false,
     onSyncTeleDrive: () -> Unit = {},
     onSyncLumen: () -> Unit = {},
+    onWorkspaceChanged: ((AppWorkspace) -> Unit)? = null,
     liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit, (AppWorkspace, BackupActivityTab) -> Unit) -> Unit)? = null,
     lumenContent: (@Composable (Int, () -> Unit) -> Unit)? = null,
     overlayContent: (@Composable () -> Unit)? = null,
@@ -266,6 +267,13 @@ fun TeleDriveApp(
         )
     }
     var activeWorkspace by rememberSaveable { mutableStateOf(AppWorkspace.TELEDRIVE) }
+    var lastNotifiedWorkspace by remember { mutableStateOf(activeWorkspace) }
+    LaunchedEffect(activeWorkspace) {
+        if (activeWorkspace != lastNotifiedWorkspace) {
+            lastNotifiedWorkspace = activeWorkspace
+            onWorkspaceChanged?.invoke(activeWorkspace)
+        }
+    }
     var topSwitcherVisible by rememberSaveable { mutableStateOf(true) }
     var inTeledriveFullscreen by remember { mutableStateOf(false) }
     val sharedDock = remember { SharedBottomDockController() }

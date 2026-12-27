@@ -96,6 +96,15 @@ class LumenEngine private constructor(private val appContext: Context) {
         }
     }
 
+    /** Trims G-photos memory cache to 50% when switching back to TeleDrive (keeps warm thumbnails). */
+    fun trimGPhotosImageCacheHalf() {
+        if (gphotosImageLoaderDelegate.isInitialized()) {
+            gphotosImageLoader.memoryCache?.let { cache ->
+                cache.trimToSize(cache.maxSize / 2)
+            }
+        }
+    }
+
     fun measureCachesBytes(): Long {
         val dir = appContext.cacheDir ?: return 0L
         val entries = dir.listFiles().orEmpty()

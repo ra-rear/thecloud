@@ -48,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.drawBehind
@@ -74,6 +75,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -158,6 +160,7 @@ data class BackupActivityRowData(
     val onClick: () -> Unit = {}
 )
 
+@Immutable
 data class BackupLiveStripData(
     val title: String,
     val subtitle: String,
@@ -651,6 +654,95 @@ fun BackupQuickOptionsSheet(
                             item = item.copy(onClick = onOpenActivityCenter),
                             onRequestCancel = { pendingCancelItem = item }
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Immutable
+data class DockTileData(
+    val label: String,
+    val sub: String?,
+    val icon: ImageVector,
+    val tint: Color,
+    val highlighted: Boolean = false,
+    val onClick: () -> Unit
+)
+
+/**
+ * Shared 3x3 LIBRARY dock reused identically by BOTH TeleDrive Home and G-photos Home.
+ */
+@Composable
+fun AuroraLibraryDock(
+    tiles: List<DockTileData>,
+    modifier: Modifier = Modifier,
+    title: String = "LIBRARY"
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            letterSpacing = 1.1.sp,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        tiles.chunked(3).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rowItems.forEach { tile ->
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(74.dp)
+                            .colorOsSpringPress(0.94f)
+                            .clickable(role = Role.Button, onClick = tile.onClick),
+                        shape = RoundedCornerShape(20.dp),
+                        color = auroraCardColor(),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = tile.tint.copy(alpha = if (tile.highlighted) 0.62f else 0.45f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = tile.icon,
+                                contentDescription = tile.label,
+                                tint = tile.tint,
+                                modifier = Modifier.size(21.dp)
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = tile.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            tile.sub?.let { sub ->
+                                Text(
+                                    text = sub,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    fontSize = 9.sp
+                                )
+                            }
+                        }
                     }
                 }
             }

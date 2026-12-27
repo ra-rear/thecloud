@@ -120,7 +120,9 @@ import com.drdisagree.teledrive.presentation.components.BackupActivityRowData
 import com.drdisagree.teledrive.presentation.components.BackupActivityStatus
 import com.drdisagree.teledrive.presentation.components.ActivityCenterScreen
 import com.drdisagree.teledrive.presentation.components.ActivityTabContent
+import com.drdisagree.teledrive.presentation.components.AuroraLibraryDock
 import com.drdisagree.teledrive.presentation.components.BackupQuickOptionsSheet
+import com.drdisagree.teledrive.presentation.components.DockTileData
 import com.drdisagree.teledrive.presentation.components.glass.LocalSharedBottomDock
 import com.drdisagree.teledrive.presentation.components.rememberIsolatedCopyTabSlices
 import com.drdisagree.teledrive.presentation.copy.BackupActivityTab
@@ -1216,15 +1218,6 @@ private fun AllCategoriesBottomSheet(
     }
 }
 
-private data class DockTileData(
-    val label: String,
-    val sub: String?,
-    val icon: ImageVector,
-    val tint: Color,
-    val highlighted: Boolean = false,
-    val onClick: () -> Unit
-)
-
 @Composable
 private fun HomeLibraryDock(
     offlineBytes: Long,
@@ -1271,72 +1264,7 @@ private fun HomeLibraryDock(
             highlighted = true
         ) { onOpenCollection(CollectionType.NOTES) }
     )
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "LIBRARY",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            letterSpacing = 1.1.sp,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-        tiles.chunked(3).forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                rowItems.forEach { tile ->
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(74.dp)
-                            .colorOsSpringPress(0.94f)
-                            .clickable(role = Role.Button, onClick = tile.onClick),
-                        shape = RoundedCornerShape(20.dp),
-                        color = auroraCardColor(),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = tile.tint.copy(alpha = if (tile.highlighted) 0.62f else 0.45f)
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 6.dp, vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = tile.icon,
-                                contentDescription = tile.label,
-                                tint = tile.tint,
-                                modifier = Modifier.size(21.dp)
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = tile.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            tile.sub?.let { sub ->
-                                Text(
-                                    text = sub,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    fontSize = 9.sp
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    AuroraLibraryDock(tiles = tiles)
 }
 
 @Composable
