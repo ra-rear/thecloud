@@ -123,6 +123,7 @@ import com.drdisagree.teledrive.presentation.components.ActivityTabContent
 import com.drdisagree.teledrive.presentation.components.AuroraLibraryDock
 import com.drdisagree.teledrive.presentation.components.BackupQuickOptionsSheet
 import com.drdisagree.teledrive.presentation.components.DockTileData
+import com.drdisagree.teledrive.presentation.components.StatusColors
 import com.drdisagree.teledrive.presentation.components.glass.LocalSharedBottomDock
 import com.drdisagree.teledrive.presentation.components.rememberIsolatedCopyTabSlices
 import com.drdisagree.teledrive.presentation.copy.BackupActivityTab
@@ -722,7 +723,7 @@ private fun HomeHeroActionCard(
     onCancelBackup: (String) -> Unit,
     onExpand: () -> Unit
 ) {
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(24.dp)
     val running = activeTransfers.filter { it.state == TransferState.RUNNING }
     val hasTransfers = activeTransfers.isNotEmpty() || pausedTransfers.isNotEmpty()
     val allPaused = hasTransfers && activeTransfers.isEmpty() && pausedTransfers.isNotEmpty()
@@ -857,13 +858,13 @@ private fun HomeHeroActionCard(
                         modifier = Modifier
                             .size(46.dp)
                             .clip(RoundedCornerShape(15.dp))
-                            .background(Color(0xFF0E8A58).copy(alpha = 0.16f)),
+                            .background(StatusColors.successBg()),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (scanning) Icons.Filled.CloudUpload else Icons.Filled.CloudDone,
                             contentDescription = null,
-                            tint = Color(0xFF10B981),
+                            tint = StatusColors.success(),
                             modifier = Modifier.size(23.dp)
                         )
                     }
@@ -1007,7 +1008,7 @@ private fun StorageBubblesCard(
             .fillMaxWidth()
             .colorOsSpringPress(0.99f)
             .clickable(role = Role.Button, onClick = onOpenMore),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(24.dp),
         color = auroraCardColor(),
         border = auroraBorder()
     ) {
@@ -1053,7 +1054,11 @@ private fun StorageBubblesCard(
                             .colorOsSpringPress(0.90f, pullStrength = 1.35f)
                             .clip(CircleShape)
                             .background(bubbleBrush)
-                            .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape)
+                            .border(
+                                0.75.dp,
+                                if (com.drdisagree.teledrive.presentation.theme.ColorOsStyle.isDark()) Color.White.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.10f),
+                                CircleShape
+                            )
                             .clickable(role = Role.Button, onClick = b.onClick),
                         contentAlignment = Alignment.Center
                     ) {

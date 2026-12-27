@@ -136,7 +136,7 @@ fun rememberIsolatedCopyTabSlices(): IsolatedCopyTabSlices {
 
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
-    val pausedColor = Color(0xFFF59E0B)
+    val pausedColor = StatusColors.paused()
 
     val dlControllers = listOfNotNull(toDevice)
     val copyControllers = listOfNotNull(toTeledrive, toGphotos)
@@ -412,157 +412,202 @@ fun ActivityCenterScreen(
             )
         }
     ) { padding ->
-        LazyColumn(
-            state = listState,
+        // Keep top bar + segmented tabs pinned; crossfade tab body smoothly with zero jank
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = padding.calculateTopPadding() + 6.dp,
-                bottom = 28.dp + padding.calculateBottomPadding()
-            ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .background(MaterialTheme.colorScheme.background)
+                .padding(top = padding.calculateTopPadding() + 6.dp)
         ) {
-            item(key = "segmented-tabs", contentType = "tabs") {
-                Box(modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)) {
-                    ActivitySegmentedTabs(
-                        tabs = tabs,
-                        contents = contents,
-                        selectedIndex = tabs.indexOf(selectedTab),
-                        onSelect = { selectedTab = tabs[it] }
-                    )
-                }
-            }
-
-            // Active live progress cards for THIS tab (matches clean minimal Home card)
-            itemsIndexed(
-                items = activeContent.liveStrips,
-                key = { idx, strip -> "live_${selectedTab.name}_${idx}_${strip.title}" },
-                contentType = { _, _ -> "live_strip" }
-            ) { _, strip ->
-                BackupLiveHeroCard(
-                    strip = strip.copy(onCancel = { pendingCancelStrip = strip }),
-                    onExpand = {},
-                    modifier = Modifier
-                        .animateItem()
-                        .padding(bottom = 2.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 12.dp)
+            ) {
+                ActivitySegmentedTabs(
+                    tabs = tabs,
+                    contents = contents,
+                    selectedIndex = tabs.indexOf(selectedTab),
+                    onSelect = { selectedTab = tabs[it] }
                 )
             }
 
-            val activeItems = visibleRecent.filter {
-                it.status == BackupActivityStatus.RUNNING || it.status == BackupActivityStatus.QUEUED
-            }
-            val pausedItems = visibleRecent.filter { it.status == BackupActivityStatus.PAUSED }
-            val failedItems = visibleRecent.filter { it.status == BackupActivityStatus.FAILED }
-            val finishedItems = visibleRecent.filter {
-                it.status == BackupActivityStatus.COMPLETED || it.status == BackupActivityStatus.CANCELLED
-            }
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
+                    val forward = targetState.ordinal >= initialState.ordinal
+                    (fadeIn(tween(150)) + slideInHorizontally(tween(160)) { w ->
+                        if (forward) w / 16 else -w / 16
+                    }) togetherWith (fadeOut(tween(110)) + slideOutHorizontally(tween(120)) { w ->
+                        if (forward) -w / 20 else w / 20
+                    })
+                },
+                label = "activityTabContent",
+                modifier = Modifier.weight(1f)
+            ) { tab ->
+                val tabContent = when (tab) {
+                    BackupActivityTab.UPLOADING -> uploading
+                    BackupActivityTab.DOWNLOADING -> downloading
+                    BackupActivityTab.COPYING -> copying
+                }
+                val tabEmptyIcon = when (tab) {
+                    BackupActivityTab.UPLOADING -> Icons.Filled.CloudUpload
+                    BackupActivityTab.DOWNLOADING -> Icons.Filled.Download
+                    BackupActivityTab.COPYING -> Icons.Filled.SwapHoriz
+                }
+                val tabRecent = tabContent.recentItems
+                val tabHasRunning = tabContent.liveStrips.isNotEmpty() ||
+                    tabRecent.any { it.status == BackupActivityStatus.RUNNING || it.status == BackupActivityStatus.QUEUED }
 
-            if (visibleRecent.isEmpty() && activeContent.liveStrips.isEmpty()) {
-                item(key = "empty-${selectedTab.name}", contentType = "empty") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        color = auroraCardColor(),
-                        border = auroraBorder()
-                    ) {
-                        Column(
+                LazyColumn(
+                    state = if (tab == selectedTab) listState else rememberLazyListState(),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 2.dp,
+                        bottom = 28.dp + padding.calculateBottomPadding()
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Active live progress cards for THIS tab (matches clean minimal Home card)
+                    itemsIndexed(
+                        items = tabContent.liveStrips,
+                        key = { idx, strip -> "live_${tab.name}_${idx}_${strip.title}" },
+                        contentType = { _, _ -> "live_strip" }
+                    ) { _, strip ->
+                        BackupLiveHeroCard(
+                            strip = strip.copy(onCancel = { pendingCancelStrip = strip }),
+                            onExpand = {},
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 36.dp, horizontal = 20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = emptyIcon,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                                modifier = Modifier.size(30.dp)
-                            )
-                            Text(
-                                text = activeContent.emptyMessage,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                                .animateItem()
+                                .padding(bottom = 2.dp)
+                        )
+                    }
+
+                    val activeItems = tabRecent.filter {
+                        it.status == BackupActivityStatus.RUNNING || it.status == BackupActivityStatus.QUEUED
+                    }
+                    val pausedItems = tabRecent.filter { it.status == BackupActivityStatus.PAUSED }
+                    val failedItems = tabRecent.filter { it.status == BackupActivityStatus.FAILED }
+                    val finishedItems = tabRecent.filter {
+                        it.status == BackupActivityStatus.COMPLETED || it.status == BackupActivityStatus.CANCELLED
+                    }
+
+                    if (tabRecent.isEmpty() && tabContent.liveStrips.isEmpty()) {
+                        item(key = "empty-${tab.name}", contentType = "empty") {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(24.dp),
+                                color = auroraCardColor(),
+                                border = auroraBorder()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 44.dp, horizontal = 24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(52.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = tabEmptyIcon,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = tabContent.emptyMessage,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
-                    }
-                }
-            } else {
-                // Same organized sections as TransfersScreen: Active, Paused, Failed, Finished
-                if (activeItems.isNotEmpty()) {
-                    item(key = "hdr-active-${selectedTab.name}", contentType = "header") {
-                        ActivitySectionHeader(title = "ACTIVE (${activeItems.size})")
-                    }
-                    itemsIndexed(
-                        items = activeItems,
-                        key = { _, item -> "${selectedTab.name}_act_${item.id}" },
-                        contentType = { _, _ -> "activity_card" }
-                    ) { _, item ->
-                        ActivityTransferCard(
-                            item = item,
-                            modifier = Modifier.animateItem(),
-                            onRequestCancel = { pendingCancelItem = item }
-                        )
-                    }
-                }
-                if (pausedItems.isNotEmpty()) {
-                    item(key = "hdr-paused-${selectedTab.name}", contentType = "header") {
-                        ActivitySectionHeader(title = "PAUSED (${pausedItems.size})")
-                    }
-                    itemsIndexed(
-                        items = pausedItems,
-                        key = { _, item -> "${selectedTab.name}_pau_${item.id}" },
-                        contentType = { _, _ -> "activity_card" }
-                    ) { _, item ->
-                        ActivityTransferCard(
-                            item = item,
-                            modifier = Modifier.animateItem(),
-                            onRequestCancel = { pendingCancelItem = item }
-                        )
-                    }
-                }
-                if (failedItems.isNotEmpty()) {
-                    item(key = "hdr-failed-${selectedTab.name}", contentType = "header") {
-                        ActivitySectionHeader(
-                            title = "FAILED (${failedItems.size})",
-                            actionLabel = if (activeContent.onRetryFailed != null) "Retry failed (${failedItems.size})" else null,
-                            actionColor = MaterialTheme.colorScheme.error,
-                            onAction = activeContent.onRetryFailed
-                        )
-                    }
-                    itemsIndexed(
-                        items = failedItems,
-                        key = { _, item -> "${selectedTab.name}_fail_${item.id}" },
-                        contentType = { _, _ -> "activity_card" }
-                    ) { _, item ->
-                        ActivityTransferCard(
-                            item = item,
-                            modifier = Modifier.animateItem(),
-                            onRequestCancel = { pendingCancelItem = item }
-                        )
-                    }
-                }
-                if (finishedItems.isNotEmpty()) {
-                    item(key = "hdr-finished-${selectedTab.name}", contentType = "header") {
-                        ActivitySectionHeader(
-                            title = "FINISHED (${finishedItems.size})",
-                            actionLabel = if (!hasRunning && activeContent.hasClearable && activeContent.onClear != null) "Clear" else null,
-                            actionColor = MaterialTheme.colorScheme.primary,
-                            onAction = activeContent.onClear
-                        )
-                    }
-                    itemsIndexed(
-                        items = finishedItems,
-                        key = { _, item -> "${selectedTab.name}_fin_${item.id}" },
-                        contentType = { _, _ -> "activity_card" }
-                    ) { _, item ->
-                        ActivityTransferCard(
-                            item = item,
-                            modifier = Modifier.animateItem(),
-                            onRequestCancel = { pendingCancelItem = item }
-                        )
+                    } else {
+                        if (activeItems.isNotEmpty()) {
+                            item(key = "hdr-active-${tab.name}", contentType = "header") {
+                                ActivitySectionHeader(title = "ACTIVE (${activeItems.size})")
+                            }
+                            itemsIndexed(
+                                items = activeItems,
+                                key = { _, item -> "${tab.name}_act_${item.id}" },
+                                contentType = { _, _ -> "activity_card" }
+                            ) { _, item ->
+                                ActivityTransferCard(
+                                    item = item,
+                                    modifier = Modifier.animateItem(),
+                                    onRequestCancel = { pendingCancelItem = item }
+                                )
+                            }
+                        }
+                        if (pausedItems.isNotEmpty()) {
+                            item(key = "hdr-paused-${tab.name}", contentType = "header") {
+                                ActivitySectionHeader(title = "PAUSED (${pausedItems.size})")
+                            }
+                            itemsIndexed(
+                                items = pausedItems,
+                                key = { _, item -> "${tab.name}_pau_${item.id}" },
+                                contentType = { _, _ -> "activity_card" }
+                            ) { _, item ->
+                                ActivityTransferCard(
+                                    item = item,
+                                    modifier = Modifier.animateItem(),
+                                    onRequestCancel = { pendingCancelItem = item }
+                                )
+                            }
+                        }
+                        if (failedItems.isNotEmpty()) {
+                            item(key = "hdr-failed-${tab.name}", contentType = "header") {
+                                ActivitySectionHeader(
+                                    title = "FAILED (${failedItems.size})",
+                                    actionLabel = if (tabContent.onRetryFailed != null) "Retry failed (${failedItems.size})" else null,
+                                    actionColor = MaterialTheme.colorScheme.error,
+                                    onAction = tabContent.onRetryFailed
+                                )
+                            }
+                            itemsIndexed(
+                                items = failedItems,
+                                key = { _, item -> "${tab.name}_fail_${item.id}" },
+                                contentType = { _, _ -> "activity_card" }
+                            ) { _, item ->
+                                ActivityTransferCard(
+                                    item = item,
+                                    modifier = Modifier.animateItem(),
+                                    onRequestCancel = { pendingCancelItem = item }
+                                )
+                            }
+                        }
+                        if (finishedItems.isNotEmpty()) {
+                            item(key = "hdr-finished-${tab.name}", contentType = "header") {
+                                ActivitySectionHeader(
+                                    title = "FINISHED (${finishedItems.size})",
+                                    actionLabel = if (!tabHasRunning && tabContent.hasClearable && tabContent.onClear != null) "Clear" else null,
+                                    actionColor = MaterialTheme.colorScheme.primary,
+                                    onAction = tabContent.onClear
+                                )
+                            }
+                            itemsIndexed(
+                                items = finishedItems,
+                                key = { _, item -> "${tab.name}_fin_${item.id}" },
+                                contentType = { _, _ -> "activity_card" }
+                            ) { _, item ->
+                                ActivityTransferCard(
+                                    item = item,
+                                    modifier = Modifier.animateItem(),
+                                    onRequestCancel = { pendingCancelItem = item }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -634,6 +679,8 @@ fun ActivityTransferCard(
     val isCompleted = item.status == BackupActivityStatus.COMPLETED
     var thumbFailed by remember(item.thumbnailModel) { mutableStateOf(false) }
 
+    val successColor = StatusColors.success()
+    val pausedColor = StatusColors.paused()
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
@@ -670,7 +717,7 @@ fun ActivityTransferCard(
                             modifier = Modifier.size(22.dp),
                             tint = when {
                                 isFailed -> MaterialTheme.colorScheme.error
-                                isCompleted -> Color(0xFF10B981)
+                                isCompleted -> successColor
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
                         )
@@ -729,7 +776,7 @@ fun ActivityTransferCard(
                         Icon(
                             imageVector = Icons.Filled.CheckCircle,
                             contentDescription = "Done",
-                            tint = Color(0xFF10B981),
+                            tint = successColor,
                             modifier = Modifier
                                 .padding(horizontal = 8.dp)
                                 .size(20.dp)
@@ -764,7 +811,7 @@ fun ActivityTransferCard(
                     LiquidGlassProgressBar(
                         progress = { (item.progressPct / 100f).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth(),
-                        color = if (item.status == BackupActivityStatus.PAUSED) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary,
+                        color = if (item.status == BackupActivityStatus.PAUSED) pausedColor else MaterialTheme.colorScheme.primary,
                         active = item.status == BackupActivityStatus.RUNNING
                     )
                     Spacer(Modifier.height(6.dp))
@@ -777,7 +824,7 @@ fun ActivityTransferCard(
                             text = item.statusLabel ?: "${item.progressPct.coerceIn(0, 100)}%",
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = if (item.status == BackupActivityStatus.PAUSED) {
-                                Color(0xFFF59E0B)
+                                pausedColor
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
@@ -808,7 +855,7 @@ private fun ActivitySegmentedTabs(
     onSelect: (Int) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    val pausedColor = Color(0xFFF59E0B)
+    val pausedColor = StatusColors.paused()
     val primary = MaterialTheme.colorScheme.primary
 
     Surface(

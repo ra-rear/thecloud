@@ -203,6 +203,7 @@ import com.drdisagree.teledrive.presentation.components.ActivityTabContent
 import com.drdisagree.teledrive.presentation.components.AuroraLibraryDock
 import com.drdisagree.teledrive.presentation.components.BackupQuickOptionsSheet
 import com.drdisagree.teledrive.presentation.components.DockTileData
+import com.drdisagree.teledrive.presentation.components.StatusColors
 import com.drdisagree.teledrive.presentation.components.glass.LocalSharedBottomDock
 import com.drdisagree.teledrive.presentation.components.rememberIsolatedCopyTabSlices
 import com.drdisagree.teledrive.presentation.copy.BackupActivityTab
@@ -1206,7 +1207,7 @@ private fun GPhotosHeroActionCard(
     onRefreshAlbums: () -> Unit
 ) {
     val context = LocalContext.current
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(24.dp)
     val remainingCount = queue.count {
         it.status == UploadStatus.QUEUED ||
             it.status == UploadStatus.UPLOADING ||
@@ -1351,12 +1352,12 @@ private fun GPhotosHeroActionCard(
             val iconTint = when {
                 isOffline -> MaterialTheme.colorScheme.error
                 selectedAccount == null -> MaterialTheme.colorScheme.primary
-                else -> Color(0xFF10B981)
+                else -> StatusColors.success()
             }
             val iconBg = when {
                 isOffline -> MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
                 selectedAccount == null -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                else -> Color(0xFF0E8A58).copy(alpha = 0.16f)
+                else -> StatusColors.successBg()
             }
             Surface(
                 modifier = Modifier
@@ -1557,7 +1558,7 @@ private fun GPhotosStorageBubblesCard(
             .fillMaxWidth()
             .colorOsSpringPress(0.99f)
             .clickable(role = Role.Button, onClick = onOpenMore),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(24.dp),
         color = auroraCardColor(),
         border = auroraBorder()
     ) {
@@ -1608,7 +1609,11 @@ private fun GPhotosStorageBubblesCard(
                             .colorOsSpringPress(0.90f, pullStrength = 1.35f)
                             .clip(CircleShape)
                             .background(bubbleBrush)
-                            .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape)
+                            .border(
+                                0.75.dp,
+                                if (com.drdisagree.teledrive.presentation.theme.ColorOsStyle.isDark()) Color.White.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.10f),
+                                CircleShape
+                            )
                             .clickable(role = Role.Button, onClick = b.onClick),
                         contentAlignment = Alignment.Center
                     ) {

@@ -84,6 +84,23 @@ import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.drdisagree.teledrive.presentation.theme.LocalColorOsMode
 import com.drdisagree.teledrive.presentation.theme.LocalPureBlack
 
+/**
+ * Centralized semantic status colors tuned for Light, Dark, and Pure Black AMOLED contrast.
+ */
+object StatusColors {
+    @Composable
+    fun success(): Color = if (ColorOsStyle.isDark()) Color(0xFF10B981) else Color(0xFF059669)
+
+    @Composable
+    fun paused(): Color = if (ColorOsStyle.isDark()) Color(0xFFF59E0B) else Color(0xFFD97706)
+
+    @Composable
+    fun danger(): Color = if (ColorOsStyle.isDark()) Color(0xFFEF4444) else Color(0xFFDC2626)
+
+    @Composable
+    fun successBg(): Color = success().copy(alpha = if (ColorOsStyle.isDark()) 0.16f else 0.12f)
+}
+
 @Composable
 fun auroraCardColor(): Color {
     val pureBlack = LocalPureBlack.current
@@ -201,7 +218,7 @@ fun rememberUnifiedCopyActivity(): UnifiedCopyActivity {
     val liveStrips = mutableListOf<BackupLiveStripData>()
     val recentRows = mutableListOf<BackupActivityRowData>()
     val primaryColor = MaterialTheme.colorScheme.primary
-    val pausedColor = Color(0xFFF59E0B)
+    val pausedColor = StatusColors.paused()
 
     controllers.forEachIndexed { cIdx, controller ->
         val uiState = controller.state.collectAsStateWithLifecycle().value
@@ -304,9 +321,9 @@ fun BackupLiveHeroCard(
             .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 460f))
             .colorOsSpringPress(0.985f)
             .clickable(role = Role.Button, onClick = onExpand),
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(24.dp),
         color = auroraCardColor(),
-        border = BorderStroke(1.dp, strip.accentColor.copy(alpha = 0.28f))
+        border = BorderStroke(0.75.dp, strip.accentColor.copy(alpha = 0.26f))
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
@@ -569,8 +586,8 @@ fun BackupQuickOptionsSheet(
                                 shape = RoundedCornerShape(18.dp),
                                 color = auroraCardColor(),
                                 border = BorderStroke(
-                                    1.dp,
-                                    action.tint.copy(alpha = if (action.enabled) 0.42f else 0.16f)
+                                    0.75.dp,
+                                    action.tint.copy(alpha = if (action.enabled) 0.34f else 0.14f)
                                 )
                             ) {
                                 Row(
@@ -704,11 +721,11 @@ fun AuroraLibraryDock(
                             .height(74.dp)
                             .colorOsSpringPress(0.94f)
                             .clickable(role = Role.Button, onClick = tile.onClick),
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(18.dp),
                         color = auroraCardColor(),
                         border = BorderStroke(
-                            width = 1.dp,
-                            color = tile.tint.copy(alpha = if (tile.highlighted) 0.62f else 0.45f)
+                            width = 0.75.dp,
+                            color = tile.tint.copy(alpha = if (tile.highlighted) 0.50f else 0.30f)
                         )
                     ) {
                         Column(

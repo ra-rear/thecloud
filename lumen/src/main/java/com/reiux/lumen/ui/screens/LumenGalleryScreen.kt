@@ -539,8 +539,8 @@ fun LumenGalleryScreen(
                                         ?: state.submittedQuery?.let { "\"$it\"" }
                                         ?: "Gallery",
                                     transitionSpec = {
-                                        (fadeIn(tween(200)) + slideInHorizontally(tween(200)) { it / 6 })
-                                            .togetherWith(fadeOut(tween(130)) + slideOutHorizontally(tween(130)) { -it / 8 })
+                                        (fadeIn(tween(150)) + slideInHorizontally(spring(dampingRatio = 0.82f, stiffness = 460f)) { it / 8 })
+                                            .togetherWith(fadeOut(tween(100)) + slideOutHorizontally(tween(110)) { -it / 10 })
                                     },
                                     label = "gphotosToolbarTitle"
                                 ) { labelText ->
