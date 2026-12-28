@@ -457,6 +457,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     com.reiux.lumen.util.CrashLogManager.pendingCrashFile(applicationContext)
                 )
             }
+            var showSupportPrompt by remember {
+                mutableStateOf(TelegramSupportPromptPrefs.shouldShow(applicationContext))
+            }
 
             ProvideTvFocus {
                 ProvidePlatformActions {
@@ -597,7 +600,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                     file = crashFile,
                                     onConsumed = { pendingCrashFile = null }
                                 )
-                            }
+                            } ?: if (showSupportPrompt) {
+                                TelegramSupportUpdateDialog(
+                                    onDismiss = { showSupportPrompt = false }
+                                )
+                            } else Unit
                             copyRequest?.let { request ->
                                 FolderPickerHost(
                                     title = "Copy to TeleDrive",
