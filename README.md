@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
 
 <img src=".github/thecloud_icon.svg" width="112" alt="The Cloud icon">
 
@@ -7,7 +7,7 @@
 Explore your full Google Photos & Teledrive library and back up privately in one fast, Liquid Glass Android app.
 
 [![Android](https://img.shields.io/badge/Android-10%20to%2017-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#about)
-[![Version](https://img.shields.io/badge/Release-thecloud%20v3.1.8-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
+[![Version](https://img.shields.io/badge/Release-thecloud%20v3.1.9-1F883D?style=for-the-badge&logo=github&logoColor=white)](../../releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![License](https://img.shields.io/badge/license-Apache%20-6750A4?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
 
@@ -57,7 +57,7 @@ Explore your full Google Photos & Teledrive library and back up privately in one
   <img src=".github/screenshots/teledrive/03_backup_activity.jpg" width="31%" alt="The Cloud TeleDrive" />
   <br />
   <img src=".github/screenshots/teledrive/04_files.jpg" width="31%" alt="The Cloud TeleDrive" />
-  <img src=".github/screenshots/teledrive/05_gallery.png" width="31%" alt="The Cloud TeleDrive" />
+  <img src=".github/screenshots/teledrive/05_gallery.jpg" width="31%" alt="The Cloud TeleDrive" />
 </p>
 
 ### G-photos
