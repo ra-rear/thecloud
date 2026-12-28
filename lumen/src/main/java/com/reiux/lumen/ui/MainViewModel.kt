@@ -1023,6 +1023,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         accountRepo.updateDisplayName(email, displayName)
     }
 
+    fun setAccountBackupPaused(email: String, paused: Boolean) {
+        LumenLogger.i("AccountsUI", "Set backup paused for $email to $paused")
+        accountRepo.setBackupPaused(email, paused)
+        if (paused) {
+            val selected = accountRepo.selectedAccount.value
+            if (selected?.email.equals(email, ignoreCase = true)) {
+                uploadRepo.pauseQueue()
+            }
+        }
+    }
+
     fun removeAccount(email: String) {
         LumenLogger.i("AccountsUI", "Removed account: $email")
         val cleanEmail = email.trim()

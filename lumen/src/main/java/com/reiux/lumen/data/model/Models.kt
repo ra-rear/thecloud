@@ -6,10 +6,11 @@ data class GoogleAccount(
     val displayName: String? = null,
     val avatarPath: String? = null,
     val androidId: String = "",
-    val masterToken: String = ""
+    val masterToken: String = "",
+    val backupPaused: Boolean = false
 ) {
     override fun toString(): String =
-        "GoogleAccount(email=$email, displayName=$displayName, hasCredential=${credentialString.isNotBlank()}, hasMasterToken=${masterToken.isNotBlank()})"
+        "GoogleAccount(email=$email, displayName=$displayName, hasCredential=${credentialString.isNotBlank()}, hasMasterToken=${masterToken.isNotBlank()}, backupPaused=$backupPaused)"
 }
 
 enum class AlbumTargetMode {

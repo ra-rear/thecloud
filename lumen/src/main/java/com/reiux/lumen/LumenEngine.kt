@@ -182,7 +182,7 @@ class LumenEngine private constructor(private val appContext: Context) {
             val selectedAccount = accountRepository.selectedAccount.value
                 ?: accountRepository.accounts.value.firstOrNull()
                 ?: return@FolderWatcherManager
-            if (!currentSettings.autoBackupEnabled) return@FolderWatcherManager
+            if (!currentSettings.autoBackupEnabled || selectedAccount.backupPaused) return@FolderWatcherManager
             uploadRepository.enqueueFiles(
                 files = newFiles,
                 account = selectedAccount,
@@ -197,8 +197,12 @@ class LumenEngine private constructor(private val appContext: Context) {
         appScope.launch {
             combine(
                 settingsRepository.settings,
-                accountRepository.accounts
-            ) { s, accs -> s.autoBackupEnabled && accs.isNotEmpty() }
+                accountRepository.accounts,
+                accountRepository.selectedAccount
+            ) { s, accs, selected ->
+                val active = selected ?: accs.firstOrNull()
+                s.autoBackupEnabled && active != null && !active.backupPaused
+            }
                 .distinctUntilChanged()
                 .collect { shouldWatch ->
                     if (shouldWatch) {
@@ -388,8 +392,9 @@ class LumenEngine private constructor(private val appContext: Context) {
             mediaScanMutex.withLock {
                 val allAccounts = accountRepository.accounts.value
                 if (allAccounts.isEmpty()) return@withLock
+                val selectedAccount = accountRepository.selectedAccount.value ?: allAccounts.firstOrNull()
                 val settings = settingsRepository.settings.value
-                if (!forceManual && !settings.autoBackupEnabled) {
+                if (!forceManual && (!settings.autoBackupEnabled || selectedAccount?.backupPaused == true)) {
                     return@withLock
                 }
 

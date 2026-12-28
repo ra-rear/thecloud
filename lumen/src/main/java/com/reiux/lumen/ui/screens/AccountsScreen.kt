@@ -44,6 +44,8 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PersonRemove
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -97,6 +99,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AccountsScreen(
     accounts: List<GoogleAccount>,
@@ -109,6 +113,7 @@ fun AccountsScreen(
     onUpdateDisplayName: (email: String, displayName: String) -> Unit,
     onUpdateAvatar: (email: String, uri: Uri) -> Unit,
     onRemoveAccount: (email: String) -> Unit,
+    onSetBackupPaused: (email: String, paused: Boolean) -> Unit,
     onClearError: () -> Unit = {},
     isAddingAccount: Boolean,
     addAccountError: String?,
@@ -177,9 +182,9 @@ fun AccountsScreen(
     val avatarPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        val email = targetAvatarAccountEmail
-        if (uri != null && email != null) {
-            onUpdateAvatar(email, uri)
+        val target = targetAvatarAccountEmail
+        if (uri != null && target != null) {
+            onUpdateAvatar(target, uri)
             targetAvatarAccountEmail = null
         }
     }
@@ -217,9 +222,6 @@ fun AccountsScreen(
         )
     }
 
-    // The dialog stays mounted for the whole submit so the pasted token / credential
-    // survives a failed attempt (Tap "Try Again", fix the input, resubmit). It only
-    // closes itself once the ViewModel reports a finished, error-free submit.
     LaunchedEffect(isAddingAccount, addAccountError, isAddSubmitInFlight) {
         if (!isAddSubmitInFlight || isAddingAccount) return@LaunchedEffect
         isAddSubmitInFlight = false
@@ -282,308 +284,40 @@ fun AccountsScreen(
         }
     }
 
-    val wideLazyListState = rememberLazyListState()
-    val portraitLazyListState = rememberLazyListState()
-
-    val otherAccounts = accounts.filterNot { it.email == selectedAccount?.email }
-
-    BoxWithConstraints(
+    val listState = rememberLazyListState()
+    LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        val foldPosture = LocalFoldPosture.current
-        val isWideLayout = maxWidth >= 640.dp
-        val isTallViewport = maxHeight >= 560.dp
-
-        if (foldPosture.isTabletop && maxHeight >= 520.dp) {
-            TabletopSplitLayout(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                topContent = {
-                    val topScrollState = rememberScrollState()
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .widthIn(max = 960.dp)
-                            .fillMaxSize()
-                            .verticalScroll(topScrollState)
-                            .padding(top = 6.dp, bottom = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        AccountsHeaderBlock(onBack = onBack)
-
-                        if (selectedAccount != null) {
-                            ActiveAccountHeroCard(
-                                selectedAccount = selectedAccount,
-                                onPickAvatar = {
-                                    targetAvatarAccountEmail = selectedAccount.email
-                                    avatarPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
-                                onRename = { accountToRenameEmail = selectedAccount.email },
-                                onRemove = { handleRemoveAccount(selectedAccount) },
-                                onTriggerCapsule = { showTimeCapsule = true }
-                            )
-                        } else {
-                            NoAccountEmptyCard()
-                        }
-                    }
+        item(key = "header") {
+            AccountsHeaderBlock(onBack = onBack, modifier = Modifier.padding(bottom = 8.dp))
+        }
+        if (accounts.isEmpty()) {
+            item(key = "empty") { NoAccountEmptyCard() }
+        }
+        itemsIndexed(accounts, key = { _, acc -> acc.email }) { _, account ->
+            val isActive = selectedAccount?.email.equals(account.email, ignoreCase = true)
+            AccountRow(
+                account = account,
+                isActive = isActive,
+                onSelect = { handleSelectAccount(account.email) },
+                onRename = { accountToRenameEmail = account.email },
+                onChangePicture = {
+                    targetAvatarAccountEmail = account.email
+                    avatarPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 },
-                bottomContent = {
-                    if (otherAccounts.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .widthIn(max = 960.dp)
-                                .fillMaxSize()
-                                .padding(bottom = 12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            ExpressiveButton(
-                                onClick = { showAddDialog = true },
-                                modifier = Modifier
-                                    .widthIn(max = 420.dp)
-                                    .fillMaxWidth()
-                            ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(stringResource(R.string.accounts_btn_add))
-                            }
-                        }
-                    } else {
-                        LazyColumn(
-                            state = portraitLazyListState,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .widthIn(max = 960.dp)
-                                .fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                            contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
-                        ) {
-                            item {
-                                Text(
-                                    text = stringResource(R.string.accounts_other_title, otherAccounts.size),
-                                    style = MaterialTheme.typography.titleMediumEmphasized,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(bottom = 5.dp)
-                                )
-                            }
-                            itemsIndexed(
-                                items = otherAccounts,
-                                key = { _, account -> account.email }
-                            ) { index, account ->
-                                OtherAccountRowItem(
-                                    account = account,
-                                    position = groupPositionOf(index, otherAccounts.size),
-                                    onSelectAccount = handleSelectAccount,
-                                    onRemove = { handleRemoveAccount(account) }
-                                )
-                            }
-                            item {
-                                Spacer(modifier = Modifier.height(13.dp))
-                                ExpressiveButton(
-                                    onClick = { showAddDialog = true },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(stringResource(R.string.accounts_btn_add))
-                                }
-                            }
-                        }
-                    }
-                }
+                onLogout = { handleRemoveAccount(account) },
+                onBackupPaused = { paused -> onSetBackupPaused(account.email, paused) }
             )
-        } else if (isWideLayout) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .wrapContentWidth(Alignment.CenterHorizontally)
-                    .widthIn(max = 1080.dp)
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (isTallViewport) 28.dp else 16.dp)
-            ) {
-                // Left Pane: Active Account & Add Action
-                val leftScrollState = rememberScrollState()
-                Column(
-                    modifier = Modifier
-                        .weight(if (isTallViewport) 1f else 0.48f)
-                        .fillMaxHeight()
-                        .verticalScroll(leftScrollState),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    AccountsHeaderBlock(
-                        onBack = onBack,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-
-                    if (selectedAccount != null) {
-                        ActiveAccountHeroCard(
-                            selectedAccount = selectedAccount,
-                            onPickAvatar = {
-                                targetAvatarAccountEmail = selectedAccount.email
-                                avatarPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            onRename = { accountToRenameEmail = selectedAccount.email },
-                            onRemove = { handleRemoveAccount(selectedAccount) },
-                            onTriggerCapsule = { showTimeCapsule = true }
-                        )
-                    } else {
-                        NoAccountEmptyCard()
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    ExpressiveButton(
-                        onClick = { showAddDialog = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.accounts_btn_add))
-                    }
-                    Spacer(modifier = Modifier.height(24.dp))
-                }
-
-                // Right Pane: Other Connected Accounts List
-                Column(
-                    modifier = Modifier
-                        .weight(if (isTallViewport) 1f else 0.52f)
-                        .fillMaxHeight()
-                ) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    if (otherAccounts.isNotEmpty()) {
-                        Text(
-                            text = stringResource(R.string.accounts_other_title, otherAccounts.size),
-                            style = MaterialTheme.typography.titleMediumEmphasized,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        LazyColumn(
-                            state = wideLazyListState,
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            itemsIndexed(
-                                items = otherAccounts,
-                                key = { _, account -> account.email }
-                            ) { index, account ->
-                                OtherAccountRowItem(
-                                    account = account,
-                                    position = groupPositionOf(index, otherAccounts.size),
-                                    onSelectAccount = handleSelectAccount,
-                                    onRemove = { handleRemoveAccount(account) }
-                                )
-                            }
-                            item { Spacer(modifier = Modifier.height(24.dp)) }
-                        }
-                    } else {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 16.dp),
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.accounts_no_other_connected),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            // Single Column Layout
-            LazyColumn(
-                state = portraitLazyListState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .wrapContentWidth(Alignment.CenterHorizontally)
-                    .widthIn(max = 720.dp)
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                item {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    AccountsHeaderBlock(onBack = onBack)
-                }
-
-                if (selectedAccount != null) {
-                    item {
-                        ActiveAccountHeroCard(
-                            selectedAccount = selectedAccount,
-                            onPickAvatar = {
-                                targetAvatarAccountEmail = selectedAccount.email
-                                avatarPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            onRename = { accountToRenameEmail = selectedAccount.email },
-                            onRemove = { handleRemoveAccount(selectedAccount) },
-                            onTriggerCapsule = { showTimeCapsule = true }
-                        )
-                    }
-                } else {
-                    item {
-                        NoAccountEmptyCard()
-                    }
-                }
-
-                if (otherAccounts.isNotEmpty()) {
-                    item {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.accounts_other_title, otherAccounts.size),
-                                style = MaterialTheme.typography.titleMediumEmphasized,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                otherAccounts.forEachIndexed { index, account ->
-                                    androidx.compose.runtime.key(account.email) {
-                                        OtherAccountRowItem(
-                                            account = account,
-                                            position = groupPositionOf(index, otherAccounts.size),
-                                            onSelectAccount = handleSelectAccount,
-                                            onRemove = { handleRemoveAccount(account) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    ExpressiveButton(
-                        onClick = { showAddDialog = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.accounts_btn_add))
-                    }
-                    Spacer(modifier = Modifier.height(24.dp))
-                }
-            }
+        }
+        item(key = "add_account") {
+            Spacer(modifier = Modifier.height(8.dp))
+            AddAccountRow(onClick = { showAddDialog = true })
         }
     }
 }
@@ -609,10 +343,7 @@ private fun AccountsHeaderBlock(
                 )
             }
         }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.accounts_title),
                 style = MaterialTheme.typography.headlineMediumEmphasized,
@@ -635,9 +366,7 @@ private fun NoAccountEmptyCard() {
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(28.dp),
+            modifier = Modifier.fillMaxWidth().padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Surface(
@@ -672,296 +401,124 @@ private fun NoAccountEmptyCard() {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ActiveAccountHeroCard(
-    selectedAccount: GoogleAccount,
-    onPickAvatar: () -> Unit,
-    onRename: () -> Unit,
-    onRemove: () -> Unit,
-    onTriggerCapsule: () -> Unit
-) {
-    val haptic = LocalHapticFeedback.current
-    val coroutineScope = rememberCoroutineScope()
-    val avatarShape = MaterialShapes.Cookie9Sided.toShape()
-    val badgeInteractionSource = remember { MutableInteractionSource() }
-    val isBadgeGesturePressed by rememberExpressivePressed(badgeInteractionSource)
-    val badgeClickPulse = remember { mutableStateOf(false) }
-    val isBadgeVisuallyPressed = isBadgeGesturePressed || badgeClickPulse.value
-    val badgeHapticClick = rememberHapticClick(HapticFeedbackType.TextHandleMove) {
-        coroutineScope.launch {
-            badgeClickPulse.value = true
-            delay(180)
-            badgeClickPulse.value = false
-        }
-        onPickAvatar()
-    }
-    val badgeCorner by animateDpAsState(
-        targetValue = if (isBadgeVisuallyPressed) 8.dp else 14.dp,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "cameraBadgeCorner"
-    )
-    val badgeScale by animateFloatAsState(
-        targetValue = if (isBadgeVisuallyPressed) 0.90f else 1f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "cameraBadgeScale"
-    )
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier.size(72.dp)
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .align(Alignment.TopStart)
-                            .clip(avatarShape)
-                            .combinedClickable(
-                                onClick = onPickAvatar,
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onTriggerCapsule()
-                                }
-                            ),
-                        shape = avatarShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.20f)),
-                        tonalElevation = 2.dp
-                    ) {
-                        val avatarFile = selectedAccount.avatarPath?.let { File(it) }
-                        if (avatarFile != null && avatarFile.exists()) {
-                            AsyncImage(
-                                model = avatarFile,
-                                contentDescription = "Avatar",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = selectedAccount.email.take(1).uppercase(),
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-
-                    Surface(
-                        onClick = badgeHapticClick,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .minimumInteractiveComponentSize()
-                            .size(28.dp)
-                            .scale(badgeScale),
-                        shape = RoundedCornerShape(badgeCorner),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.25f)),
-                        tonalElevation = 4.dp,
-                        interactionSource = badgeInteractionSource
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.CameraAlt,
-                                contentDescription = stringResource(R.string.cd_change_avatar),
-                                modifier = Modifier.size(14.dp),
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(16.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = selectedAccount.displayName ?: selectedAccount.email,
-                            style = MaterialTheme.typography.titleLargeEmphasized,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = stringResource(R.string.accounts_active_badge),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    if (selectedAccount.displayName != null) {
-                        Text(
-                            text = selectedAccount.email,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                ExpressiveIconButton(
-                    onClick = onRemove,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(40.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = stringResource(R.string.btn_delete),
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ExpressiveTonalButton(
-                    onClick = onPickAvatar,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.accounts_btn_change_avatar), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-
-                ExpressiveTonalButton(
-                    onClick = onRename,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.accounts_btn_rename_short), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun OtherAccountRowItem(
+private fun AccountRow(
     account: GoogleAccount,
-    position: com.reiux.lumen.ui.components.GroupPosition,
-    onSelectAccount: (email: String) -> Unit,
-    onRemove: () -> Unit
+    isActive: Boolean,
+    onSelect: () -> Unit,
+    onRename: () -> Unit,
+    onChangePicture: () -> Unit,
+    onLogout: () -> Unit,
+    onBackupPaused: (Boolean) -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by rememberExpressivePressed(interactionSource)
-    val shape = animatedGroupedCardShape(position = position, pressed = isPressed)
-    val hapticClick = rememberHapticClick(HapticFeedbackType.TextHandleMove) {
-        onSelectAccount(account.email)
-    }
+    var showMenu by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(24.dp)
+    val container = if (isActive) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
+    val contentColor = if (isActive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
 
     Surface(
-        onClick = hapticClick,
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        interactionSource = interactionSource
+        color = container,
+        onClick = onSelect,
+        enabled = !isActive
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val rowAvatarShape = MaterialShapes.Clover4Leaf.toShape()
-            val avatarFile = account.avatarPath?.let { File(it) }
-            if (avatarFile != null && avatarFile.exists()) {
-                AsyncImage(
-                    model = avatarFile,
-                    contentDescription = "Avatar",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(rowAvatarShape)
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(rowAvatarShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = account.email.take(1).uppercase(),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(16.dp))
-
+            AccountAvatarThumb(account = account, isActive = isActive)
+            Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = account.displayName ?: account.email,
+                    text = account.displayName?.takeIf { it.isNotBlank() } ?: account.email.substringBefore("@"),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = contentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (account.displayName != null) {
+                if (account.backupPaused) {
                     Text(
-                        text = account.email,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = stringResource(R.string.accounts_backup_paused),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 1
+                    )
+                }
+                Text(
+                    text = account.email,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isActive) contentColor.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (isActive) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.padding(end = 4.dp)
+                )
+            }
+            Box {
+                androidx.compose.material3.IconButton(onClick = { showMenu = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = stringResource(R.string.accounts_manage),
+                        tint = contentColor
+                    )
+                }
+                androidx.compose.material3.DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(stringResource(R.string.accounts_rename)) },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                        onClick = { showMenu = false; onRename() }
+                    )
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(stringResource(if (account.backupPaused) R.string.accounts_resume_backup else R.string.accounts_pause_backup)) },
+                        leadingIcon = { Icon(if (account.backupPaused) Icons.Rounded.CloudSync else Icons.Rounded.PauseCircle, contentDescription = null) },
+                        onClick = { showMenu = false; onBackupPaused(!account.backupPaused) }
+                    )
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(stringResource(R.string.accounts_change_picture)) },
+                        leadingIcon = { Icon(Icons.Rounded.PhotoCamera, contentDescription = null) },
+                        onClick = { showMenu = false; onChangePicture() }
+                    )
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(stringResource(R.string.accounts_logout)) },
+                        leadingIcon = { Icon(Icons.Rounded.PersonRemove, contentDescription = null) },
+                        onClick = { showMenu = false; onLogout() }
                     )
                 }
             }
+        }
+    }
+}
 
-            ExpressiveTonalButton(
-                onClick = { onSelectAccount(account.email) },
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-            ) {
-                Text(stringResource(R.string.accounts_btn_use))
-            }
-
-            Spacer(modifier = Modifier.width(4.dp))
-
-            ExpressiveIconButton(
-                onClick = onRemove,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = stringResource(R.string.cd_remove_account),
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(20.dp)
+@Composable
+private fun AccountAvatarThumb(account: GoogleAccount, isActive: Boolean) {
+    val shape = MaterialShapes.Cookie9Sided.toShape()
+    Surface(
+        modifier = Modifier.size(52.dp).clip(shape),
+        shape = shape,
+        color = if (isActive) MaterialTheme.colorScheme.surface.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surfaceContainerHighest
+    ) {
+        val avatarFile = account.avatarPath?.let { File(it) }
+        if (avatarFile != null && avatarFile.exists()) {
+            AsyncImage(
+                model = avatarFile,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = (account.displayName?.takeIf { it.isNotBlank() } ?: account.email).take(1).uppercase(),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = if (isActive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
@@ -969,44 +526,25 @@ private fun OtherAccountRowItem(
 }
 
 @Composable
-fun LumenTimeCapsuleDialog(
-    onDismiss: () -> Unit
-) {
-    ExpressiveAlertDialog(
-        onDismissRequest = onDismiss,
-        icon = Icons.Rounded.CameraAlt,
-        title = "G-photos Memory Capsule",
-        tone = ExpressiveDialogTone.PRIMARY,
-        confirmText = "Close Capsule",
-        onConfirm = onDismiss
+private fun AddAccountRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(24.dp)
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
-        ExpressiveDialogCallout(tone = ExpressiveDialogTone.SECONDARY) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(Icons.Rounded.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.width(10.dp))
             Text(
-                text = "Preserved Lifetime Stats",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "• Pixels Preserved: 4.2 Trillion",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "• Space Saved: 133.7 GB",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "• Photos Protected: ∞",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "• Account Status: Verified & Encrypted",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = stringResource(R.string.accounts_btn_add),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }

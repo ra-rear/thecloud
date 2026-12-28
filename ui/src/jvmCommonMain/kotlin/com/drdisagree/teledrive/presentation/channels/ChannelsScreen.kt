@@ -92,6 +92,7 @@ import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.drdisagree.teledrive.presentation.components.dpadExit
 import com.drdisagree.teledrive.presentation.components.glass.GlassScaffold
+import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
 import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarItem
 import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarTitle
 import com.drdisagree.teledrive.presentation.components.keyboardCollection
@@ -253,30 +254,8 @@ fun ChannelsScreen(
                     }
                 }
             )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { showCreate = true },
-                icon = {
-                    Icon(
-                        Icons.Filled.Add,
-                        contentDescription = stringResource(Res.string.channels_new_drive)
-                    )
-                },
-                text = { Text(stringResource(Res.string.channels_new_drive)) }
-            )
         }
     ) { padding ->
-        if (channels.isEmpty()) {
-            EmptyState(
-                icon = Icons.Filled.CloudQueue,
-                title = stringResource(Res.string.channels_no_drives_yet),
-                description = stringResource(Res.string.channels_create_one_teledrive_store),
-                modifier = Modifier.padding(padding)
-            )
-            return@GlassScaffold
-        }
-
         val keyboard = rememberKeyboardCollection(listState)
         val shortcuts = CollectionShortcuts(
             onDelete = { index ->
@@ -291,9 +270,19 @@ fun ChannelsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .keyboardCollection(keyboard, channels.size, shortcuts),
-                contentPadding = padding.add(horizontal = 16.dp, top = 8.dp, bottom = 96.dp),
+                contentPadding = padding.add(horizontal = 16.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (channels.isEmpty()) {
+                    item(key = "empty") {
+                        EmptyState(
+                            icon = Icons.Filled.CloudQueue,
+                            title = stringResource(Res.string.channels_no_drives_yet),
+                            description = stringResource(Res.string.channels_create_one_teledrive_store),
+                            modifier = Modifier.padding(top = 48.dp, bottom = 8.dp)
+                        )
+                    }
+                }
                 itemsIndexed(channels, key = { _, it -> it.chatId }) { index, channel ->
                     ChannelRow(
                         channel = channel,
@@ -317,6 +306,9 @@ fun ChannelsScreen(
                             )
                         )
                     )
+                }
+                item(key = "add_drive") {
+                    AddDriveRow(onClick = { showCreate = true })
                 }
             }
             VerticalScrollbar(listState, PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()))
@@ -641,6 +633,45 @@ private fun ChannelNameDialog(
             }
         }
     )
+}
+
+@Composable
+private fun AddDriveRow(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalLiquidGlass.current
+    val shape = MaterialTheme.shapes.extraLarge
+    val container = if (glass) {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val border = ColorOsStyle.glassBorder(emphasized = false)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .fillMaxWidth()
+            .colorOsSpringPress(0.985f)
+            .clip(shape)
+            .background(container)
+            .then(if (border != null) Modifier.border(border, shape) else Modifier)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Add,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = stringResource(Res.string.channels_new_drive),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
 }
 
 private const val ROW_FADE_MS = 180
