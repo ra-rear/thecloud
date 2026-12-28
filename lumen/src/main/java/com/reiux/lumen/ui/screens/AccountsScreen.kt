@@ -549,3 +549,47 @@ private fun AddAccountRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 }
+
+@Composable
+fun LumenTimeCapsuleDialog(
+    onDismiss: () -> Unit
+) {
+    ExpressiveAlertDialog(
+        onDismissRequest = onDismiss,
+        icon = Icons.Rounded.CameraAlt,
+        title = "G-photos Memory Capsule",
+        tone = ExpressiveDialogTone.PRIMARY,
+        confirmText = "Close Capsule",
+        onConfirm = onDismiss
+    ) {
+        ExpressiveDialogCallout(tone = ExpressiveDialogTone.SECONDARY) {
+            Text(
+                text = "Preserved Lifetime Stats",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "• Pixels Preserved: 4.2 Trillion",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "• Space Saved: 133.7 GB",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "• Photos Protected: ∞",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "• Account Status: Verified & Encrypted",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
