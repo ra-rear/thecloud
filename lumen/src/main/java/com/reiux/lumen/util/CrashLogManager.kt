@@ -64,11 +64,16 @@ object CrashLogManager {
     fun isOwnHandler(handler: Thread.UncaughtExceptionHandler?): Boolean =
         handler != null && handler === ownHandler
 
+    @Volatile
+    private var lastReportedThrowable: Throwable? = null
+
     /**
      * Writes one crash report file. Called from this manager's handler, and directly from
      * LumenLogger's handler when ours was not installed first (see [isOwnHandler]).
      */
     fun writeCrashReport(context: Context, thread: Thread, throwable: Throwable) {
+        if (lastReportedThrowable === throwable) return
+        lastReportedThrowable = throwable
         runCatching {
             val dir = crashDir(context).apply { mkdirs() }
             val now = System.currentTimeMillis()
@@ -104,7 +109,7 @@ object CrashLogManager {
                     put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
                     put(
                         MediaStore.MediaColumns.RELATIVE_PATH,
-                        "${Environment.DIRECTORY_DOCUMENTS}/$PUBLIC_CRASH_RELATIVE_DIR/"
+                        "${Environment.DIRECTORY_DOCUMENTS}/$PUBLIC_CRASH_RELATIVE_DIR"
                     )
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }

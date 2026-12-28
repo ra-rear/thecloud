@@ -469,9 +469,8 @@ fun ActivityCenterScreen(
                 val tabHasRunning = tabContent.liveStrips.isNotEmpty() ||
                     tabRecent.any { it.status == BackupActivityStatus.RUNNING || it.status == BackupActivityStatus.QUEUED }
 
-                ProvideColorOsStretchOverscroll(enabled = LocalOverscrollStretch.current) {
                 LazyColumn(
-                    state = if (tab == selectedTab) listState else rememberLazyListState(),
+                    state = if (tab == selectedTab) listState else androidx.compose.foundation.lazy.rememberLazyListState(),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = 16.dp,
@@ -630,7 +629,6 @@ fun ActivityCenterScreen(
                             }
                         }
                     }
-                }
                 }
             }
         }

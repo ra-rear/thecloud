@@ -296,12 +296,14 @@ fun FloatingGlassNavBar(
                         CompositionLocalProvider(LocalContentColor provides contentColor) {
                             val badgeCount = badges.getOrElse(index) { 0 }
                             val isPausedBadge = badgePaused.getOrElse(index) { false }
-                            Box(contentAlignment = Alignment.TopEnd) {
+                            Box(
+                                contentAlignment = Alignment.TopEnd,
+                                modifier = Modifier.padding(horizontal = if (badgeCount > 0) 8.dp else 0.dp)
+                            ) {
                                 Icon(
                                     imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
                                     contentDescription = item.label,
                                     modifier = Modifier
-                                        .padding(horizontal = if (badgeCount > 0) 8.dp else 0.dp)
                                         .size(21.dp)
                                         .graphicsLayer {
                                             scaleX = iconScale
