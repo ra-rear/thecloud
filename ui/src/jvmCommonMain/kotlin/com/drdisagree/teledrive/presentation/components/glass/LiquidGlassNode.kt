@@ -160,6 +160,14 @@ internal class LiquidGlassNode(
 
     private fun DrawScope.drawGlass(corner: Float) {
         val layer = glassLayer ?: return
+        if (backdrop.isRecording) {
+            // Never sample a backdrop currently recording this node (causes native SIGSEGV stack overflow).
+            val fallback = style.fallbackTint
+            clipPath(outline) {
+                if (fallback.alpha > 0f) drawRect(fallback)
+            }
+            return
+        }
         val blurPx = style.blurRadius.toPx()
         val live = liveRenderEffectBlurSupported
         val scale = if (live) {

@@ -375,73 +375,74 @@ fun ActivityCenterScreen(
     GlassScaffold(
         backdropScrollActive = { listState.isScrollInProgress },
         topBar = {
-            TopAppBar(
-                colors = liftedTopAppBarColors(lifted),
-                navigationIcon = {
-                    GlassToolbarItem {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back"
-                            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                TopAppBar(
+                    colors = liftedTopAppBarColors(lifted),
+                    navigationIcon = {
+                        GlassToolbarItem {
+                            IconButton(onClick = onBack) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back"
+                                )
+                            }
+                        }
+                    },
+                    title = {
+                        GlassToolbarTitle {
+                            Column {
+                                Text(
+                                    text = "Activity",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        if (headerActionLabel != null && onHeaderAction != null) {
+                            FilledTonalButton(
+                                onClick = onHeaderAction,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .padding(end = 12.dp)
+                                    .height(34.dp)
+                            ) {
+                                Text(headerActionLabel, style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
-                },
-                title = {
-                    GlassToolbarTitle {
-                        Column {
-                            Text(
-                                text = "Activity",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    if (headerActionLabel != null && onHeaderAction != null) {
-                        FilledTonalButton(
-                            onClick = onHeaderAction,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .padding(end = 12.dp)
-                                .height(34.dp)
-                        ) {
-                            Text(headerActionLabel, style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 4.dp, bottom = 10.dp)
+                ) {
+                    ActivitySegmentedTabs(
+                        tabs = tabs,
+                        contents = contents,
+                        selectedIndex = tabs.indexOf(selectedTab),
+                        onSelect = { selectedTab = tabs[it] }
+                    )
                 }
-            )
+            }
         }
     ) { padding ->
-        // Keep top bar + segmented tabs pinned; crossfade tab body smoothly with zero jank
+        // Top bar + liquid glass tab dock are pinned in Scaffold.topBar so they refract
+        // cards scrolling underneath without any backdrop recursion.
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .padding(top = padding.calculateTopPadding() + 6.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 12.dp)
-            ) {
-                ActivitySegmentedTabs(
-                    tabs = tabs,
-                    contents = contents,
-                    selectedIndex = tabs.indexOf(selectedTab),
-                    onSelect = { selectedTab = tabs[it] }
-                )
-            }
-
             AnimatedContent(
                 targetState = selectedTab,
                 transitionSpec = {
@@ -476,7 +477,7 @@ fun ActivityCenterScreen(
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
-                        top = 2.dp,
+                        top = padding.calculateTopPadding() + 6.dp,
                         bottom = 28.dp + padding.calculateBottomPadding()
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)

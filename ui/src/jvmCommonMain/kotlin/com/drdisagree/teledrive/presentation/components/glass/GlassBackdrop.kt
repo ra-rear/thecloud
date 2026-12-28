@@ -22,6 +22,9 @@ class GlassBackdrop internal constructor(internal val layer: GraphicsLayer) {
      * blurred backdrop behind bars is barely noticeable frozen for the scroll duration.
      */
     var recordingEnabled by mutableStateOf(true)
+
+    /** True while [glassSource] is actively recording into [layer]; guards against recursive draws. */
+    internal var isRecording: Boolean = false
 }
 
 @Composable
