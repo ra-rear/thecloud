@@ -131,6 +131,7 @@ android {
                 "**/*.proto",
                 "google/protobuf/*.proto",
                 "**/*.kotlin_builtins",
+                "**/*.kotlin_metadata",
                 "okhttp3/internal/publicsuffix/NOTICE"
             )
         }
@@ -166,10 +167,9 @@ dependencies {
     implementation(libs.google.android.material)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.material3.adaptive)
-    implementation(libs.androidx.compose.material3.adaptive.navigation.suite)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
+    debugImplementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.lifecycle.runtime.ktx)

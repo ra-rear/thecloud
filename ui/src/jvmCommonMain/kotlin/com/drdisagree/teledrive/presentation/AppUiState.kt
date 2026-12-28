@@ -13,6 +13,7 @@ data class AppUiState(
     val colorOsMode: Boolean = true,
     val stretchEffect: Boolean = true,
     val overscrollStretch: Boolean = true,
+    val hapticFeedback: Boolean = true,
     val customAppName: String = "",
     val workspaceBarWidthPercent: Int = 52,
     val workspaceBarHeightDp: Int = 40,

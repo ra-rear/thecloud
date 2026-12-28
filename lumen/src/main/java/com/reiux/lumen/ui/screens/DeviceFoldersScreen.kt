@@ -19,6 +19,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -1019,7 +1020,7 @@ private fun DeviceFoldersListContent(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
             itemsIndexed(
@@ -1054,7 +1055,11 @@ private fun DeviceFolderCardItem(
 ) {
     val isEnabled = configured?.enabled == true
     val cardColor by animateColorAsState(
-        targetValue = if (isEnabled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
+        targetValue = if (isEnabled) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
+        } else {
+            com.drdisagree.teledrive.presentation.theme.ColorOsStyle.subtleCardColor()
+        },
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "deviceFolderCardColor"
     )
@@ -1074,8 +1079,13 @@ private fun DeviceFolderCardItem(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = groupedCardShape(position),
-        color = cardColor
+        shape = RoundedCornerShape(18.dp),
+        color = cardColor,
+        border = if (isEnabled) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
+        } else {
+            com.drdisagree.teledrive.presentation.theme.ColorOsStyle.glassBorder(emphasized = false)
+        }
     ) {
         Column(
             modifier = Modifier

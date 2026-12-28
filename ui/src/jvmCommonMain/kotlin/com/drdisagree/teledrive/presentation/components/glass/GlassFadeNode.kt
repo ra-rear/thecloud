@@ -75,7 +75,7 @@ internal class GlassFadeNode(
     override fun ContentDrawScope.draw() {
         val blur = blurLayer
         val fade = fadeLayer
-        if (blur == null || fade == null || size.minDimension <= 0f) return drawContent()
+        if (blur == null || fade == null || size.minDimension <= 0f || backdrop.isRecording) return drawContent()
         val scale = GlassTuning.downsample(density)
         val shift = positionOnScreen - backdrop.origin
         val sigma = GlassTuning.blurSigma(GlassTuning.BLUR_RADIUS.toPx()) / scale

@@ -28,9 +28,8 @@ import com.drdisagree.teledrive.resources.preview_read_failed
 import com.drdisagree.teledrive.core.common.SafeLog
 import com.drdisagree.teledrive.core.files.AppStoragePaths
 import com.drdisagree.teledrive.core.files.FileNameUtils
-import com.drdisagree.teledrive.core.crypto.CryptoKeys
+import com.drdisagree.teledrive.core.crypto.DriveKeys
 import com.drdisagree.teledrive.core.crypto.StreamCrypto
-import com.drdisagree.teledrive.core.crypto.WrappedKeyRepository
 import com.drdisagree.teledrive.core.dispatchers.DispatcherProvider
 import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.core.media.ApkIconExtractor
@@ -57,7 +56,7 @@ class PreviewContentResolver(
     private val storagePaths: AppStoragePaths,
     private val telegramClient: TelegramClient,
     private val streamCrypto: StreamCrypto,
-    private val wrappedKeyRepository: WrappedKeyRepository,
+    private val driveKeys: DriveKeys,
     private val cacheDao: CacheDao,
     private val filePartDao: FilePartDao,
     private val settingsRepository: SettingsRepository,
@@ -90,7 +89,7 @@ class PreviewContentResolver(
                 part.remoteFileId?.let { MediaPart(it, part.plainOffset, part.plainSize) }
             }
             if (mediaParts.size == parts.size &&
-                (!file.isEncrypted || wrappedKeyRepository.exists(CryptoKeys.CONTENT))
+                (!file.isEncrypted || driveKeys.exists(file.chatId))
             ) {
                 captureVideoFrame(file, mediaParts)
                 emit(
@@ -98,7 +97,8 @@ class PreviewContentResolver(
                         remoteFileId = remoteFileId,
                         isAudio = file.category == FileCategory.AUDIO,
                         parts = mediaParts,
-                        encrypted = file.isEncrypted
+                        encrypted = file.isEncrypted,
+                        chatId = file.chatId
                     )
                 )
                 return@flow
@@ -116,7 +116,7 @@ class PreviewContentResolver(
                 return@flow
             }
 
-            if (wrappedKeyRepository.exists(CryptoKeys.CONTENT)) {
+            if (driveKeys.exists(file.chatId)) {
                 val single = listOf(MediaPart(remoteFileId, 0, file.sizeBytes))
                 captureVideoFrame(file, single)
                 emit(
@@ -124,7 +124,8 @@ class PreviewContentResolver(
                         remoteFileId = remoteFileId,
                         isAudio = file.category == FileCategory.AUDIO,
                         parts = single,
-                        encrypted = true
+                        encrypted = true,
+                        chatId = file.chatId
                     )
                 )
                 return@flow
@@ -307,16 +308,20 @@ class PreviewContentResolver(
             return null
         }
 
-        if (file.isEncrypted) {
-            // Sealed by an older encrypted build; there is no key path anymore.
-            SafeLog.w(TAG, "Preview fetch skipped for a sealed file ${file.id}")
-            return null
-        }
-
         val success = runCatching {
-            source.copyTo(target, overwrite = true)
+            if (file.isEncrypted) {
+                val key = driveKeys.get(file.chatId)
+                    ?: error("Encryption key missing")
+                source.inputStream().buffered().use { input ->
+                    target.outputStream().buffered().use { output ->
+                        streamCrypto.decryptStream(key, input, output)
+                    }
+                }
+            } else {
+                source.copyTo(target, overwrite = true)
+            }
         }.onFailure { failure ->
-            SafeLog.w(TAG, "Preview copy failed for ${file.id}", failure)
+            SafeLog.w(TAG, "Preview copy failed for ${file.id}, encrypted=${file.isEncrypted}", failure)
         }.isSuccess
 
         if (!success) {

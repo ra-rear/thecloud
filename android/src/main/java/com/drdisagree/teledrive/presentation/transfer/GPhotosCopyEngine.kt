@@ -118,7 +118,11 @@ class GPhotosCopyEngine(
     @Volatile private var cancelled = false
     @Volatile private var networkWakeRequested = false
     private val cancelledItems = ConcurrentHashMap.newKeySet<String>()
+    private val pausedItems = ConcurrentHashMap.newKeySet<String>()
     private val itemTransferIds = ConcurrentHashMap<String, String>()
+    private val internalTransferIds = ConcurrentHashMap.newKeySet<String>()
+    private val _internalTransferIds = MutableStateFlow<Set<String>>(emptySet())
+    val internalTransferIdsFlow: StateFlow<Set<String>> = _internalTransferIds.asStateFlow()
 
     /** Everything the run needs beyond the UI state, kept together so it can be snapshotted. */
     private class RunContext(
@@ -253,6 +257,10 @@ class GPhotosCopyEngine(
         togglePause()
     }
 
+    fun isInternalTransfer(id: String): Boolean = internalTransferIds.contains(id)
+
+    fun internalTransferIdsSnapshot(): Set<String> = internalTransferIds.toSet()
+
     fun cancel() {
         if (!isRunning) return
         cancelled = true
@@ -265,8 +273,38 @@ class GPhotosCopyEngine(
         job?.cancel()
     }
 
+    fun togglePauseItem(key: String) {
+        if (pausedItems.contains(key)) {
+            pausedItems.remove(key)
+            itemTransferIds[key]?.let { id ->
+                scope.launch { runCatching { transferRepository.resume(id) } }
+            }
+            updateItem(key) { row ->
+                row.copy(
+                    downloadStage = if (row.downloadStage == CopyStage.PAUSED) CopyStage.DOWNLOADING else row.downloadStage,
+                    uploadStage = if (row.uploadStage == CopyStage.PAUSED) CopyStage.UPLOADING else row.uploadStage
+                )
+            }
+        } else {
+            pausedItems.add(key)
+            itemTransferIds[key]?.let { id ->
+                scope.launch { runCatching { transferRepository.pause(id) } }
+            }
+            updateItem(key) { row ->
+                row.copy(
+                    downloadStage = if (row.downloadStage == CopyStage.DOWNLOADING || row.downloadStage == CopyStage.QUEUED) CopyStage.PAUSED else row.downloadStage,
+                    uploadStage = if (row.uploadStage == CopyStage.UPLOADING) CopyStage.PAUSED else row.uploadStage,
+                    downloadSpeed = 0L,
+                    uploadSpeed = 0L
+                )
+            }
+        }
+        scope.launch { persist() }
+    }
+
     fun cancelItem(key: String) {
         cancelledItems.add(key)
+        pausedItems.remove(key)
         itemTransferIds.remove(key)?.let { id ->
             scope.launch { runCatching { transferRepository.cancel(id) } }
         }
@@ -289,12 +327,23 @@ class GPhotosCopyEngine(
         store.clear()
     }
 
+    /** Clears finished copy history and (when idle) dismisses the stale finished run card. */
+    fun clearHistory() {
+        if (isRunning) {
+            _state.update { it.copy(history = emptyList()) }
+        } else {
+            _state.update { GPhotosCopyUiState() }
+            ctx = null
+            store.clear()
+        }
+    }
+
     /** Wakes waiting retries or resumes a stalled transfer immediately when connectivity returns. */
     fun onNetworkRestored() {
         networkWakeRequested = true
         if (isRunning && !paused) {
             scope.launch {
-                runCatching { transferScheduler.kick(allowMetered()) }
+                runCatching { transferScheduler.kickDeferred(allowMetered()) }
             }
         } else if (!isRunning && _state.value.run?.resumable == true && !paused) {
             scope.launch {
@@ -1025,7 +1074,10 @@ class GPhotosCopyEngine(
             if (task != null && task.id != ignoredTaskId) {
                 sawTask = true
                 itemTransferIds[item.mediaKey] = task.id
-                val wantPaused = paused
+                if (internalTransferIds.add(task.id)) {
+                    _internalTransferIds.value = internalTransferIds.toSet()
+                }
+                val wantPaused = paused || pausedItems.contains(item.mediaKey)
                 updateItem(item.mediaKey) { row ->
                     row.copy(
                         uploadStage = when {
@@ -1044,7 +1096,7 @@ class GPhotosCopyEngine(
                 }
                 if (!wantPaused && task.state == TransferState.PAUSED) {
                     runCatching { transferRepository.resume(task.id) }
-                    runCatching { transferScheduler.kick(allowMetered()) }
+                    runCatching { transferScheduler.kickDeferred(allowMetered()) }
                 }
 
                 when (task.state) {
@@ -1083,11 +1135,13 @@ class GPhotosCopyEngine(
                 }
 
                 val now = System.currentTimeMillis()
-                if (task.transferredBytes > lastBytes) {
+                if (wantPaused) {
+                    lastProgressAt = now
+                } else if (task.transferredBytes > lastBytes) {
                     lastBytes = task.transferredBytes
                     lastProgressAt = now
                     kicks = 0
-                } else if (!wantPaused) {
+                } else {
                     // A queued row that nothing claims means the transfer worker chain is dead
                     // or waiting on a constraint. Nudge it, then keep forcing a fresh worker.
                     val idle = now - lastProgressAt
@@ -1099,7 +1153,7 @@ class GPhotosCopyEngine(
                                 LumenLogger.w(TAG) {
                                     "Upload ${task.id} idle, nudging the transfer worker"
                                 }
-                                runCatching { transferScheduler.kick(allowMetered()) }
+                                runCatching { transferScheduler.kickDeferred(allowMetered()) }
                             } else {
                                 healing = true
                                 LumenLogger.w(TAG) {
@@ -1138,7 +1192,7 @@ class GPhotosCopyEngine(
                             if (transferRepository.enqueueUpload(fileId) is AppResult.Failure) {
                                 return UploadOutcome.Failed("Could not re-queue upload")
                             }
-                            runCatching { transferScheduler.kick(allowMetered()) }
+                            runCatching { transferScheduler.kickDeferred(allowMetered()) }
                         } else {
                             LumenLogger.w(TAG) { "Upload ${task.id} stalled again, giving up" }
                             runCatching { transferRepository.cancel(task.id) }
@@ -1168,7 +1222,7 @@ class GPhotosCopyEngine(
 
     /** Suspends before a download or upload step while the run is paused. */
     private suspend fun awaitAllowed(key: String) {
-        while (!cancelled && !cancelledItems.contains(key) && paused) {
+        while (!cancelled && !cancelledItems.contains(key) && (paused || pausedItems.contains(key))) {
             delay(PAUSE_POLL_MS)
         }
         if (cancelled || cancelledItems.contains(key)) throw CopyItemCancelled()
@@ -1179,7 +1233,7 @@ class GPhotosCopyEngine(
      * delaying the coroutine.
      */
     private fun awaitStreamAllowed(key: String) {
-        while (!cancelled && !cancelledItems.contains(key) && paused) {
+        while (!cancelled && !cancelledItems.contains(key) && (paused || pausedItems.contains(key))) {
             updateItem(key) {
                 if (it.downloadStage == CopyStage.DOWNLOADING) {
                     it.copy(downloadStage = CopyStage.PAUSED, downloadSpeed = 0L)
@@ -1291,6 +1345,20 @@ class GPhotosCopyEngine(
                 items = items
             )
         )
+        val unfinishedFileIds = saved.items
+            .filter { !it.uploadStage.isTerminal }
+            .mapNotNull { it.fileId }
+        if (unfinishedFileIds.isNotEmpty()) {
+            scope.launch {
+                var added = false
+                unfinishedFileIds.forEach { fileId ->
+                    runCatching { transferRepository.latestForFile(fileId) }.getOrNull()?.let { task ->
+                        if (internalTransferIds.add(task.id)) added = true
+                    }
+                }
+                if (added) _internalTransferIds.value = internalTransferIds.toSet()
+            }
+        }
         // Auto-resume interrupted runs that the user did not explicitly pause.
         if (resumable && !saved.userPaused) {
             scope.launch {
@@ -1370,6 +1438,7 @@ class GPhotosCopyEngine(
             paused = false
             cancelled = false
             cancelledItems.clear()
+            pausedItems.clear()
             persist()
         }
     }

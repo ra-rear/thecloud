@@ -171,7 +171,8 @@ class BackupScanTest {
         backupSessionTracker = CountingBackupSessionTracker(
             database.transferDao(),
             database.backupDao()
-        )
+        ),
+        driveKeys = harness.driveKeys
     )
 
     private val paths = object : AppStoragePaths by unused() {

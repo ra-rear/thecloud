@@ -1107,6 +1107,7 @@ fun GalleryScreen(
                         )
 
                         state.viewMode == ViewMode.LIST -> Box(Modifier.fillMaxSize()) {
+                            val listShimmer = rememberShimmerBrush()
                             LazyColumn(
                                 state = mediaListState,
                                 modifier = Modifier
@@ -1170,7 +1171,7 @@ fun GalleryScreen(
                                             )
                                         }
 
-                                        null -> ListItemSkeleton(rememberShimmerBrush())
+                                        null -> ListItemSkeleton(listShimmer)
                                     }
                                 }
                             }
@@ -1189,6 +1190,7 @@ fun GalleryScreen(
                         }
 
                         else -> Box(Modifier.fillMaxSize()) {
+                            val gridShimmer = rememberShimmerBrush()
                             LazyVerticalGrid(
                                 state = mediaGridState,
                                 columns = GridCells.Fixed(state.gridSize),
@@ -1264,7 +1266,7 @@ fun GalleryScreen(
                                             )
                                         }
 
-                                        null -> GridItemSkeleton(rememberShimmerBrush(), compact = true)
+                                        null -> GridItemSkeleton(gridShimmer, compact = true)
                                     }
                                 }
                             }

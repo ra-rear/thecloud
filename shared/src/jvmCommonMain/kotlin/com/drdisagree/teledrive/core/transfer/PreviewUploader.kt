@@ -1,9 +1,8 @@
 package com.drdisagree.teledrive.core.transfer
 
 import com.drdisagree.teledrive.core.common.AppResult
-import com.drdisagree.teledrive.core.crypto.CryptoKeys
+import com.drdisagree.teledrive.core.crypto.DriveKeys
 import com.drdisagree.teledrive.core.crypto.StreamCrypto
-import com.drdisagree.teledrive.core.crypto.WrappedKeyRepository
 import com.drdisagree.teledrive.core.files.AppStoragePaths
 import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.core.media.ThumbnailMemoryCache
@@ -21,7 +20,7 @@ import java.util.UUID
 
 class PreviewUploader(
     private val telegramClient: TelegramClient,
-    private val wrappedKeyRepository: WrappedKeyRepository,
+    private val driveKeys: DriveKeys,
     private val streamCrypto: StreamCrypto,
     private val thumbnailStore: ThumbnailStore,
     private val storagePaths: AppStoragePaths,
@@ -95,12 +94,28 @@ class PreviewUploader(
     }
 
     private suspend fun upload(chatId: Long, encrypt: Boolean, thumbnailPath: String): String? {
+        var staging: File? = null
         return try {
+            val uploadPath: String
+            val fileName: String
+            val mimeType: String
+            if (encrypt) {
+                val key = driveKeys.forEncryption(chatId)
+                val sealed = streamCrypto.encryptBytes(key, File(thumbnailPath).readBytes())
+                fileName = "${UUID.randomUUID()}.tde"
+                staging = File(stagingDir(), fileName).apply { writeBytes(sealed) }
+                uploadPath = staging.absolutePath
+                mimeType = "application/octet-stream"
+            } else {
+                uploadPath = thumbnailPath
+                fileName = "${UUID.randomUUID()}.jpg"
+                mimeType = "image/jpeg"
+            }
             val completed = telegramClient.uploadDocument(
                 chatId = chatId,
-                localPath = thumbnailPath,
-                fileName = "${UUID.randomUUID()}.jpg",
-                mimeType = "image/jpeg",
+                localPath = uploadPath,
+                fileName = fileName,
+                mimeType = mimeType,
                 caption = ICON_CAPTION,
                 thumbnailPath = null
             ).first { it is TelegramUploadEvent.Completed } as TelegramUploadEvent.Completed
@@ -109,6 +124,8 @@ class PreviewUploader(
             throw cancelled
         } catch (_: Throwable) {
             null
+        } finally {
+            staging?.delete()
         }
     }
 

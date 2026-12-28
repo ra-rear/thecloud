@@ -195,7 +195,8 @@ fun MediaPlayer(
                     val factory = if (content.parts.isNotEmpty()) {
                         dataSourceFactory.createParted(
                             parts = content.parts,
-                            encrypted = content.encrypted
+                            encrypted = content.encrypted,
+                            chatId = content.chatId
                         )
                     } else {
                         dataSourceFactory.create(content.remoteFileId)
@@ -795,12 +796,13 @@ private class GooglePhotosOkHttpDataSource(
         val toRead = if (bytesRemaining != C.LENGTH_UNSET.toLong()) {
             minOf(length.toLong(), bytesRemaining).toInt()
         } else length
+        val spec = dataSpec ?: throw IOException("DataSource is not open")
         val read = try {
             stream.read(buffer, offset, toRead)
         } catch (e: IOException) {
             throw HttpDataSource.HttpDataSourceException.createForIOException(
                 e,
-                dataSpec!!,
+                spec,
                 HttpDataSource.HttpDataSourceException.TYPE_READ
             )
         }
@@ -808,7 +810,7 @@ private class GooglePhotosOkHttpDataSource(
             if (bytesRemaining != C.LENGTH_UNSET.toLong() && bytesRemaining > 0L) {
                 throw HttpDataSource.HttpDataSourceException.createForIOException(
                     EOFException(),
-                    dataSpec!!,
+                    spec,
                     HttpDataSource.HttpDataSourceException.TYPE_READ
                 )
             }

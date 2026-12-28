@@ -485,5 +485,58 @@
     <string name="settings_save_logs_desc">Keep rotated diagnostic logs for troubleshooting G-photos</string>
 
     <!-- What's New -->
+
+    <!-- Unified upload live alert -->
+    <string name="notif_alert_channel_name">Live uploads</string>
+    <string name="notif_alert_channel_desc">Ongoing upload progress across TeleDrive and G-photos</string>
+    <string name="notif_alert_title">The Cloud</string>
+    <string name="notif_alert_sub_uploads">2 uploads running</string>
+    <string name="notif_alert_one_running">1 upload running</string>
+    <string name="notif_alert_many_running">%1$d uploads running</string>
+    <string name="notif_alert_one_paused">1 upload paused</string>
+    <string name="notif_alert_many_paused">%1$d uploads paused</string>
+    <string name="notif_alert_mixed">%1$d uploads · %2$d paused</string>
+    <string name="notif_alert_live">LIVE</string>
+    <string name="notif_alert_paused">PAUSED</string>
+    <string name="notif_alert_lane_teledrive">TeleDrive</string>
+    <string name="notif_alert_lane_gphotos">G-photos</string>
+    <string name="notif_alert_lane_progress">%1$s %2$d%%</string>
+    <string name="notif_alert_lane_paused_progress">%1$s paused · %2$d%%</string>
+    <string name="notif_alert_lane_detail">%1$s: %2$s</string>
+    <string name="notif_action_resume">Resume</string>
+    <string name="notif_action_pause_lane">Pause %1$s</string>
+    <string name="notif_action_resume_lane">Resume %1$s</string>
+    <string name="notif_action_cancel_lane">Cancel %1$s</string>
+    <string name="notif_alert_footer">Tap anywhere to open the live panel</string>
+    <string name="notif_alert_files_count">%1$d of %2$d files</string>
+    <string name="notif_alert_files_count_bold">%1$d of %2$d</string>
+    <string name="notif_alert_file_preparing">Preparing…</string>
+    <string name="notif_alert_file_redacted">Uploading…</string>
+    <string name="notif_alert_file_paused">Paused</string>
+    <string name="notif_alert_public_running">Uploads in progress</string>
+    <string name="notif_alert_public_paused">Uploads paused</string>
+
+    <!-- Live activity cards -->
+    <string name="notif_live_channel_name">Live activities</string>
+    <string name="notif_live_channel_desc">Ongoing uploads, downloads and copies</string>
+    <string name="notif_live_uploading_gphotos">Uploading to G-photos</string>
+    <string name="notif_live_uploading_teledrive">Uploading to TeleDrive</string>
+    <string name="notif_live_downloading_gphotos">Downloading from G-photos</string>
+    <string name="notif_live_downloading_teledrive">Downloading from TeleDrive</string>
+    <string name="notif_live_copying_teledrive">Copying to TeleDrive</string>
+    <string name="notif_live_copying_gphotos">Copying to G-photos</string>
+    <string name="notif_live_upload_paused">Upload paused</string>
+    <string name="notif_live_download_paused">Download paused</string>
+    <string name="notif_live_copy_paused">Copy paused</string>
+    <string name="notif_live_preparing">Preparing…</string>
+    <string name="notif_live_in_progress">In progress</string>
+    <string name="notif_live_paused">Paused</string>
+    <string name="notif_live_files_count">%1$d of %2$d</string>
+    <string name="notif_live_public_teledrive_copy">Copy to TeleDrive</string>
+    <string name="notif_live_public_gphotos_upload">G-photos upload</string>
+    <string name="notif_live_public_teledrive_upload">TeleDrive upload</string>
+    <string name="notif_live_public_gphotos_download">G-photos download</string>
+    <string name="notif_live_public_teledrive_download">TeleDrive download</string>
+    <string name="notif_live_public_gphotos_upload_copy">Copy to G-photos</string>
 </resources>
 

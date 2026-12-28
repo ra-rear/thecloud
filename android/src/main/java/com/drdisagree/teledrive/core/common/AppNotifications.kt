@@ -123,7 +123,12 @@ class AppNotifications(
         const val ACTION_CONFIRM_CANCEL = "${BuildConfig.APPLICATION_ID}.CONFIRM_CANCEL"
         const val EXTRA_CANCEL_TARGET = "cancel_target"
         const val CANCEL_TARGET_TRANSFERS = "transfers"
+        const val CANCEL_TARGET_TRANSFER_UPLOAD = "transfer_upload"
+        const val CANCEL_TARGET_TRANSFER_DOWNLOAD = "transfer_download"
         const val CANCEL_TARGET_LUMEN = "lumen"
+        const val CANCEL_TARGET_GPHOTOS_DOWNLOAD = "gphotos_download"
+        const val CANCEL_TARGET_GPHOTOS_COPY = "gphotos_copy"
+        const val CANCEL_TARGET_GPHOTOS_UPLOAD_COPY = "gphotos_upload_copy"
         const val DESTINATION_TRANSFERS = NotificationDestinations.TRANSFERS
         const val DESTINATION_FILES = NotificationDestinations.FILES
         const val DESTINATION_NOTE = NotificationDestinations.NOTE

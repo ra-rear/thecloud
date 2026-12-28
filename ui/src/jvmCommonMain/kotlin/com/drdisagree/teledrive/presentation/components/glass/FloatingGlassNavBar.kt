@@ -93,7 +93,10 @@ fun FloatingGlassNavBar(
     onSelectIndex: (Int) -> Unit,
     backdrop: GlassBackdrop? = null,
     modifier: Modifier = Modifier,
-    tabAccentColors: List<Color> = emptyList()
+    tabAccentColors: List<Color> = emptyList(),
+    applyNavigationBarPadding: Boolean = true,
+    badges: List<Int> = emptyList(),
+    badgePaused: List<Boolean> = emptyList()
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -134,8 +137,14 @@ fun FloatingGlassNavBar(
     val animatedGlow by animateColorAsState(glowColor, label = "navGlow")
 
     val glassModifier = modifier
-        .windowInsetsPadding(WindowInsets.navigationBars)
-        .padding(horizontal = 16.dp, vertical = 10.dp)
+        .let { m ->
+            if (applyNavigationBarPadding) {
+                m.windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            } else {
+                m
+            }
+        }
         .fillMaxWidth()
         .colorOsSpringPress(0.985f, pullStrength = 1.1f)
         .height(barHeight)
@@ -285,16 +294,43 @@ fun FloatingGlassNavBar(
                         verticalArrangement = Arrangement.Center
                     ) {
                         CompositionLocalProvider(LocalContentColor provides contentColor) {
-                            Icon(
-                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                contentDescription = item.label,
-                                modifier = Modifier
-                                    .size(21.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
+                            val badgeCount = badges.getOrElse(index) { 0 }
+                            val isPausedBadge = badgePaused.getOrElse(index) { false }
+                            Box(
+                                contentAlignment = Alignment.TopEnd,
+                                modifier = Modifier.padding(horizontal = if (badgeCount > 0) 8.dp else 0.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                    contentDescription = item.label,
+                                    modifier = Modifier
+                                        .size(21.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        }
+                                )
+                                if (badgeCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .offset(x = 2.dp, y = (-3).dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isPausedBadge) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
+                                            )
+                                            .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "$badgeCount",
+                                            fontSize = 9.sp,
+                                            lineHeight = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
                                     }
-                            )
+                                }
+                            }
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = item.label,
@@ -553,7 +589,7 @@ private fun GlassBarContainer(
             color = ColorOsStyle.cardContainerColor(MaterialTheme.colorScheme.surfaceContainer),
             contentColor = MaterialTheme.colorScheme.onSurface,
             border = ColorOsStyle.glassBorder(emphasized = liquidGlass),
-            shadowElevation = if (liquidGlass) 8.dp else 4.dp,
+            shadowElevation = 0.dp,
             content = content
         )
         return

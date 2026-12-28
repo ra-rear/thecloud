@@ -429,6 +429,7 @@ fun LumenWorkspaceHost(
                 val accounts by viewModel.accounts.collectAsStateWithLifecycle()
                 val remoteAlbums by viewModel.remoteAlbums.collectAsStateWithLifecycle()
                 val isUploading by viewModel.isUploading.collectAsStateWithLifecycle()
+                var wasUploading by remember { mutableStateOf(false) }
                 var cachedMediaCounts by remember { mutableStateOf(com.reiux.lumen.data.repository.CachedMediaCounts(0, 0, 0)) }
                 LaunchedEffect(selectedAccount?.email, isUploading) {
                     val email = selectedAccount?.email
@@ -437,6 +438,10 @@ fun LumenWorkspaceHost(
                     } else {
                         com.reiux.lumen.data.repository.CachedMediaCounts(0, 0, 0)
                     }
+                    if (wasUploading && !isUploading && !email.isNullOrBlank()) {
+                        galleryViewModel.refreshQuotaIfNeeded(forceCounts = true)
+                    }
+                    wasUploading = isUploading
                 }
                 val isPaused by viewModel.isPaused.collectAsStateWithLifecycle()
                 val currentItem by viewModel.currentUploadingItem.collectAsStateWithLifecycle()
@@ -502,6 +507,9 @@ fun LumenWorkspaceHost(
                             onClearCompleted = { viewModel.clearCompleted() },
                             onRetryFailed = { viewModel.retryFailedUploads() },
                             onRetryItem = { viewModel.retrySingleItem(it) },
+                            onPauseItem = { viewModel.pauseSingleItem(it) },
+                            onResumeItem = { viewModel.resumeSingleItem(it) },
+                            onCancelItem = { viewModel.cancelSingleItem(it) },
                             triggerPickMediaNonce = pendingPickMediaNonce,
                             onConsumedPickMedia = { pendingPickMediaNonce = 0 },
                             incomingShareUris = incomingShareUris,
@@ -522,23 +530,29 @@ fun LumenWorkspaceHost(
                             onClearAddAccountError = { viewModel.clearAddAccountError() },
                             onClearBlock = { viewModel.clearAccountBlock() },
                             galleryQuota = galleryState.quota,
-                            loadedPhotosCount = if (galleryState.rawItems.isNotEmpty()) {
-                                galleryState.rawItems.count { !it.isVideo }
-                            } else {
-                                maxOf(galleryState.cachedPhotosCount, cachedMediaCounts.photos)
+                            dashboardSummary = galleryState.dashboardSummary,
+                            libraryCounts = galleryState.libraryCounts,
+                            isCountingLibrary = galleryState.isCountingLibrary,
+                            countingProgress = galleryState.countingProgress,
+                            loadedPhotosCount = when {
+                                galleryState.libraryCounts != null -> galleryState.libraryCounts?.photosCount ?: 0
+                                galleryState.rawItems.isNotEmpty() -> galleryState.rawItems.count { !it.isVideo }
+                                else -> maxOf(galleryState.cachedPhotosCount, cachedMediaCounts.photos)
                             },
-                            loadedVideosCount = if (galleryState.rawItems.isNotEmpty()) {
-                                galleryState.rawItems.count { it.isVideo }
-                            } else {
-                                maxOf(galleryState.cachedVideosCount, cachedMediaCounts.videos)
+                            loadedVideosCount = when {
+                                galleryState.libraryCounts != null -> galleryState.libraryCounts?.videosCount ?: 0
+                                galleryState.rawItems.isNotEmpty() -> galleryState.rawItems.count { it.isVideo }
+                                else -> maxOf(galleryState.cachedVideosCount, cachedMediaCounts.videos)
                             },
                             loadedAlbumsCount = galleryState.albums.size,
-                            hasMoreGalleryItems = if (galleryState.rawItems.isNotEmpty()) {
-                                galleryState.nextPageId != null
-                            } else {
-                                galleryState.cachedHasMoreItems
+                            hasMoreGalleryItems = when {
+                                galleryState.libraryCounts != null -> galleryState.libraryCounts?.isExact != true
+                                galleryState.rawItems.isNotEmpty() -> galleryState.nextPageId != null
+                                else -> galleryState.cachedHasMoreItems
                             },
-                            onRequestQuotaRefresh = { galleryViewModel.refreshQuotaIfNeeded() },
+                            onRequestQuotaRefresh = { galleryViewModel.refreshQuotaIfNeeded(forceCounts = false) },
+                            onForceRefreshStorage = { galleryViewModel.refreshQuotaIfNeeded(forceCounts = true) },
+                            onPauseCountScan = { galleryViewModel.pauseLibraryCount() },
                             onOpenFolders = {
                                 viewModel.selectDestination(NavDestination.FOLDERS)
                                 showDeviceFoldersScreen = true
@@ -667,17 +681,7 @@ fun LumenWorkspaceHost(
                         }
                     }
 
-                    val overlayEnter = if (reducedMotion) {
-                        fadeIn(animationSpec = motionScheme.defaultEffectsSpec())
-                    } else {
-                        NavigationTransitions.sharedAxisEnter(forward = true)
-                    }
-                    val overlayExit = if (reducedMotion) {
-                        fadeOut(animationSpec = motionScheme.defaultEffectsSpec())
-                    } else {
-                        NavigationTransitions.sharedAxisExit(forward = false)
-                    }
-
+                    // Overlays now reuse PredictiveBackOverlayContainer directly for unified dual-pane back motion.
                     Box(modifier = Modifier.fillMaxSize()) {
                         AnimatedContent(
                             targetState = settings.hasCompletedOnboarding,
@@ -788,11 +792,10 @@ fun LumenWorkspaceHost(
                         }
                     }
 
-                    AnimatedVisibility(visible = showDeviceFoldersScreen, enter = overlayEnter, exit = overlayExit) {
-                        AppBackHandler(
-                            enabled = showDeviceFoldersScreen && !showAccountsScreen,
-                            onBack = { showDeviceFoldersScreen = false }
-                        )
+                    com.drdisagree.teledrive.presentation.common.PredictiveBackOverlayContainer(
+                        visible = showDeviceFoldersScreen,
+                        onDismiss = { showDeviceFoldersScreen = false }
+                    ) {
                         DeviceFoldersScreen(
                             discoveredFolders = deviceFolders,
                             isDiscovering = isDiscoveringFolders,
@@ -814,11 +817,10 @@ fun LumenWorkspaceHost(
                         )
                     }
 
-                    AnimatedVisibility(visible = showAccountsScreen, enter = overlayEnter, exit = overlayExit) {
-                        AppBackHandler(
-                            enabled = showAccountsScreen,
-                            onBack = { showAccountsScreen = false }
-                        )
+                    com.drdisagree.teledrive.presentation.common.PredictiveBackOverlayContainer(
+                        visible = showAccountsScreen,
+                        onDismiss = { showAccountsScreen = false }
+                    ) {
                         AccountsScreen(
                             accounts = accounts,
                             selectedAccount = selectedAccount,

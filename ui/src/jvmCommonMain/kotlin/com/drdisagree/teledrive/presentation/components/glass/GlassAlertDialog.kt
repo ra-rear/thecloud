@@ -43,7 +43,7 @@ fun GlassAlertDialog(
     icon: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
-    cornerRadius: Dp = 28.dp,
+    cornerRadius: Dp = 24.dp,
     tintOverride: Color = Color.Unspecified,
     capturePage: Boolean = LocalGlassCapturePage.current,
     properties: DialogProperties = DialogProperties()
@@ -56,11 +56,11 @@ fun GlassAlertDialog(
             usePlatformDefaultWidth = false
         )
     ) {
-        val enterScale = remember { Animatable(0.92f) }
+        val enterScale = remember { Animatable(0.95f) }
         val enterAlpha = remember { Animatable(0f) }
         LaunchedEffect(Unit) {
-            launch { enterAlpha.animateTo(1f, tween(160)) }
-            launch { enterScale.animateTo(1f, spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium)) }
+            launch { enterAlpha.animateTo(1f, tween(140)) }
+            launch { enterScale.animateTo(1f, spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium)) }
         }
         Box(
             modifier = Modifier

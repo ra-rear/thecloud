@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Opacity
 import androidx.compose.material.icons.outlined.OpenWith
+import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material.icons.outlined.SwapVert
@@ -257,6 +258,15 @@ fun RedesignedAppearanceSection(
             )
         }
         add {
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Vibration,
+                title = "Haptic feedback",
+                subtitle = "Subtle vibrations on taps, switches, and gestures",
+                checked = prefs.hapticFeedback,
+                onChange = { value -> viewModel.update { it.copy(hapticFeedback = value) } }
+            )
+        }
+        add {
             SettingsSliderRow(
                  icon = Icons.Outlined.Straighten,
                 title = stringResource(Res.string.settings_workspace_bar_width),
@@ -357,7 +367,7 @@ private fun UniversalThemeColorRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(ThemeColor.entries) { color ->
+            items(ThemeColor.entries, key = { it.name }) { color ->
                 val isSelected = color == selected
                 val isAuto = color == ThemeColor.AUTO
                 Surface(

@@ -49,11 +49,14 @@ import com.drdisagree.teledrive.core.files.PendingShare
 import com.drdisagree.teledrive.core.media.PipController
 import com.drdisagree.teledrive.core.transfer.MaintenanceScheduler
 import com.drdisagree.teledrive.core.transfer.TransferScheduler
+import com.drdisagree.teledrive.core.transfer.TransferLiveAlert
+import com.drdisagree.teledrive.core.transfer.TransferCardKind
 import com.drdisagree.teledrive.domain.model.AppTheme
 import com.drdisagree.teledrive.domain.model.BackupTrigger
 import com.drdisagree.teledrive.domain.model.TransferSection
 import com.drdisagree.teledrive.domain.repository.BackupRepository
 import com.drdisagree.teledrive.domain.repository.FileRepository
+import com.drdisagree.teledrive.domain.model.TransferType
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.presentation.copy.GPhotosCopyController
@@ -218,13 +221,19 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        when (intent?.action) {
+        val action = intent?.action
+        when (action) {
             AppNotifications.ACTION_CONFIRM_CANCEL -> pendingCancelConfirm.value =
                 intent.getStringExtra(AppNotifications.EXTRA_CANCEL_TARGET)
                     ?: AppNotifications.CANCEL_TARGET_TRANSFERS
 
             UploadForegroundService.ACTION_CONFIRM_CANCEL_UPLOADS ->
                 pendingCancelConfirm.value = AppNotifications.CANCEL_TARGET_LUMEN
+
+            else -> if (action == "${packageName}.CONFIRM_CANCEL") {
+                pendingCancelConfirm.value = intent.getStringExtra("cancel_target")
+                    ?: AppNotifications.CANCEL_TARGET_TRANSFERS
+            }
         }
         val targetComponent = intent?.component?.className.orEmpty()
         if (intent?.getStringExtra(LumenEngine.EXTRA_WORKSPACE) == LumenEngine.WORKSPACE_LUMEN) {
@@ -315,9 +324,16 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             // Reading list identity at the root made every Room progress tick recompose the
             // whole setContent tree. Derive the two booleans TeleDriveApp actually needs so
             // the root scope only invalidates when a flag flips. The full lists are still
-            // passed to the live island inside its lambda, read in the island's scope.
+            // passed to the top activity pills inside their lambda, read in their scope.
             val teledriveActiveUpload by remember {
-                derivedStateOf { tdActiveTransfers.isNotEmpty() }
+                derivedStateOf {
+                    val copyEngine = GPhotosCopyHolder.current()
+                    val uploadEngine = GPhotosUploadHolder.current()
+                    tdActiveTransfers.any {
+                        copyEngine?.isInternalTransfer(it.id) != true &&
+                            uploadEngine?.isInternalTransfer(it.id) != true
+                    }
+                }
             }
             val lumenActiveUpload by remember {
                 derivedStateOf { lumenLiveStatus?.isActive == true }
@@ -356,18 +372,31 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     onRetryFailed = {
                         if (gphotosCopy.retryFailed()) startCopyService()
                     },
-                    onDismissRun = gphotosCopy::dismissRun
+                    onDismissRun = gphotosCopy::dismissRun,
+                    onClearHistory = gphotosCopy::clearHistory,
+                    onPauseResumeItem = gphotosCopy::togglePauseItem,
+                    internalTransferIds = gphotosCopy.internalTransferIdsFlow
                 )
             }
             var copyRequest by remember { mutableStateOf<GPhotosCopyRequest?>(null) }
             var uploadRequest by remember { mutableStateOf<UploadToGPhotosRequest?>(null) }
             var confirmCancelTransfers by remember { mutableStateOf(false) }
+            var confirmCancelTransferUpload by remember { mutableStateOf(false) }
+            var confirmCancelTransferDownload by remember { mutableStateOf(false) }
             var confirmCancelLumen by remember { mutableStateOf(false) }
+            var confirmCancelGPhotosDownload by remember { mutableStateOf(false) }
+            var confirmCancelGPhotosCopy by remember { mutableStateOf(false) }
+            var confirmCancelGPhotosUploadCopy by remember { mutableStateOf(false) }
             val pendingCancel by pendingCancelConfirm.collectAsStateWithLifecycle()
             LaunchedEffect(pendingCancel) {
                 when (pendingCancel) {
                     AppNotifications.CANCEL_TARGET_TRANSFERS -> confirmCancelTransfers = true
+                    AppNotifications.CANCEL_TARGET_TRANSFER_UPLOAD -> confirmCancelTransferUpload = true
+                    AppNotifications.CANCEL_TARGET_TRANSFER_DOWNLOAD -> confirmCancelTransferDownload = true
                     AppNotifications.CANCEL_TARGET_LUMEN -> confirmCancelLumen = true
+                    AppNotifications.CANCEL_TARGET_GPHOTOS_DOWNLOAD -> confirmCancelGPhotosDownload = true
+                    AppNotifications.CANCEL_TARGET_GPHOTOS_COPY -> confirmCancelGPhotosCopy = true
+                    AppNotifications.CANCEL_TARGET_GPHOTOS_UPLOAD_COPY -> confirmCancelGPhotosUploadCopy = true
                 }
                 if (pendingCancel != null) pendingCancelConfirm.value = null
             }
@@ -391,7 +420,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     onCancel = gphotosUpload::cancel,
                     onCancelItem = gphotosUpload::cancelItem,
                     onRetryFailed = { gphotosUpload.retryFailed() },
-                    onDismissRun = gphotosUpload::dismissRun
+                    onDismissRun = gphotosUpload::dismissRun,
+                    onClearHistory = gphotosUpload::clearHistory,
+                    onPauseResumeItem = gphotosUpload::togglePauseItem,
+                    internalTransferIds = gphotosUpload.internalTransferIdsFlow
                 )
             }
             val uploadController = remember(gphotosUpload, uploadStatusController) {
@@ -409,7 +441,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     onCancel = downloadRepo::cancel,
                     onCancelItem = downloadRepo::cancelItem,
                     onRetryFailed = { downloadRepo.retryFailed() },
-                    onDismissRun = downloadRepo::dismissRun
+                    onDismissRun = downloadRepo::dismissRun,
+                    onClearHistory = downloadRepo::clearHistory,
+                    onPauseResumeItem = downloadRepo::togglePauseItem
                 )
             }
 
@@ -422,6 +456,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 mutableStateOf(
                     com.reiux.lumen.util.CrashLogManager.pendingCrashFile(applicationContext)
                 )
+            }
+            var showSupportPrompt by remember {
+                mutableStateOf(TelegramSupportPromptPrefs.shouldShow(applicationContext))
             }
 
             ProvideTvFocus {
@@ -484,10 +521,25 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 Toast.makeText(this@MainActivity, "Auto Backup disabled (G-photos)", Toast.LENGTH_SHORT).show()
                             }
                         },
+                        onWorkspaceChanged = { workspace ->
+                            if (workspace == AppWorkspace.TELEDRIVE) {
+                                lumenEngine.trimGPhotosImageCacheHalf()
+                            } else {
+                                coil3.SingletonImageLoader.get(applicationContext).memoryCache?.let { cache ->
+                                    cache.trimToSize(cache.maxSize / 2)
+                                }
+                            }
+                        },
                         liveAlertPill = { _, _, onOpenBackupActivity ->
+                            val visibleTdActive = tdActiveTransfers.filterNot {
+                                gphotosCopy.isInternalTransfer(it.id) || gphotosUpload.isInternalTransfer(it.id)
+                            }
+                            val visibleTdPaused = tdPausedTransfers.filterNot {
+                                gphotosCopy.isInternalTransfer(it.id) || gphotosUpload.isInternalTransfer(it.id)
+                            }
                             TopActivityPills(
-                                teledriveTransfers = tdActiveTransfers,
-                                teledrivePausedTransfers = tdPausedTransfers,
+                                teledriveTransfers = visibleTdActive,
+                                teledrivePausedTransfers = visibleTdPaused,
                                 lumenStatus = lumenLiveStatus,
                                 lumenDownloadStatus = lumenDownloadStatus,
                                 gphotosCopyRun = copyUi.run,
@@ -548,7 +600,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                     file = crashFile,
                                     onConsumed = { pendingCrashFile = null }
                                 )
-                            }
+                            } ?: if (showSupportPrompt) {
+                                TelegramSupportUpdateDialog(
+                                    onDismiss = { showSupportPrompt = false }
+                                )
+                            } else Unit
                             copyRequest?.let { request ->
                                 FolderPickerHost(
                                     title = "Copy to TeleDrive",
@@ -671,9 +727,57 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                         GPhotosCopyHolder.current()
                                             ?.takeIf { it.isRunning }
                                             ?.cancel()
+                                        GPhotosUploadHolder.current()
+                                            ?.takeIf { it.isRunning }
+                                            ?.cancel()
+                                        TransferLiveAlert.cancelAllStandalone(applicationContext)
                                         scope.launch(Dispatchers.IO) { transferRepository.cancelAll() }
                                     },
                                     onDismiss = { confirmCancelTransfers = false }
+                                )
+                            }
+                            if (confirmCancelTransferUpload) {
+                                ConfirmDialog(
+                                    title = "Cancel uploads?",
+                                    message = "Queued and running TeleDrive uploads will be cancelled.",
+                                    confirmLabel = "Cancel uploads",
+                                    destructive = true,
+                                    onConfirm = {
+                                        confirmCancelTransferUpload = false
+                                        scope.launch {
+                                            transferRepository.cancelByTypes(
+                                                setOf(TransferType.UPLOAD, TransferType.BACKUP),
+                                                TransferLiveAlert.internalTransferIds()
+                                            )
+                                            TransferLiveAlert.cancelStandalone(
+                                                applicationContext,
+                                                TransferCardKind.UPLOAD
+                                            )
+                                        }
+                                    },
+                                    onDismiss = { confirmCancelTransferUpload = false }
+                                )
+                            }
+                            if (confirmCancelTransferDownload) {
+                                ConfirmDialog(
+                                    title = "Cancel downloads?",
+                                    message = "Queued and running TeleDrive downloads will be cancelled.",
+                                    confirmLabel = "Cancel downloads",
+                                    destructive = true,
+                                    onConfirm = {
+                                        confirmCancelTransferDownload = false
+                                        scope.launch {
+                                            transferRepository.cancelByTypes(
+                                                setOf(TransferType.DOWNLOAD, TransferType.RESTORE),
+                                                TransferLiveAlert.internalTransferIds()
+                                            )
+                                            TransferLiveAlert.cancelStandalone(
+                                                applicationContext,
+                                                TransferCardKind.DOWNLOAD
+                                            )
+                                        }
+                                    },
+                                    onDismiss = { confirmCancelTransferDownload = false }
                                 )
                             }
                             if (confirmCancelLumen) {
@@ -687,6 +791,45 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                         lumenEngine.cancelUploads()
                                     },
                                     onDismiss = { confirmCancelLumen = false }
+                                )
+                            }
+                            if (confirmCancelGPhotosDownload) {
+                                ConfirmDialog(
+                                    title = "Cancel download?",
+                                    message = "The current G-photos download will stop.",
+                                    confirmLabel = "Cancel download",
+                                    destructive = true,
+                                    onConfirm = {
+                                        confirmCancelGPhotosDownload = false
+                                        downloadRepo.cancel()
+                                    },
+                                    onDismiss = { confirmCancelGPhotosDownload = false }
+                                )
+                            }
+                            if (confirmCancelGPhotosCopy) {
+                                ConfirmDialog(
+                                    title = "Cancel copy?",
+                                    message = "The current G-photos to TeleDrive copy will stop.",
+                                    confirmLabel = "Cancel copy",
+                                    destructive = true,
+                                    onConfirm = {
+                                        confirmCancelGPhotosCopy = false
+                                        gphotosCopy.cancel()
+                                    },
+                                    onDismiss = { confirmCancelGPhotosCopy = false }
+                                )
+                            }
+                            if (confirmCancelGPhotosUploadCopy) {
+                                ConfirmDialog(
+                                    title = "Cancel copy?",
+                                    message = "The current TeleDrive to G-photos copy will stop.",
+                                    confirmLabel = "Cancel copy",
+                                    destructive = true,
+                                    onConfirm = {
+                                        confirmCancelGPhotosUploadCopy = false
+                                        gphotosUpload.cancel()
+                                    },
+                                    onDismiss = { confirmCancelGPhotosUploadCopy = false }
                                 )
                             }
                         }

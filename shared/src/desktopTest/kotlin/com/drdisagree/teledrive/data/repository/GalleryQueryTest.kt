@@ -57,7 +57,7 @@ class GalleryQueryTest {
         files.setPinned(listOf("a"), true)
 
         assertEquals(
-            listOf(null, "a", "2026-03-02", "c", "2026-03-01", "b"),
+            listOf("", "a", "2026-03-02", "c", "2026-03-01", "b"),
             rows(SortDirection.DESCENDING)
         )
     }

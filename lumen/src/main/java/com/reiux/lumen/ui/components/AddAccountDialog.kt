@@ -322,7 +322,6 @@ fun AddAccountDialog(
                 Text(stringResource(R.string.btn_cancel))
             }
         },
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        shape = RoundedCornerShape(28.dp)
     )
 }

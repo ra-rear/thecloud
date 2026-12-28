@@ -213,6 +213,10 @@
             android:name=".presentation.transfer.GPhotosCopyService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".presentation.transfer.GPhotosUploadCopyService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <receiver
             android:name=".core.transfer.TransferActionReceiver"

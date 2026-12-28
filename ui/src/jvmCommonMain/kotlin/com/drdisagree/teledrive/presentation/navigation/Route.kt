@@ -48,9 +48,6 @@ sealed interface Route {
     ) : Route
 
     @Serializable
-    data object Transfers : Route
-
-    @Serializable
     data class CopyStatus(val direction: String) : Route
 
     @Serializable

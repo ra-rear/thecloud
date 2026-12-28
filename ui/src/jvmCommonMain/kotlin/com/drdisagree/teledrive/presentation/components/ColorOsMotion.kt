@@ -66,6 +66,7 @@ fun Modifier.colorOsSpringPress(
     if (!stretchEnabled && !flowEnabled) return@composed this
 
     val scope = rememberCoroutineScope()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val maxPullPx = with(LocalDensity.current) { (11.dp * pullStrength).toPx() }
     var pressed by remember { mutableStateOf(false) }
     var dragRatioX by remember { mutableFloatStateOf(0f) }
@@ -100,16 +101,20 @@ fun Modifier.colorOsSpringPress(
                 val down = awaitFirstDown(requireUnconsumed = false)
                 pressed = true
                 val startPos = down.position
+                var draggedFar = false
 
                 while (true) {
                     val event = awaitPointerEvent(pass = PointerEventPass.Initial)
                     val active = event.changes.firstOrNull { it.id == down.id }
                     if (active == null || !active.pressed) break
+                    val dxRaw = active.position.x - startPos.x
+                    val dyRaw = active.position.y - startPos.y
+                    if (!draggedFar && (dxRaw * dxRaw + dyRaw * dyRaw) > 196f) {
+                        draggedFar = true
+                    }
                     if (stretchEnabled) {
-                        val dx = active.position.x - startPos.x
-                        val dy = active.position.y - startPos.y
-                        val targetX = maxPullPx * tanh(dx / (maxPullPx * 2.8f))
-                        val targetY = (maxPullPx * 0.72f) * tanh(dy / (maxPullPx * 3.2f))
+                        val targetX = maxPullPx * tanh(dxRaw / (maxPullPx * 2.8f))
+                        val targetY = (maxPullPx * 0.72f) * tanh(dyRaw / (maxPullPx * 3.2f))
                         dragRatioX = (targetX / maxPullPx).coerceIn(-1f, 1f)
                         dragRatioY = (targetY / maxPullPx).coerceIn(-1f, 1f)
                         scope.launch {
@@ -117,6 +122,11 @@ fun Modifier.colorOsSpringPress(
                             ty.snapTo(targetY)
                         }
                     }
+                }
+
+                // Subtle tactile tick on clean tap release only (never while scrolling over cards).
+                if (!draggedFar) {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                 }
 
                 pressed = false

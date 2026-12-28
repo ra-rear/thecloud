@@ -82,6 +82,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -143,6 +146,7 @@ import com.drdisagree.teledrive.presentation.components.SessionBrokenDialog
 import com.drdisagree.teledrive.presentation.components.DamagedUploadsDialog
 import com.drdisagree.teledrive.presentation.components.MagneticCloudIntroOverlay
 import com.drdisagree.teledrive.presentation.components.enterFromSideOnly
+import com.drdisagree.teledrive.presentation.copy.BackupActivityTab
 import com.drdisagree.teledrive.presentation.navigation.AppNavHost
 import com.drdisagree.teledrive.presentation.navigation.BottomBarHeight
 import com.drdisagree.teledrive.presentation.navigation.LocalBottomBarHeight
@@ -156,6 +160,7 @@ import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.drdisagree.teledrive.presentation.theme.FlowCustomization
 import com.drdisagree.teledrive.presentation.theme.LocalColorOsMode
 import com.drdisagree.teledrive.presentation.theme.LocalFlowCustomization
+import com.drdisagree.teledrive.presentation.theme.LocalHapticEnabled
 import com.drdisagree.teledrive.presentation.theme.LocalOverscrollStretch
 import com.drdisagree.teledrive.presentation.theme.LocalPureBlack
 import com.drdisagree.teledrive.presentation.theme.LocalStretchEffect
@@ -196,7 +201,8 @@ fun TeleDriveApp(
     lumenAutoBackupEnabled: Boolean = false,
     onSyncTeleDrive: () -> Unit = {},
     onSyncLumen: () -> Unit = {},
-    liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit, (AppWorkspace) -> Unit) -> Unit)? = null,
+    onWorkspaceChanged: ((AppWorkspace) -> Unit)? = null,
+    liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit, (AppWorkspace, BackupActivityTab) -> Unit) -> Unit)? = null,
     lumenContent: (@Composable (Int, () -> Unit) -> Unit)? = null,
     overlayContent: (@Composable () -> Unit)? = null,
     viewModel: AppViewModel = koinViewModel()
@@ -240,6 +246,7 @@ fun TeleDriveApp(
             livingFlow = state.colorOsMode,
             stretchEffect = state.stretchEffect,
             overscrollStretch = state.overscrollStretch,
+            hapticFeedback = state.hapticFeedback,
             pureBlack = state.pureBlack && darkTheme,
             liquidGlass = liquidGlass,
             themeColor = state.themeColor,
@@ -260,11 +267,20 @@ fun TeleDriveApp(
         )
     }
     var activeWorkspace by rememberSaveable { mutableStateOf(AppWorkspace.TELEDRIVE) }
+    var lastNotifiedWorkspace by remember { mutableStateOf(activeWorkspace) }
+    LaunchedEffect(activeWorkspace) {
+        if (activeWorkspace != lastNotifiedWorkspace) {
+            lastNotifiedWorkspace = activeWorkspace
+            onWorkspaceChanged?.invoke(activeWorkspace)
+        }
+    }
     var topSwitcherVisible by rememberSaveable { mutableStateOf(true) }
     var inTeledriveFullscreen by remember { mutableStateOf(false) }
+    val sharedDock = remember { SharedBottomDockController() }
     var openTeledriveBackupNonce by remember { mutableIntStateOf(0) }
     var openLumenBackupNonce by remember { mutableIntStateOf(0) }
-    val onOpenBackupActivity: (AppWorkspace) -> Unit = { target ->
+    val onOpenBackupActivity: (AppWorkspace, BackupActivityTab) -> Unit = { target, tab ->
+        sharedDock.requestedActivityTab = tab
         activeWorkspace = target
         topSwitcherVisible = true
         if (target == AppWorkspace.LUMEN) {
@@ -319,6 +335,12 @@ fun TeleDriveApp(
         pureBlack = state.pureBlack,
         colorOsMode = state.colorOsMode
     ) {
+        val realHaptic = LocalHapticFeedback.current
+        val effectiveHaptic = remember(state.hapticFeedback, realHaptic) {
+            if (state.hapticFeedback) realHaptic else object : androidx.compose.ui.hapticfeedback.HapticFeedback {
+                override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
+            }
+        }
         CompositionLocalProvider(
             (LocalLocaleList as ProvidableCompositionLocal<LocaleList>) provides targetLocaleList,
             LocalDensity provides scaledDensity,
@@ -327,6 +349,8 @@ fun TeleDriveApp(
             LocalColorOsMode provides state.colorOsMode,
             LocalStretchEffect provides state.stretchEffect,
             LocalOverscrollStretch provides state.overscrollStretch,
+            LocalHapticEnabled provides state.hapticFeedback,
+            LocalHapticFeedback provides effectiveHaptic,
             LocalPureBlack provides (state.pureBlack && darkTheme),
             LocalFlowCustomization provides flowCustom
         ) {
@@ -344,13 +368,13 @@ fun TeleDriveApp(
                     else -> {
                         val stateHolder = rememberSaveableStateHolder()
                         val workspaceBackdrop = if (liquidGlass) rememberGlassBackdrop() else null
-                        val sharedDock = remember { SharedBottomDockController() }
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(MaterialTheme.colorScheme.background)
                         ) {
-                            val hideTopBar = activeWorkspace == AppWorkspace.TELEDRIVE && inTeledriveFullscreen
+                            val hideTopBar = (activeWorkspace == AppWorkspace.TELEDRIVE && inTeledriveFullscreen) ||
+                                sharedDock.activityOverlayOpen
                             CompositionLocalProvider(LocalGlassBackdrop provides workspaceBackdrop) {
                                 if (!hideTopBar && lumenContent != null) {
                                     WorkspaceTopSwitcherBar(
@@ -408,6 +432,7 @@ fun TeleDriveApp(
                                                 driveMissing = viewModel.driveMissing,
                                                 openBackupActivityNonce = openTeledriveBackupNonce,
                                                 onConsumedOpenBackupActivity = onConsumeTeledriveBackupActivity,
+                                                onOpenActivityCenter = { onOpenBackupActivity(AppWorkspace.TELEDRIVE, BackupActivityTab.UPLOADING) },
                                                 onFullscreenViewerChanged = { inTeledriveFullscreen = it }
                                             )
                                         } else {
@@ -435,6 +460,7 @@ fun TeleDriveApp(
                                                             driveMissing = viewModel.driveMissing,
                                                             openBackupActivityNonce = openTeledriveBackupNonce,
                                                             onConsumedOpenBackupActivity = onConsumeTeledriveBackupActivity,
+                                                            onOpenActivityCenter = { onOpenBackupActivity(AppWorkspace.TELEDRIVE, BackupActivityTab.UPLOADING) },
                                                             onSwitchToGPhotos = { activeWorkspace = AppWorkspace.LUMEN },
                                                             onFullscreenViewerChanged = { inTeledriveFullscreen = it }
                                                         )
@@ -445,7 +471,7 @@ fun TeleDriveApp(
                                         }
                                     }
                                     if (lumenContent != null) {
-                                        val dockVisible = if (activeWorkspace == AppWorkspace.TELEDRIVE) {
+                                        val dockVisible = !sharedDock.activityOverlayOpen && if (activeWorkspace == AppWorkspace.TELEDRIVE) {
                                             sharedDock.teledriveVisible && !inTeledriveFullscreen
                                         } else {
                                             sharedDock.lumenVisible
@@ -563,6 +589,7 @@ private fun MainScaffold(
     driveMissing: Flow<Unit>,
     openBackupActivityNonce: Int = 0,
     onConsumedOpenBackupActivity: () -> Unit = {},
+    onOpenActivityCenter: () -> Unit = {},
     onSwitchToGPhotos: (() -> Unit)? = null,
     onFullscreenViewerChanged: (Boolean) -> Unit = {}
 ) {
@@ -600,7 +627,7 @@ private fun MainScaffold(
     LaunchedEffect(Unit) {
         driveMissing.collect {
             val graphReady = withTimeoutOrNull(NAV_READY_TIMEOUT_MS.milliseconds) {
-                while (navController.currentBackStackEntry == null) delay(NAV_READY_POLL_MS.milliseconds)
+                snapshotFlow { navController.currentBackStackEntry }.filterNotNull().first()
                 true
             } == true
             if (graphReady) navController.navigate(Route.Channels)
@@ -610,7 +637,7 @@ private fun MainScaffold(
     LaunchedEffect(onboardingComplete) {
         if (onboardingComplete) return@LaunchedEffect
         val graphReady = withTimeoutOrNull(NAV_READY_TIMEOUT_MS.milliseconds) {
-            while (navController.currentBackStackEntry == null) delay(NAV_READY_POLL_MS.milliseconds)
+            snapshotFlow { navController.currentBackStackEntry }.filterNotNull().first()
             true
         } == true
         if (!graphReady) return@LaunchedEffect
@@ -625,13 +652,13 @@ private fun MainScaffold(
         if (!onboardingComplete) return@LaunchedEffect
 
         val graphReady = withTimeoutOrNull(NAV_READY_TIMEOUT_MS.milliseconds) {
-            while (navController.currentBackStackEntry == null) delay(NAV_READY_POLL_MS.milliseconds)
+            snapshotFlow { navController.currentBackStackEntry }.filterNotNull().first()
             true
         } == true
         if (!graphReady) return@LaunchedEffect
 
         when (target) {
-            NotificationDestinations.TRANSFERS -> navController.navigate(Route.Transfers)
+            NotificationDestinations.TRANSFERS -> onOpenActivityCenter()
             NotificationDestinations.FILES -> navController.navigate(Route.Files())
             NotificationDestinations.NOTE -> navController.navigate(
                 Route.NoteEditor(sharedText = pendingShare.text.value)
@@ -702,6 +729,7 @@ private fun MainScaffold(
                     tabSwitch = tabSwitch,
                     openBackupActivityNonce = openBackupActivityNonce,
                     onConsumedOpenBackupActivity = onConsumedOpenBackupActivity,
+                    onOpenActivityCenter = onOpenActivityCenter,
                     onSwitchToGPhotos = onSwitchToGPhotos,
                     modifier = Modifier
                         .fillMaxSize()
@@ -809,8 +837,8 @@ private fun WorkspaceTopSwitcherBar(
     onSyncTeleDrive: () -> Unit,
     onSyncLumen: () -> Unit,
     backdrop: GlassBackdrop?,
-    liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit, (AppWorkspace) -> Unit) -> Unit)?,
-    onOpenBackupActivity: (AppWorkspace) -> Unit
+    liveAlertPill: (@Composable (AppWorkspace, (AppWorkspace) -> Unit, (AppWorkspace, BackupActivityTab) -> Unit) -> Unit)?,
+    onOpenBackupActivity: (AppWorkspace, BackupActivityTab) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     // The upload dot only exists while a workspace is uploading; when nothing is running the
@@ -1122,4 +1150,3 @@ internal fun navigateTopLevel(
 private const val BAR_SLIDE_MS = 450
 
 private const val NAV_READY_TIMEOUT_MS = 5_000L
-private const val NAV_READY_POLL_MS = 50L

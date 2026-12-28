@@ -1,6 +1,8 @@
 package com.drdisagree.teledrive.presentation.transfer
 
 import android.content.Context
+import android.content.Intent
+import com.reiux.lumen.notification.InternalWorkRegistry
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.transfer.TransferScheduler
 import com.drdisagree.teledrive.domain.model.DriveFile
@@ -32,6 +34,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -101,12 +105,24 @@ class GPhotosUploadEngine(
 
     @Volatile private var paused = false
     @Volatile private var cancelled = false
-    @Volatile private var pausedUploadQueue = false
     @Volatile private var activeDownloadTaskId: String? = null
     private val cancelledItems = ConcurrentHashMap.newKeySet<String>()
+    private val pausedItems = ConcurrentHashMap.newKeySet<String>()
     private val uploadItemIds = ConcurrentHashMap<String, String>()
+    private val itemDownloadTaskIds = ConcurrentHashMap<String, String>()
     /** Local copies by drive file id, kept across runs so a retry does not re-download. */
     private val knownLocal = ConcurrentHashMap<String, String>()
+    /** Subset of [knownLocal] paths downloaded by this engine (safe to delete after upload). */
+    private val tempOwnedPaths = ConcurrentHashMap.newKeySet<String>()
+    private val internalDownloadTaskIds = ConcurrentHashMap.newKeySet<String>()
+    private val _internalTransferIds = MutableStateFlow<Set<String>>(emptySet())
+    val internalTransferIdsFlow: StateFlow<Set<String>> = _internalTransferIds.asStateFlow()
+
+    private data class ReadyItem(
+        val driveFile: DriveFile,
+        val localFile: File,
+        val tempOwned: Boolean
+    )
     private var lastAlbumKey: String? = null
     private var lastAlbumTitle: String? = null
     private var lastAccountEmail: String? = null
@@ -124,7 +140,10 @@ class GPhotosUploadEngine(
         paused = false
         cancelled = false
         cancelledItems.clear()
+        pausedItems.clear()
         uploadItemIds.clear()
+        itemDownloadTaskIds.clear()
+        activeDownloadTaskId = null
         lastAlbumKey = albumKey
         lastAlbumTitle = albumNickname
         lastAccountEmail = account.email
@@ -140,30 +159,46 @@ class GPhotosUploadEngine(
                 finish()
             }
         }
+        startCopyService()
         return true
+    }
+
+    private fun startCopyService() {
+        runCatching {
+            androidx.core.content.ContextCompat.startForegroundService(
+                context,
+                Intent(context, GPhotosUploadCopyService::class.java)
+            )
+        }
     }
 
     fun togglePause() {
         if (!isRunning) return
         paused = !paused
         _state.update { it.copy(run = it.run?.copy(paused = paused)) }
+        val dlIds = itemDownloadTaskIds.values.toSet() + listOfNotNull(activeDownloadTaskId)
+        val ulIds = uploadItemIds.values.toSet()
         if (paused) {
-            uploadRepository.pauseQueue()
-            pausedUploadQueue = true
-            activeDownloadTaskId?.let { id ->
-                scope.launch { runCatching { transferRepository.pause(id) } }
+            // Pause only this copy's items; the regular G-photos backup queue keeps running.
+            ulIds.forEach { id -> uploadRepository.pauseItem(id) }
+            if (dlIds.isNotEmpty()) {
+                scope.launch { dlIds.forEach { id -> runCatching { transferRepository.pause(id) } } }
             }
         } else {
-            activeDownloadTaskId?.let { id ->
+            if (dlIds.isNotEmpty()) {
                 scope.launch {
-                    runCatching { transferRepository.resume(id) }
-                    runCatching { transferScheduler.kick(settingsRepository.preferences.first().allowMeteredTransfers) }
+                    dlIds.forEach { id -> runCatching { transferRepository.resume(id) } }
+                    runCatching { transferScheduler.kickDeferred(settingsRepository.preferences.first().allowMeteredTransfers) }
                 }
             }
-            accountRepository.selectedAccount.value?.let {
-                uploadRepository.resumeQueue(it, storageSaver = false)
+            val account = accountRepository.selectedAccount.value
+            if (account != null) {
+                uploadRepository.resumePausedItems(
+                    itemIds = ulIds,
+                    account = account,
+                    storageSaver = false
+                )
             }
-            pausedUploadQueue = false
         }
         scope.launch { persist() }
     }
@@ -173,11 +208,11 @@ class GPhotosUploadEngine(
         if (paused) return
         if (isRunning) {
             scope.launch {
-                runCatching { transferScheduler.kick(settingsRepository.preferences.first().allowMeteredTransfers) }
+                runCatching { transferScheduler.kickDeferred(settingsRepository.preferences.first().allowMeteredTransfers) }
                 accountRepository.selectedAccount.value?.let { acc ->
                     uploadRepository.onNetworkRestored()
                     if (uploadItemIds.isNotEmpty() && !uploadRepository.isUploading.value) {
-                        uploadRepository.startQueue(acc, storageSaver = false, useQuota = false)
+                        uploadRepository.startInternalQueue(acc, storageSaver = false, useQuota = false)
                     }
                 }
             }
@@ -187,17 +222,74 @@ class GPhotosUploadEngine(
     fun cancel() {
         if (!isRunning) return
         cancelled = true
-        uploadRepository.cancelItems(uploadItemIds.values.toSet())
-        uploadItemIds.clear()
+        val dlIds = itemDownloadTaskIds.values.toSet() + listOfNotNull(activeDownloadTaskId)
+        val ulIds = uploadItemIds.values.toSet()
+        if (ulIds.isNotEmpty()) {
+            uploadRepository.cancelItems(ulIds)
+        }
+        if (dlIds.isNotEmpty()) {
+            scope.launch(NonCancellable) {
+                dlIds.forEach { id -> runCatching { transferRepository.cancel(id) } }
+            }
+        }
         clearStore()
         job?.cancel()
     }
 
+    fun isInternalTransfer(id: String): Boolean = internalDownloadTaskIds.contains(id)
+
+    fun internalTransferIdsSnapshot(): Set<String> = internalDownloadTaskIds.toSet()
+
+    fun togglePauseItem(key: String) {
+        if (pausedItems.remove(key)) {
+            itemDownloadTaskIds[key]?.let { id ->
+                scope.launch {
+                    runCatching { transferRepository.resume(id) }
+                    runCatching { transferScheduler.kickDeferred(settingsRepository.preferences.first().allowMeteredTransfers) }
+                }
+            }
+            uploadItemIds[key]?.let { id ->
+                accountRepository.selectedAccount.value?.let { acc ->
+                    uploadRepository.resumeItem(id, acc, storageSaver = false, useQuota = false)
+                }
+            }
+            updateItem(key) { row ->
+                row.copy(
+                    downloadStage = if (row.downloadStage == CopyStage.PAUSED) CopyStage.DOWNLOADING else row.downloadStage,
+                    uploadStage = if (row.uploadStage == CopyStage.PAUSED) CopyStage.QUEUED else row.uploadStage
+                )
+            }
+        } else {
+            pausedItems.add(key)
+            itemDownloadTaskIds[key]?.let { id ->
+                scope.launch { runCatching { transferRepository.pause(id) } }
+            }
+            uploadItemIds[key]?.let { id ->
+                uploadRepository.pauseItem(id)
+            }
+            updateItem(key) { row ->
+                row.copy(
+                    downloadStage = if (row.downloadStage == CopyStage.DOWNLOADING || row.downloadStage == CopyStage.QUEUED) CopyStage.PAUSED else row.downloadStage,
+                    uploadStage = if (row.uploadStage == CopyStage.UPLOADING || row.uploadStage == CopyStage.QUEUED) CopyStage.PAUSED else row.uploadStage,
+                    downloadSpeed = 0L,
+                    uploadSpeed = 0L
+                )
+            }
+        }
+        scope.launch { persist() }
+    }
+
     fun cancelItem(key: String) {
         cancelledItems.add(key)
+        pausedItems.remove(key)
+        itemDownloadTaskIds.remove(key)?.let { id ->
+            if (activeDownloadTaskId == id) activeDownloadTaskId = null
+            scope.launch(NonCancellable) { runCatching { transferRepository.cancel(id) } }
+        }
         uploadItemIds.remove(key)?.let { id ->
             uploadRepository.cancelItems(setOf(id))
         }
+        deleteTempIfOwned(key)
         updateItem(key) { row ->
             row.copy(
                 downloadStage = if (row.downloadStage.isTerminal) row.downloadStage else CopyStage.CANCELLED,
@@ -221,6 +313,16 @@ class GPhotosUploadEngine(
         if (isRunning) return
         _state.update { it.copy(run = null) }
         clearStore()
+    }
+
+    /** Clears finished copy-to-G-photos history and (when idle) dismisses the finished run. */
+    fun clearHistory() {
+        if (isRunning) {
+            _state.update { it.copy(history = emptyList()) }
+        } else {
+            _state.update { GPhotosCopyUiState() }
+            clearStore()
+        }
     }
 
     // ---------------------------------------------------------------------------------------
@@ -254,57 +356,143 @@ class GPhotosUploadEngine(
         }
         persist()
 
-        // Enqueue as each file becomes local, then wait for the uploads at the end: the
-        // G-photos upload workers can then run several files in parallel.
-        val queued = mutableListOf<Pair<DriveFile, File>>()
-        for (driveFile in files) {
-            if (cancelled) break
-            if (cancelledItems.contains(driveFile.id)) continue
-            val local = try {
-                prepareLocal(driveFile)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                LumenLogger.w(TAG) { "Failed to prepare ${driveFile.name}: ${e.message}" }
-                updateItem(driveFile.id) {
-                    it.copy(downloadStage = CopyStage.FAILED, error = e.message)
-                }
-                null
-            }
-            if (local == null) continue
-            uploadRepository.enqueueFiles(
-                files = listOf(local),
-                account = account,
-                storageSaver = false,
-                targetAlbumMode = if (albumKey != null) {
-                    AlbumTargetMode.CUSTOM_NAME
-                } else {
-                    AlbumTargetMode.NONE
-                },
-                customAlbumName = albumKey,
-                customAlbumNickname = albumNickname
-            )
-            uploadRepository.queue.value
-                .firstOrNull {
-                    it.filePath == local.absolutePath ||
-                        it.originalFilePath == local.absolutePath
-                }
-                ?.let { queueItem ->
-                    uploadItemIds[driveFile.id] = queueItem.id
-                    updateItem(driveFile.id) {
-                        it.copy(uploadStage = CopyStage.UPLOADING, uploadTotal = local.length())
-                    }
-                    persist()
-                }
-            queued += driveFile to local
-        }
+        // Rendezvous channel overlaps the next TeleDrive download with the current G-photos
+        // upload while keeping at most two in-flight files on disk (1 downloading + 1 uploading).
+        val channel = Channel<ReadyItem>(capacity = Channel.RENDEZVOUS)
+        coroutineScope {
+            val downloader = launch {
+                try {
+                    for (driveFile in files) {
+                        if (cancelled) break
+                        if (cancelledItems.contains(driveFile.id)) continue
+                        while (paused && !cancelled && !cancelledItems.contains(driveFile.id)) {
+                            delay(POLL_MS)
+                        }
+                        if (cancelled) break
+                        if (cancelledItems.contains(driveFile.id)) continue
 
-        for ((driveFile, local) in queued) {
-            val uploaded = awaitUpload(driveFile.id, local, account)
-            if (uploaded && knownLocal[driveFile.id] == local.absolutePath) {
-                runCatching { local.delete() }
-                knownLocal.remove(driveFile.id)
+                        val ready = try {
+                            prepareLocal(driveFile)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            LumenLogger.w(TAG) { "Failed to prepare ${driveFile.name}: ${e.message}" }
+                            updateItem(driveFile.id) {
+                                it.copy(
+                                    downloadStage = CopyStage.FAILED,
+                                    downloadSpeed = 0L,
+                                    error = e.message
+                                )
+                            }
+                            null
+                        } ?: continue
+
+                        if (cancelled || cancelledItems.contains(driveFile.id)) {
+                            if (ready.tempOwned) deleteTempIfOwned(driveFile.id)
+                            continue
+                        }
+                        // Backpressure: waits until the uploader takes the previous file, so we
+                        // never fill storage with dozens of queued temp downloads.
+                        channel.send(ready)
+                    }
+                } finally {
+                    channel.close()
+                }
             }
+
+            val uploader = launch {
+                for (ready in channel) {
+                    val driveFile = ready.driveFile
+                    val local = ready.localFile
+                    if (cancelled || cancelledItems.contains(driveFile.id)) {
+                        if (ready.tempOwned) deleteTempIfOwned(driveFile.id)
+                        continue
+                    }
+                    while (paused && !cancelled && !cancelledItems.contains(driveFile.id)) {
+                        updateItem(driveFile.id) {
+                            if (it.uploadStage.isTerminal || it.uploadStage == CopyStage.PAUSED) it
+                            else it.copy(uploadStage = CopyStage.PAUSED, uploadSpeed = 0L)
+                        }
+                        delay(POLL_MS)
+                    }
+                    if (cancelled || cancelledItems.contains(driveFile.id)) {
+                        if (ready.tempOwned) deleteTempIfOwned(driveFile.id)
+                        continue
+                    }
+
+                    val existingIds = uploadRepository.queue.value.mapTo(hashSetOf()) { it.id }
+                    uploadRepository.enqueueFiles(
+                        files = listOf(local),
+                        account = account,
+                        storageSaver = false,
+                        targetAlbumMode = if (albumKey != null) {
+                            AlbumTargetMode.CUSTOM_NAME
+                        } else {
+                            AlbumTargetMode.NONE
+                        },
+                        customAlbumName = albumKey,
+                        customAlbumNickname = albumNickname,
+                        internalTransfer = true
+                    )
+                    // Prefer a newly inserted queue item so we never rebind to a stale finished row.
+                    val queueSnapshot = uploadRepository.queue.value
+                    val queueItem = queueSnapshot.lastOrNull {
+                        it.id !in existingIds && (
+                            it.filePath == local.absolutePath ||
+                                it.originalFilePath == local.absolutePath
+                            )
+                    } ?: queueSnapshot.lastOrNull {
+                        !it.status.let { s -> s == UploadStatus.COMPLETED || s == UploadStatus.SKIPPED } && (
+                            it.filePath == local.absolutePath ||
+                                it.originalFilePath == local.absolutePath
+                            )
+                    } ?: queueSnapshot.lastOrNull {
+                        it.filePath == local.absolutePath ||
+                            it.originalFilePath == local.absolutePath
+                    }
+                    if (queueItem != null) {
+                        uploadItemIds[driveFile.id] = queueItem.id
+                        InternalWorkRegistry.hideUploadItem(queueItem.id)
+                        if (cancelled || cancelledItems.contains(driveFile.id)) {
+                            uploadItemIds.remove(driveFile.id)
+                            uploadRepository.cancelItems(setOf(queueItem.id))
+                            if (ready.tempOwned) deleteTempIfOwned(driveFile.id)
+                            continue
+                        }
+                        if (paused || pausedItems.contains(driveFile.id)) {
+                            uploadRepository.pauseItem(queueItem.id)
+                        }
+                        updateItem(driveFile.id) {
+                            it.copy(
+                                uploadStage = if (paused || pausedItems.contains(driveFile.id)) {
+                                    CopyStage.PAUSED
+                                } else {
+                                    CopyStage.UPLOADING
+                                },
+                                uploadTotal = local.length().takeIf { len -> len > 0L } ?: it.uploadTotal
+                            )
+                        }
+                        persist()
+                    }
+                    val uploaded = awaitUpload(driveFile.id, local, account)
+                    if (uploaded && ready.tempOwned) {
+                        deleteTempIfOwned(driveFile.id)
+                    } else if ((cancelled || cancelledItems.contains(driveFile.id)) && ready.tempOwned) {
+                        deleteTempIfOwned(driveFile.id)
+                    }
+                }
+            }
+
+            downloader.join()
+            uploader.join()
+        }
+    }
+
+    private fun deleteTempIfOwned(key: String) {
+        val path = knownLocal[key] ?: return
+        if (tempOwnedPaths.remove(path)) {
+            runCatching { File(path).delete() }
+            knownLocal.remove(key, path)
         }
     }
 
@@ -322,14 +510,15 @@ class GPhotosUploadEngine(
     }
 
     /** Makes the file local, downloading it through the transfer queue when needed. */
-    private suspend fun prepareLocal(driveFile: DriveFile): File? {
+    private suspend fun prepareLocal(driveFile: DriveFile): ReadyItem? {
+        if (cancelled || cancelledItems.contains(driveFile.id)) return null
         knownLocal[driveFile.id]?.let(::File)?.takeIf { it.isFile }?.let { known ->
             markLocal(driveFile.id, known)
-            return known
+            return ReadyItem(driveFile, known, tempOwned = known.absolutePath in tempOwnedPaths)
         }
         driveFile.localPath?.let(::File)?.takeIf { it.isFile }?.let { existing ->
             markLocal(driveFile.id, existing)
-            return existing
+            return ReadyItem(driveFile, existing, tempOwned = false)
         }
         if (driveFile.sizeBytes > 0L) {
             val check = TransferPreflight.evaluate(
@@ -341,24 +530,56 @@ class GPhotosUploadEngine(
                 throw IllegalStateException(check.message)
             }
         }
-        updateItem(driveFile.id) { it.copy(downloadStage = CopyStage.DOWNLOADING) }
+        updateItem(driveFile.id) {
+            it.copy(
+                downloadStage = if (paused || pausedItems.contains(driveFile.id)) {
+                    CopyStage.PAUSED
+                } else {
+                    CopyStage.DOWNLOADING
+                }
+            )
+        }
         var attempt = 0
+        var lastTaskId: String? = null
         while (true) {
-            if (transferRepository.enqueueDownload(driveFile.id) is AppResult.Failure) {
+            if (cancelled || cancelledItems.contains(driveFile.id)) return null
+            while ((paused || pausedItems.contains(driveFile.id)) &&
+                !cancelled && !cancelledItems.contains(driveFile.id)
+            ) {
+                delay(POLL_MS)
+            }
+            if (cancelled || cancelledItems.contains(driveFile.id)) return null
+            val enqueueResult = transferRepository.enqueueDownload(driveFile.id)
+            if (enqueueResult is AppResult.Failure) {
                 if (attempt == 0) {
                     throw IllegalStateException("Could not queue the download of ${driveFile.name}")
                 }
                 return null
             }
-            val local = awaitDownload(driveFile.id)
+            val expectedTaskId = (enqueueResult as AppResult.Success).value
+            // Register immediately before Room polls so this task never leaks into Downloading UI.
+            itemDownloadTaskIds[driveFile.id] = expectedTaskId
+            activeDownloadTaskId = expectedTaskId
+            if (internalDownloadTaskIds.add(expectedTaskId)) {
+                _internalTransferIds.value = internalDownloadTaskIds.toSet()
+            }
+            val local = awaitDownload(driveFile.id, expectedTaskId, ignoredTaskId = lastTaskId)
+            itemDownloadTaskIds.remove(driveFile.id, expectedTaskId)
+            if (activeDownloadTaskId == expectedTaskId) activeDownloadTaskId = null
             if (local != null) {
                 knownLocal[driveFile.id] = local.absolutePath
-                return local
+                tempOwnedPaths.add(local.absolutePath)
+                return ReadyItem(driveFile, local, tempOwned = true)
             }
+            lastTaskId = expectedTaskId
             if (cancelled || cancelledItems.contains(driveFile.id) || !retryUntilDone()) return null
             attempt++
             updateItem(driveFile.id) {
-                it.copy(downloadStage = CopyStage.QUEUED, error = "Retrying ($attempt)…")
+                it.copy(
+                    downloadStage = CopyStage.QUEUED,
+                    downloadSpeed = 0L,
+                    error = "Retrying ($attempt)…"
+                )
             }
             delay(retryDelayMs(attempt))
         }
@@ -376,40 +597,60 @@ class GPhotosUploadEngine(
     }
 
     /** Waits for the queued TeleDrive download and returns the local path it produced. */
-    private suspend fun awaitDownload(fileId: String): File? {
+    private suspend fun awaitDownload(
+        fileId: String,
+        expectedTaskId: String,
+        ignoredTaskId: String?
+    ): File? {
         val startedAt = System.currentTimeMillis()
         var lastProgressAt = startedAt
         var lastBytes = -1L
         var sawTask = false
         while (true) {
-            if (cancelled || cancelledItems.contains(fileId)) return null
+            if (cancelled || cancelledItems.contains(fileId)) {
+                runCatching { transferRepository.cancel(expectedTaskId) }
+                return null
+            }
             val task = transferRepository.latestForFile(fileId)
-            if (task != null) {
+            if (task != null && (task.id == expectedTaskId || task.id != ignoredTaskId)) {
                 sawTask = true
                 activeDownloadTaskId = task.id
+                itemDownloadTaskIds[fileId] = task.id
+                if (internalDownloadTaskIds.add(task.id)) {
+                    _internalTransferIds.value = internalDownloadTaskIds.toSet()
+                }
                 val now = System.currentTimeMillis()
-                if (task.transferredBytes > lastBytes) {
+                val pausedNow = paused || pausedItems.contains(fileId)
+                if (pausedNow) {
+                    lastProgressAt = now
+                } else if (task.transferredBytes > lastBytes) {
                     lastBytes = task.transferredBytes
                     lastProgressAt = now
                 }
-                if (paused && task.state == TransferState.RUNNING) {
+                if (pausedNow && (task.state == TransferState.RUNNING || task.state == TransferState.QUEUED)) {
                     runCatching { transferRepository.pause(task.id) }
                 }
-                if (!paused && task.state == TransferState.PAUSED) {
+                if (!pausedNow && task.state == TransferState.PAUSED) {
                     runCatching { transferRepository.resume(task.id) }
-                    runCatching { transferScheduler.kick(settingsRepository.preferences.first().allowMeteredTransfers) }
+                    runCatching { transferScheduler.kickDeferred(settingsRepository.preferences.first().allowMeteredTransfers) }
                 }
+                val isTerminalOrPaused = task.state == TransferState.COMPLETED ||
+                    task.state == TransferState.FAILED ||
+                    task.state == TransferState.CANCELLED ||
+                    task.state == TransferState.PAUSED ||
+                    pausedNow
                 updateItem(fileId) { row ->
                     row.copy(
                         downloadStage = when (task.state) {
                             TransferState.COMPLETED -> CopyStage.COMPLETED
                             TransferState.FAILED, TransferState.CANCELLED -> CopyStage.FAILED
                             TransferState.PAUSED -> CopyStage.PAUSED
-                            else -> CopyStage.DOWNLOADING
+                            else -> if (pausedNow) CopyStage.PAUSED else CopyStage.DOWNLOADING
                         },
                         downloadedBytes = task.transferredBytes,
                         downloadTotal = task.sizeBytes.takeIf { it > 0L } ?: row.downloadTotal,
-                        downloadSpeed = task.speedBytesPerSecond
+                        downloadSpeed = if (isTerminalOrPaused) 0L else task.speedBytesPerSecond,
+                        error = if (task.state == TransferState.RUNNING) null else row.error
                     )
                 }
                 when (task.state) {
@@ -418,6 +659,7 @@ class GPhotosUploadEngine(
                         // The file row is updated right after the transfer completes.
                         val deadline = System.currentTimeMillis() + LOCAL_PATH_GRACE_MS
                         while (System.currentTimeMillis() < deadline) {
+                            if (cancelled || cancelledItems.contains(fileId)) return null
                             val path = fileRepository.filesByIds(listOf(fileId))
                                 .firstOrNull()
                                 ?.localPath
@@ -428,8 +670,8 @@ class GPhotosUploadEngine(
                     }
 
                     TransferState.FAILED, TransferState.CANCELLED -> return null
-                    else -> if (now - lastProgressAt > DOWNLOAD_STALL_MS) {
-                        transferScheduler.kick(
+                    else -> if (!pausedNow && now - lastProgressAt > DOWNLOAD_STALL_MS) {
+                        transferScheduler.kickDeferred(
                             settingsRepository.preferences.first().allowMeteredTransfers
                         )
                         lastProgressAt = now
@@ -447,35 +689,77 @@ class GPhotosUploadEngine(
         var attempt = 0
         var albumAttempts = 0
         var lastBytes = -1L
-        var lastProgressAt = System.currentTimeMillis()
+        var lastByteSampleAt = System.currentTimeMillis()
+        var smoothedSpeed = 0L
+        var lastProgressAt = lastByteSampleAt
         var lastHealAt = 0L
         while (true) {
             if (cancelled || cancelledItems.contains(key)) return false
-            val item = uploadRepository.queue.value
-                .firstOrNull {
+            val trackedId = uploadItemIds[key]
+            val queue = uploadRepository.queue.value
+            val item = (trackedId?.let { id -> queue.firstOrNull { it.id == id } })
+                ?: queue.lastOrNull {
                     it.filePath == local.absolutePath ||
                         it.originalFilePath == local.absolutePath
                 }
             if (item != null) {
+                val now = System.currentTimeMillis()
+                val pausedNow = paused || pausedItems.contains(key)
+                // Read live byte progress map so progress bar & speed update smoothly before persistence.
+                val liveBytes = (uploadRepository.uploadProgressBytes.value[item.id] ?: item.bytesUploaded)
+                    .coerceAtLeast(item.bytesUploaded)
+                    .let { if (item.fileSize > 0L) it.coerceIn(0L, item.fileSize) else it }
+                if (pausedNow || item.status != UploadStatus.UPLOADING) {
+                    smoothedSpeed = 0L
+                    lastByteSampleAt = now
+                    if (pausedNow) lastProgressAt = now
+                } else if (liveBytes > lastBytes) {
+                    val dtMs = (now - lastByteSampleAt).coerceAtLeast(1L)
+                    if (lastBytes >= 0L) {
+                        val instant = ((liveBytes - lastBytes) * 1000L) / dtMs
+                        smoothedSpeed = if (smoothedSpeed == 0L) instant else (smoothedSpeed * 3 + instant) / 4
+                    }
+                    lastBytes = liveBytes
+                    lastByteSampleAt = now
+                    lastProgressAt = now
+                }
+                val isTerminalOrPaused = pausedNow ||
+                    item.status == UploadStatus.COMPLETED ||
+                    item.status == UploadStatus.SKIPPED ||
+                    item.status == UploadStatus.FAILED ||
+                    item.status == UploadStatus.STOPPED
                 updateItem(key) { row ->
                     row.copy(
                         uploadStage = when (item.status) {
                             UploadStatus.COMPLETED, UploadStatus.SKIPPED -> CopyStage.COMPLETED
-                            UploadStatus.FAILED, UploadStatus.STOPPED -> CopyStage.FAILED
-                            UploadStatus.QUEUED -> CopyStage.QUEUED
-                            else -> CopyStage.UPLOADING
+                            UploadStatus.FAILED -> CopyStage.FAILED
+                            UploadStatus.STOPPED -> {
+                                if (pausedNow) CopyStage.PAUSED else CopyStage.FAILED
+                            }
+                            UploadStatus.QUEUED -> {
+                                if (pausedNow) CopyStage.PAUSED else CopyStage.QUEUED
+                            }
+                            else -> {
+                                if (pausedNow) CopyStage.PAUSED else CopyStage.UPLOADING
+                            }
                         },
-                        uploadedBytes = item.bytesUploaded,
+                        uploadedBytes = if (item.status == UploadStatus.COMPLETED || item.status == UploadStatus.SKIPPED) {
+                            item.fileSize.takeIf { it > 0L } ?: liveBytes
+                        } else {
+                            liveBytes
+                        },
                         uploadTotal = item.fileSize.takeIf { it > 0L } ?: row.uploadTotal,
+                        uploadSpeed = if (isTerminalOrPaused) 0L else smoothedSpeed,
                         uploadState = item.status.name,
-                        error = item.error
+                        error = if (item.status == UploadStatus.UPLOADING) null else item.error
                     )
                 }
-                val now = System.currentTimeMillis()
-                if (item.bytesUploaded > lastBytes) {
-                    lastBytes = item.bytesUploaded
-                    lastProgressAt = now
-                } else if (now - lastProgressAt > UPLOAD_HEAL_AFTER_MS &&
+                if (!pausedNow &&
+                    item.status != UploadStatus.COMPLETED &&
+                    item.status != UploadStatus.SKIPPED &&
+                    item.status != UploadStatus.FAILED &&
+                    item.status != UploadStatus.STOPPED &&
+                    now - lastProgressAt > UPLOAD_HEAL_AFTER_MS &&
                     now - lastHealAt > UPLOAD_HEAL_AFTER_MS
                 ) {
                     // Either the queue reports idle while the item stays claimed (its worker
@@ -489,15 +773,26 @@ class GPhotosUploadEngine(
                             "Upload ${item.id} not moving (queueIdle=$queueIdle), restarting it"
                         }
                         uploadRepository.requeueItems(setOf(item.id))
-                        uploadRepository.startQueue(account, storageSaver = false, useQuota = false)
+                        uploadRepository.startInternalQueue(account, storageSaver = false, useQuota = false)
                     }
                 }
                 when (item.status) {
                     UploadStatus.COMPLETED, UploadStatus.SKIPPED -> return true
                     UploadStatus.FAILED, UploadStatus.STOPPED -> {
+                        if (pausedNow) {
+                            updateItem(key) {
+                                if (it.uploadStage != CopyStage.PAUSED) {
+                                    it.copy(uploadStage = CopyStage.PAUSED, uploadSpeed = 0L)
+                                } else {
+                                    it
+                                }
+                            }
+                            delay(POLL_MS)
+                            continue
+                        }
                         val albumGone = item.error?.contains("Album not found") == true ||
-                                item.error?.contains("album no longer exists", ignoreCase = true) == true ||
-                                item.error?.contains("Failed to create album", ignoreCase = true) == true
+                            item.error?.contains("album no longer exists", ignoreCase = true) == true ||
+                            item.error?.contains("Failed to create album", ignoreCase = true) == true
                         if (albumGone && albumAttempts >= MAX_ALBUM_RETRIES) return false
                         if (cancelled ||
                             cancelledItems.contains(key) ||
@@ -508,9 +803,13 @@ class GPhotosUploadEngine(
                         if (albumGone) albumAttempts++
                         attempt++
                         uploadRepository.retryFailedItems(setOf(item.id))
-                        uploadRepository.startQueue(account, storageSaver = false, useQuota = false)
+                        uploadRepository.startInternalQueue(account, storageSaver = false, useQuota = false)
                         updateItem(key) {
-                            it.copy(uploadStage = CopyStage.QUEUED, error = "Retrying ($attempt)…")
+                            it.copy(
+                                uploadStage = CopyStage.QUEUED,
+                                uploadSpeed = 0L,
+                                error = "Retrying ($attempt)…"
+                            )
                         }
                         delay(retryDelayMs(attempt))
                         continue
@@ -518,7 +817,7 @@ class GPhotosUploadEngine(
 
                     else -> Unit
                 }
-            } else if (uploadItemIds[key] != null) {
+            } else if (trackedId != null) {
                 // Removed from the queue (cancelled from the card).
                 return false
             }
@@ -534,12 +833,12 @@ class GPhotosUploadEngine(
 
     private suspend fun finish() {
         withContext(NonCancellable) {
-            // Never leave the shared upload queue paused because of this copy.
-            if (pausedUploadQueue) {
-                pausedUploadQueue = false
-                accountRepository.selectedAccount.value?.let {
-                    runCatching { uploadRepository.resumeQueue(it, storageSaver = false) }
-                }
+            if (cancelled) {
+                val dlIds = itemDownloadTaskIds.values.toSet() + listOfNotNull(activeDownloadTaskId)
+                dlIds.forEach { id -> runCatching { transferRepository.cancel(id) } }
+                val ulIds = uploadItemIds.values.toSet()
+                if (ulIds.isNotEmpty()) uploadRepository.cancelItems(ulIds)
+                knownLocal.keys.toList().forEach { key -> deleteTempIfOwned(key) }
             }
             val finishedAt = System.currentTimeMillis()
             _state.update { state ->
@@ -594,6 +893,7 @@ class GPhotosUploadEngine(
             paused = false
             cancelled = false
             activeDownloadTaskId = null
+            itemDownloadTaskIds.clear()
             cancelledItems.clear()
             uploadItemIds.clear()
         }
@@ -674,7 +974,10 @@ class GPhotosUploadEngine(
             val localPath = if (row.isNull("localPath")) null else row.optString("localPath").takeIf { it.isNotEmpty() }
             val uploadId = if (row.isNull("uploadItemId")) null else row.optString("uploadItemId").takeIf { it.isNotEmpty() }
             if (localPath != null) knownLocal[key] = localPath
-            if (uploadId != null) uploadItemIds[key] = uploadId
+            if (uploadId != null) {
+                uploadItemIds[key] = uploadId
+                InternalWorkRegistry.hideUploadItem(uploadId)
+            }
             val dl = runCatching { CopyStage.valueOf(row.getString("downloadStage")) }.getOrDefault(CopyStage.QUEUED)
             val ul = runCatching { CopyStage.valueOf(row.getString("uploadStage")) }.getOrDefault(CopyStage.QUEUED)
             restoredItems += CopyItemUi(
@@ -707,6 +1010,17 @@ class GPhotosUploadEngine(
                 items = restoredItems
             )
         )
+        if (unfinishedIds.isNotEmpty()) {
+            scope.launch {
+                var added = false
+                unfinishedIds.forEach { fileId ->
+                    runCatching { transferRepository.latestForFile(fileId) }.getOrNull()?.let { task ->
+                        if (internalDownloadTaskIds.add(task.id)) added = true
+                    }
+                }
+                if (added) _internalTransferIds.value = internalDownloadTaskIds.toSet()
+            }
+        }
         if (!userPaused) {
             scope.launch {
                 val loaded = accountRepository.accounts.value.takeIf { it.isNotEmpty() }
@@ -766,7 +1080,7 @@ class GPhotosUploadEngine(
 
     private companion object {
         const val TAG = "GPhotosUpload"
-        const val POLL_MS = 500L
+        const val POLL_MS = 250L
         const val FIRST_TASK_TIMEOUT_MS = 60_000L
         const val DOWNLOAD_STALL_MS = 120_000L
         const val LOCAL_PATH_GRACE_MS = 10_000L

@@ -84,6 +84,13 @@ data class CopyItemUi(
 /** Which way a copy run moves media. */
 enum class CopyDirection { TO_TELEDRIVE, TO_GPHOTOS, TO_DEVICE }
 
+/** The three isolated tabs inside the unified full-screen Activity center. */
+enum class BackupActivityTab(val label: String) {
+    UPLOADING("Uploading"),
+    DOWNLOADING("Downloading"),
+    COPYING("Copying")
+}
+
 /** One copy run: a selection or an album heading into one TeleDrive folder. */
 data class CopyRunUi(
     val id: Long = 0L,
@@ -123,8 +130,11 @@ data class CopyRunUi(
             .coerceIn(0, 100)
 
     val currentName: String?
-        get() = items.firstOrNull { it.uploadStage == CopyStage.UPLOADING }?.name
-            ?: items.firstOrNull { it.downloadStage == CopyStage.DOWNLOADING }?.name
+        get() = items.firstOrNull {
+            it.uploadStage == CopyStage.UPLOADING || it.uploadStage == CopyStage.PAUSED
+        }?.name ?: items.firstOrNull {
+            it.downloadStage == CopyStage.DOWNLOADING || it.downloadStage == CopyStage.PAUSED
+        }?.name
 
     val speed: Long
         get() = items.firstOrNull { it.uploadStage == CopyStage.UPLOADING }?.uploadSpeed
@@ -158,7 +168,10 @@ class GPhotosCopyController(
     val onCancel: () -> Unit,
     val onCancelItem: (String) -> Unit,
     val onRetryFailed: () -> Unit,
-    val onDismissRun: () -> Unit
+    val onDismissRun: () -> Unit,
+    val onClearHistory: () -> Unit = onDismissRun,
+    val onPauseResumeItem: (String) -> Unit = { _ -> onPauseResume() },
+    val internalTransferIds: StateFlow<Set<String>> = kotlinx.coroutines.flow.MutableStateFlow(emptySet())
 )
 
 val LocalGPhotosCopy = staticCompositionLocalOf<GPhotosCopyController?> { null }

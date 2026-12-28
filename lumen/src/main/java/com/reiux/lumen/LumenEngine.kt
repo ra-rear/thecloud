@@ -14,6 +14,7 @@ import com.reiux.lumen.data.repository.AccountRepository
 import com.reiux.lumen.data.repository.GPhotosDownloadRepository
 import com.reiux.lumen.data.repository.SettingsRepository
 import com.reiux.lumen.data.repository.UploadRepository
+import com.reiux.lumen.notification.UploadLiveAlert
 import com.reiux.lumen.service.BackgroundUploadWorker
 import com.reiux.lumen.service.MediaContentJobService
 import com.reiux.lumen.service.UploadForegroundService
@@ -93,6 +94,15 @@ class LumenEngine private constructor(private val appContext: Context) {
     fun trimGPhotosImageCache() {
         if (gphotosImageLoaderDelegate.isInitialized()) {
             gphotosImageLoader.memoryCache?.clear()
+        }
+    }
+
+    /** Trims G-photos memory cache to 50% when switching back to TeleDrive (keeps warm thumbnails). */
+    fun trimGPhotosImageCacheHalf() {
+        if (gphotosImageLoaderDelegate.isInitialized()) {
+            gphotosImageLoader.memoryCache?.let { cache ->
+                cache.trimToSize(cache.maxSize / 2)
+            }
         }
     }
 
@@ -200,22 +210,38 @@ class LumenEngine private constructor(private val appContext: Context) {
         }
 
         appScope.launch {
-            uploadRepository.isUploading.collectLatest { isUploading ->
-                if (isUploading) {
+            combine(
+                uploadRepository.isUploading,
+                uploadRepository.isPaused
+            ) { isUploading, isPaused -> isUploading to isPaused }
+                .distinctUntilChanged()
+                .collectLatest { (isUploading, isPaused) ->
+                    if (!isUploading) {
+                        startedFromBootBroadcast = false
+                        BackgroundUploadWorker.cancel(appContext)
+                        return@collectLatest
+                    }
+                    // While paused the running service (if any) keeps showing its paused
+                    // notification; resuming re-enters here so a service dismissed by
+                    // onTimeout / foreground start rejection can be started again.
+                    if (isPaused) return@collectLatest
                     kotlinx.coroutines.delay(150L)
-                    if (!uploadRepository.isUploading.value) return@collectLatest
+                    if (!uploadRepository.isUploading.value || uploadRepository.isPaused.value) {
+                        return@collectLatest
+                    }
+                    if (UploadLiveAlert.snapshot(appContext) == null) {
+                        // Copy runs own their own foreground service and card.
+                        BackgroundUploadWorker.cancel(appContext)
+                        return@collectLatest
+                    }
                     val notificationsEnabled = settingsRepository.settings.value.notificationsEnabled
                     val bootFgsBlockedOnApi35 = Build.VERSION.SDK_INT >= 35 && startedFromBootBroadcast
                     if (bootFgsBlockedOnApi35 || !notificationsEnabled) {
                         BackgroundUploadWorker.enqueue(appContext)
-                    } else {
+                    } else if (!UploadForegroundService.isRunning) {
                         UploadForegroundService.startOrUpdate(appContext)
                     }
-                } else {
-                    startedFromBootBroadcast = false
-                    BackgroundUploadWorker.cancel(appContext)
                 }
-            }
         }
 
         // Publish combined live status for in-app Dynamic Island / Status Chip
@@ -235,10 +261,24 @@ class LumenEngine private constructor(private val appContext: Context) {
                 val queue = values[3] as List<com.reiux.lumen.data.model.UploadItem>
                 val speed = values[4] as String?
                 val notice = values[5] as String?
-                if (!isUploading && !isPaused) {
+                val visibleQueue = queue.filterNot {
+                    com.reiux.lumen.notification.InternalWorkRegistry.isUploadItemHidden(it.id)
+                }
+                val visibleCurrent = current?.takeIf {
+                    !com.reiux.lumen.notification.InternalWorkRegistry.isUploadItemHidden(it.id)
+                }
+                val hasVisibleActive = visibleQueue.any {
+                    it.status == UploadStatus.QUEUED ||
+                        it.status == UploadStatus.HASHING ||
+                        it.status == UploadStatus.CHECKING ||
+                        it.status == UploadStatus.UPLOADING ||
+                        it.status == UploadStatus.COMMITTING ||
+                        (isPaused && it.status == UploadStatus.STOPPED)
+                }
+                if ((!isUploading && !isPaused) || !hasVisibleActive) {
                     null
                 } else {
-                    val activeQueue = queue.filter {
+                    val activeQueue = visibleQueue.filter {
                         it.status == UploadStatus.QUEUED ||
                             it.status == UploadStatus.HASHING ||
                             it.status == UploadStatus.CHECKING ||
@@ -250,16 +290,29 @@ class LumenEngine private constructor(private val appContext: Context) {
                     val done = activeQueue.count {
                         it.status == UploadStatus.COMPLETED || it.status == UploadStatus.SKIPPED
                     }
+                    val progressMap = uploadRepository.uploadProgressBytes.value
+                    val totalBytes = activeQueue.sumOf { it.fileSize.coerceAtLeast(0L) }
+                    val doneBytes = activeQueue.sumOf { item ->
+                        when (item.status) {
+                            UploadStatus.COMPLETED, UploadStatus.SKIPPED -> item.fileSize.coerceAtLeast(0L)
+                            UploadStatus.UPLOADING, UploadStatus.COMMITTING ->
+                                (progressMap[item.id] ?: item.bytesUploaded).coerceIn(0L, item.fileSize.coerceAtLeast(0L))
+                            else -> 0L
+                        }
+                    }
                     val total = activeQueue.size.coerceAtLeast(1)
-                    val pct = if (activeQueue.size == 1 && current != null && current.fileSize > 0L) {
-                        ((current.bytesUploaded * 100L) / current.fileSize).toInt().coerceIn(0, 100)
-                    } else {
-                        ((done.toFloat() / total.toFloat()) * 100f).toInt().coerceIn(0, 100)
+                    val pct = when {
+                        totalBytes > 0L -> ((doneBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                        activeQueue.size == 1 && visibleCurrent != null && visibleCurrent.fileSize > 0L -> {
+                            val uploaded = progressMap[visibleCurrent.id] ?: visibleCurrent.bytesUploaded
+                            ((uploaded * 100L) / visibleCurrent.fileSize).toInt().coerceIn(0, 100)
+                        }
+                        else -> ((done.toFloat() / total.toFloat()) * 100f).toInt().coerceIn(0, 100)
                     }
                     LumenLiveStatus(
                         isActive = isUploading,
                         isPaused = isPaused,
-                        currentFileName = current?.fileName,
+                        currentFileName = visibleCurrent?.fileName,
                         completedCount = done,
                         totalCount = activeQueue.size,
                         progressPercent = pct,
@@ -289,7 +342,8 @@ class LumenEngine private constructor(private val appContext: Context) {
     }
 
     fun cancelUploads() {
-        uploadRepository.cancelQueue()
+        // Cancel only the visible backup items; copy runs cancel through their own card.
+        uploadRepository.cancelVisibleItems()
         _liveStatus.value = null
     }
 

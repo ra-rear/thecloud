@@ -1,7 +1,11 @@
 package com.reiux.lumen.data.network
 
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -78,5 +82,139 @@ class GooglePhotosWebClientParserTest {
         assertEquals("https://lh3.googleusercontent.com/pw/AP1Test=w480-h480-c-no", video.gridThumbUrl(480))
         val empty = sampleVideo(thumb = "")
         assertFalse(GooglePhotosWebClient.buildFastStreamUrls(empty, GPhotosVideoQuality.AUTO).isNotEmpty())
+    }
+
+    @Test
+    fun parseStorageQuotaReadsValidAndRejectsInvalidPayloads() {
+        val payload = JSONArray().apply {
+            repeat(6) { put(JSONObject.NULL) }
+            put(
+                JSONArray().apply {
+                    put(91_200_000L)
+                    put(15_000_000_000L)
+                    put(0L)
+                    put(80_600_000L)
+                }
+            )
+        }
+        val parsed = GooglePhotosWebClient.parseStorageQuota(payload)
+        assertNotNull(parsed)
+        assertEquals(91_200_000L, parsed!!.totalUsedBytes)
+        assertEquals(15_000_000_000L, parsed.totalAvailableBytes)
+        assertEquals(80_600_000L, parsed.usedByPhotosBytes)
+
+        assertNull(GooglePhotosWebClient.parseStorageQuota(null))
+        assertNull(GooglePhotosWebClient.parseStorageQuota(JSONArray()))
+        val badAvail = JSONArray().apply {
+            repeat(6) { put(JSONObject.NULL) }
+            put(JSONArray().apply { put(100L); put(0L); put(0L); put(50L) })
+        }
+        assertNull(GooglePhotosWebClient.parseStorageQuota(badAvail))
+    }
+
+    @Test
+    fun countMediaPageItemsSplitsPhotosVideosDeduplicatesAndSumsInlineBytes() {
+        val photoRow = JSONArray().apply {
+            put("AF1QipPhoto1")
+            put(JSONArray().apply { put("https://lh3.example/p1"); put(4000); put(3000) })
+            put(1_700_000_000_000L)
+            put(
+                JSONObject().apply {
+                    put("318563170", JSONArray().apply {
+                        put(JSONArray().apply { put(0); put(2_500_000L); put(2) })
+                    })
+                }
+            )
+        }
+        val videoRow = JSONArray().apply {
+            put("AF1QipVideo1")
+            put(JSONArray().apply { put("https://lh3.example/v1"); put(1920); put(1080) })
+            put(1_700_000_001_000L)
+            put(
+                JSONObject().apply {
+                    put("76647426", JSONArray().apply { put(14_200L) })
+                    put("318563170", JSONArray().apply {
+                        put(JSONArray().apply { put(0); put(18_000_000L); put(2) })
+                    })
+                }
+            )
+        }
+        val duplicatePhoto = JSONArray().apply {
+            put("AF1QipPhoto1")
+            put(JSONArray())
+        }
+        val malformed = JSONArray().apply { put("") }
+        val page = JSONArray().apply {
+            put(photoRow)
+            put(videoRow)
+            put(duplicatePhoto)
+            put(malformed)
+            put(JSONObject.NULL)
+        }
+
+        val seen = HashSet<String>()
+        val delta = GooglePhotosWebClient.countMediaPageItems(page, seen)
+        assertEquals(1, delta.photos)
+        assertEquals(1, delta.videos)
+        assertEquals(2_500_000L, delta.photosBytes)
+        assertEquals(18_000_000L, delta.videosBytes)
+
+        // Second page containing same video key must not double-count.
+        val page2 = JSONArray().apply {
+            put(videoRow)
+            put(JSONArray().apply { put("AF1QipPhoto2"); put(JSONArray()) })
+        }
+        val delta2 = GooglePhotosWebClient.countMediaPageItems(page2, seen)
+        assertEquals(1, delta2.photos)
+        assertEquals(0, delta2.videos)
+        assertEquals(0L, delta2.photosBytes)
+        assertEquals(0L, delta2.videosBytes)
+    }
+
+    @Test
+    fun libraryCountsHelpersComputeTotalsAccurately() {
+        val counts = GPhotosLibraryCounts(
+            photosCount = 1200,
+            videosCount = 85,
+            archivedPhotosCount = 10,
+            archivedVideosCount = 2,
+            inlinePhotosBytes = 0L,
+            inlineVideosBytes = 0L,
+            isExact = true,
+            updatedAtMs = 1_700_000_000_000L
+        )
+        assertEquals(1285, counts.totalCount)
+        assertEquals(12, counts.archivedCount)
+        assertEquals(1297, counts.totalWithArchiveCount)
+        assertFalse(counts.hasInlineSizes)
+        assertFalse(counts.hasResumableCheckpoint)
+        assertTrue(counts.copy(inlineVideosBytes = 42L).hasInlineSizes)
+        assertTrue(counts.copy(isExact = false, resumeCursor = "cur_page_4").hasResumableCheckpoint)
+    }
+
+    @Test
+    fun parseDashboardPhotoSummaryExtractsEstimatesAndIgnoresUnrelatedPages() {
+        val approxHtml = """
+            <div>Google Photos</div><div><span>40,000+</span> photos</div>
+        """.trimIndent()
+        val approx = GooglePhotosWebClient.parseDashboardPhotoSummary(approxHtml)
+        assertNotNull(approx)
+        assertEquals(40_000, approx!!.photosCount)
+        assertTrue(approx.photosPlus)
+        assertNull(approx.videosCount)
+
+        val splitHtml = """
+            <a href="https://photos.google.com">Photos</a>
+            <div>12&nbsp;345 photos</div><div>89 videos</div>
+        """.trimIndent()
+        val split = GooglePhotosWebClient.parseDashboardPhotoSummary(splitHtml)
+        assertNotNull(split)
+        assertEquals(12_345, split!!.photosCount)
+        assertFalse(split.photosPlus)
+        assertEquals(89, split.videosCount)
+        assertFalse(split.videosPlus)
+
+        assertNull(GooglePhotosWebClient.parseDashboardPhotoSummary("<html><body>Sign in to Google</body></html>"))
+        assertNull(GooglePhotosWebClient.parseDashboardPhotoSummary(""))
     }
 }

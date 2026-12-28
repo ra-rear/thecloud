@@ -1,12 +1,14 @@
 ﻿package com.reiux.lumen.ui
 
 import android.content.Context
+import coil3.Extras
 import coil3.ImageLoader
 import coil3.decode.DataSource
 import coil3.decode.ImageSource
 import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
+import coil3.getExtra
 import coil3.memory.MemoryCache
 import coil3.request.Options
 import coil3.request.allowHardware
@@ -115,7 +117,9 @@ internal class GPhotosImageCache(
     }
 
     private fun fileFor(url: String): File {
-        val digest = md5.get()!!.digest(url.toByteArray()).also { md5.get()!!.reset() }
+        val hasher = md5.get() ?: MessageDigest.getInstance("MD5").also { md5.set(it) }
+        hasher.reset()
+        val digest = hasher.digest(url.toByteArray())
         val name = digest.joinToString("") { "%02x".format(it) }
         return File(dir, name)
     }
@@ -140,10 +144,16 @@ internal class GPhotosImageCache(
     }
 }
 
+/** Optional per-request extras so multi-account album covers use the owning account's cookies. */
+internal object GPhotosImageExtras {
+    val AccountEmail: Extras.Key<String?> = Extras.Key(default = null)
+}
+
 /** Loads G-photos image URLs with the account's web session and caches them on disk. */
 internal class AuthenticatedPhotosFetcher(
     private val url: String,
     private val webClient: GooglePhotosWebClient,
+    private val requestedEmail: String?,
     private val emailProvider: () -> String?,
     private val cache: GPhotosImageCache
 ) : Fetcher {
@@ -155,7 +165,7 @@ internal class AuthenticatedPhotosFetcher(
                 dataSource = DataSource.DISK
             )
         }
-        val email = emailProvider()
+        val email = requestedEmail?.takeIf { it.isNotBlank() } ?: emailProvider()
         val client = if (!email.isNullOrBlank()) webClient.httpClientFor(email) else OkHttpClient()
         val request = Request.Builder().url(url).get().build()
         client.newCall(request).execute().use { response ->
@@ -182,7 +192,8 @@ internal class AuthenticatedPhotosFetcher(
         override fun create(data: coil3.Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
             val raw = data.toString()
             if (!raw.startsWith("https://") && !raw.startsWith("http://")) return null
-            return AuthenticatedPhotosFetcher(raw, webClient, emailProvider, cache)
+            val requested = options.getExtra(GPhotosImageExtras.AccountEmail)
+            return AuthenticatedPhotosFetcher(raw, webClient, requested, emailProvider, cache)
         }
     }
 }
@@ -201,7 +212,7 @@ internal fun buildGPhotosImageLoader(
                 .build()
         }
         .allowHardware(true)
-        .crossfade(120)
+        .crossfade(160)
         .components {
             add(AuthenticatedPhotosFetcher.Factory(webClient, emailProvider, cache))
         }

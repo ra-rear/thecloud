@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * Lightweight state for G-photos "Save to device" (download) operations.
  *
  * The upload queue has [LumenEngine.liveStatus]; downloads are tracked here so the
- * live island can show them without tying the gallery to the upload engine.
+ * top activity pills and Activity Center can show them without tying the gallery to the upload engine.
  */
 data class LumenDownloadStatus(
     val totalCount: Int,
@@ -16,7 +16,10 @@ data class LumenDownloadStatus(
     val progressPercent: Int,
     val bytesDownloaded: Long,
     val speedBytesPerSecond: Long,
-    val currentFileName: String?
+    val currentFileName: String?,
+    val paused: Boolean = false,
+    val currentItemBytesDownloaded: Long = 0L,
+    val currentItemTotalBytes: Long = 0L
 )
 
 object LumenDownloadTracker {
@@ -48,7 +51,9 @@ object LumenDownloadTracker {
                 progressPercent = 0,
                 bytesDownloaded = 0L,
                 speedBytesPerSecond = 0L,
-                currentFileName = null
+                currentFileName = null,
+                currentItemBytesDownloaded = 0L,
+                currentItemTotalBytes = 0L
             )
         }
     }
@@ -61,6 +66,30 @@ object LumenDownloadTracker {
         }
     }
 
+    fun setCurrentTotal(totalBytes: Long) {
+        synchronized(lock) {
+            _status.value?.let { status ->
+                _status.value = status.copy(
+                    currentItemBytesDownloaded = 0L,
+                    currentItemTotalBytes = totalBytes.coerceAtLeast(0L)
+                )
+            }
+        }
+    }
+
+    fun setPaused(paused: Boolean) {
+        synchronized(lock) {
+            _status.value?.let { status ->
+                if (status.paused != paused) {
+                    _status.value = status.copy(
+                        paused = paused,
+                        speedBytesPerSecond = if (paused) 0L else status.speedBytesPerSecond
+                    )
+                }
+            }
+        }
+    }
+
     fun addBytes(bytes: Long) {
         if (bytes <= 0L) return
         synchronized(lock) {
@@ -69,8 +98,10 @@ object LumenDownloadTracker {
             pendingBytes += bytes
             if (now - lastProgressEmitAt < PROGRESS_EMIT_INTERVAL_MS) return
             lastProgressEmitAt = now
-            val bytesDownloaded = status.bytesDownloaded + pendingBytes
+            val emitted = pendingBytes
             pendingBytes = 0L
+            val bytesDownloaded = status.bytesDownloaded + emitted
+            val currentItemBytes = status.currentItemBytesDownloaded + emitted
             val elapsed = now - lastSampleTime
             val delta = bytesDownloaded - lastSampleBytes
             val speed = if (elapsed >= 200L && delta > 0L) {
@@ -82,9 +113,21 @@ object LumenDownloadTracker {
                 lastSampleBytes = bytesDownloaded
                 lastSampleTime = now
             }
+            val total = status.totalCount.coerceAtLeast(1)
+            val itemFraction = if (status.currentItemTotalBytes > 0L) {
+                (currentItemBytes.toDouble() / status.currentItemTotalBytes.toDouble())
+                    .coerceIn(0.0, 1.0)
+            } else {
+                0.0
+            }
+            val percent = (((status.completedCount + itemFraction) / total) * 100.0)
+                .toInt()
+                .coerceIn(0, 100)
             _status.value = status.copy(
                 bytesDownloaded = bytesDownloaded,
-                speedBytesPerSecond = speed
+                speedBytesPerSecond = speed,
+                progressPercent = percent,
+                currentItemBytesDownloaded = currentItemBytes
             )
         }
     }
@@ -102,7 +145,9 @@ object LumenDownloadTracker {
                 completedCount = completed,
                 progressPercent = percent,
                 bytesDownloaded = status.bytesDownloaded + pendingBytes,
-                currentFileName = null
+                currentFileName = null,
+                currentItemBytesDownloaded = 0L,
+                currentItemTotalBytes = 0L
             )
             pendingBytes = 0L
             lastProgressEmitAt = System.currentTimeMillis()

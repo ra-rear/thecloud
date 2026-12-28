@@ -168,7 +168,6 @@ fun AccountSafetyDialog(
                 Text(stringResource(R.string.btn_got_it), fontWeight = FontWeight.Bold)
             }
         },
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        shape = RoundedCornerShape(28.dp)
     )
 }

@@ -107,7 +107,8 @@ class DownloadCacheCleanupTest {
 
     private fun executor(writes: Boolean): TransferExecutor {
         val settings = FakeSettings(UserPreferences())
-        val codec = ManifestCodec()
+        val driveKeys = com.drdisagree.teledrive.testing.testDriveKeys(settings = settings)
+        val codec = ManifestCodec(StreamCrypto(), driveKeys)
         val telegram = object : TelegramClient by unused() {
             override fun downloadDocument(remoteFileId: String): Flow<TelegramDownloadEvent> {
                 val file = File(workDir, "tdlib-$remoteFileId").apply { writeBytes(byteArrayOf(1, 2, 3)) }
@@ -162,21 +163,21 @@ class DownloadCacheCleanupTest {
             ),
             thumbnailStore = unused(),
             streamCrypto = StreamCrypto(),
-            wrappedKeyRepository = unused(),
+            driveKeys = driveKeys,
             downloadWriter = writer,
             fileImporter = unused(),
             settingsRepository = settings,
             filePartDao = database.filePartDao(),
             partUploader = PartUploader(
-                unused(), unused(), database.filePartDao(), codec, StreamCrypto(), unused(),
+                unused(), unused(), database.filePartDao(), codec, StreamCrypto(), driveKeys,
                 unused(), unused<DispatcherProvider>()
             ),
             partDownloader = PartDownloader(
-                telegram, database.filePartDao(), StreamCrypto(), unused(), dispatchers
+                telegram, database.filePartDao(), StreamCrypto(), driveKeys, dispatchers
             ),
             previewUploader = testPreviewUploader(database),
             localCopyDeleter = unused(),
-            uploadVerifier = UploadVerifier(telegram, StreamCrypto(), unused())
+            uploadVerifier = UploadVerifier(telegram, StreamCrypto(), driveKeys)
         )
     }
 }

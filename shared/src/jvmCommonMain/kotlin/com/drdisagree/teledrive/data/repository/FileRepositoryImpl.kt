@@ -6,9 +6,8 @@ import androidx.paging.PagingData
 import androidx.paging.map
 import com.drdisagree.teledrive.core.common.AppError
 import com.drdisagree.teledrive.core.common.AppResult
-import com.drdisagree.teledrive.core.crypto.CryptoKeys
+import com.drdisagree.teledrive.core.crypto.DriveKeys
 import com.drdisagree.teledrive.core.crypto.StreamCrypto
-import com.drdisagree.teledrive.core.crypto.WrappedKeyRepository
 import com.drdisagree.teledrive.core.files.FileImporter
 import com.drdisagree.teledrive.core.files.FileNameUtils
 import com.drdisagree.teledrive.core.files.Hashing
@@ -73,7 +72,7 @@ class FileRepositoryImpl(
     private val activeChannel: ActiveChannel,
     private val noteStore: NoteStore,
     private val streamCrypto: StreamCrypto,
-    private val wrappedKeyRepository: WrappedKeyRepository,
+    private val driveKeys: DriveKeys,
     private val settingsRepository: SettingsRepository,
     private val fileImporter: FileImporter,
     private val mediaMetadataExtractor: MediaMetadataExtractor
@@ -456,7 +455,7 @@ class FileRepositoryImpl(
             remoteFileId = remoteFileId,
             fileName = if (copy.isEncrypted) "${copy.id}.tde" else copy.name,
             mimeType = if (copy.isEncrypted) "application/octet-stream" else copy.mimeType,
-            caption = manifestCodec.encode(manifest)
+            caption = manifestCodec.encode(manifest, copy.isEncrypted, chatId)
         )
         AppResult.Success(
             copy.copy(
@@ -589,6 +588,7 @@ class FileRepositoryImpl(
 
     override suspend fun setFolderIcon(id: String, icon: String?) {
         folderDao.setIcon(id, icon, System.currentTimeMillis())
+        markFolderStateDirty()
     }
 
     override suspend fun importLocalFile(
@@ -725,7 +725,7 @@ class FileRepositoryImpl(
         val target = File(source.parentFile, "note-${entity.id}.tmp")
         val body = runCatching {
             if (entity.isEncrypted) {
-                val key = wrappedKeyRepository.get(CryptoKeys.CONTENT) ?: return null
+                val key = driveKeys.get(entity.chatId) ?: return null
                 source.inputStream().buffered().use { input ->
                     target.outputStream().buffered().use { output ->
                         streamCrypto.decryptStream(key, input, output)

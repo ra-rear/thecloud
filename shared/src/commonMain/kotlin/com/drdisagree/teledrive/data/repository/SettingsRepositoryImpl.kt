@@ -87,6 +87,10 @@ class SettingsRepositoryImpl(
             downloadDirectory = this[PreferenceKeys.DOWNLOAD_DIRECTORY],
             keepFolderStructure = this[PreferenceKeys.KEEP_FOLDER_STRUCTURE]
                 ?: defaults.keepFolderStructure,
+            autoDownloadLimitMb = this[PreferenceKeys.AUTO_DOWNLOAD_LIMIT_MB]
+                ?: defaults.autoDownloadLimitMb,
+            autoDownloadWifiOnly = this[PreferenceKeys.AUTO_DOWNLOAD_WIFI_ONLY]
+                ?: defaults.autoDownloadWifiOnly,
             backupChargingOnly = this[PreferenceKeys.BACKUP_CHARGING_ONLY]
                 ?: defaults.backupChargingOnly,
             backupIntervalHours = this[PreferenceKeys.BACKUP_INTERVAL_HOURS]
@@ -126,6 +130,7 @@ class SettingsRepositoryImpl(
             colorOsMode = this[PreferenceKeys.LIQUID_GLASS] ?: this[PreferenceKeys.COLOR_OS_MODE] ?: defaults.colorOsMode,
             stretchEffect = this[PreferenceKeys.STRETCH_EFFECT] ?: defaults.stretchEffect,
             overscrollStretch = this[PreferenceKeys.OVERSCROLL_STRETCH] ?: defaults.overscrollStretch,
+            hapticFeedback = this[PreferenceKeys.HAPTIC_FEEDBACK] ?: defaults.hapticFeedback,
             customAppName = this[PreferenceKeys.CUSTOM_APP_NAME] ?: defaults.customAppName,
             workspaceBarWidthPercent = (this[PreferenceKeys.WORKSPACE_BAR_WIDTH_PERCENT] ?: defaults.workspaceBarWidthPercent).coerceIn(32, 100),
             workspaceBarHeightDp = (this[PreferenceKeys.WORKSPACE_BAR_HEIGHT_DP] ?: defaults.workspaceBarHeightDp).coerceIn(28, 56),
@@ -238,6 +243,8 @@ class SettingsRepositoryImpl(
         prefs.downloadDirectory?.let { this[PreferenceKeys.DOWNLOAD_DIRECTORY] = it }
             ?: remove(PreferenceKeys.DOWNLOAD_DIRECTORY)
         this[PreferenceKeys.KEEP_FOLDER_STRUCTURE] = prefs.keepFolderStructure
+        this[PreferenceKeys.AUTO_DOWNLOAD_LIMIT_MB] = prefs.autoDownloadLimitMb
+        this[PreferenceKeys.AUTO_DOWNLOAD_WIFI_ONLY] = prefs.autoDownloadWifiOnly
         this[PreferenceKeys.BACKUP_CHARGING_ONLY] = prefs.backupChargingOnly
         this[PreferenceKeys.BACKUP_INTERVAL_HOURS] = prefs.backupIntervalHours
         this[PreferenceKeys.BACKUP_MAX_FILE_SIZE_MB] = prefs.backupMaxFileSizeMb
@@ -269,6 +276,7 @@ class SettingsRepositoryImpl(
         this[PreferenceKeys.COLOR_OS_MODE] = prefs.liquidGlass
         this[PreferenceKeys.STRETCH_EFFECT] = prefs.stretchEffect
         this[PreferenceKeys.OVERSCROLL_STRETCH] = prefs.overscrollStretch
+        this[PreferenceKeys.HAPTIC_FEEDBACK] = prefs.hapticFeedback
         this[PreferenceKeys.CUSTOM_APP_NAME] = prefs.customAppName
         this[PreferenceKeys.WORKSPACE_BAR_WIDTH_PERCENT] = prefs.workspaceBarWidthPercent
         this[PreferenceKeys.WORKSPACE_BAR_HEIGHT_DP] = prefs.workspaceBarHeightDp

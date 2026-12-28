@@ -80,7 +80,7 @@ class LargeIdListTest {
         activeChannel = harness.activeChannel,
         noteStore = harness.noteStore,
         streamCrypto = StreamCrypto(),
-        wrappedKeyRepository = unused(),
+        driveKeys = harness.driveKeys,
         settingsRepository = harness.settings,
         fileImporter = unused(),
         mediaMetadataExtractor = unused()

@@ -4,6 +4,7 @@ import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.domain.model.TransferProgress
 import com.drdisagree.teledrive.domain.model.TransferTask
 import com.drdisagree.teledrive.domain.model.TransferSection
+import com.drdisagree.teledrive.domain.model.TransferType
 import kotlinx.coroutines.flow.Flow
 
 interface TransferRepository {
@@ -53,6 +54,16 @@ interface TransferRepository {
     suspend fun resumeAll()
 
     suspend fun cancelAll()
+
+    /**
+     * Pauses only the given transfer kinds, so each notification card controls its own queue.
+     * [excludeIds] skips rows owned by an internal copy run that has its own card.
+     */
+    suspend fun pauseByTypes(types: Set<TransferType>, excludeIds: Set<String> = emptySet())
+
+    suspend fun resumeByTypes(types: Set<TransferType>, excludeIds: Set<String> = emptySet())
+
+    suspend fun cancelByTypes(types: Set<TransferType>, excludeIds: Set<String> = emptySet())
 
     suspend fun clearFinished()
 

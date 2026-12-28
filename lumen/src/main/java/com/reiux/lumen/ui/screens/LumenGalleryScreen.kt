@@ -3,6 +3,9 @@ package com.reiux.lumen.ui.screens
 import android.widget.MediaController
 import android.widget.VideoView
 import com.drdisagree.teledrive.presentation.common.AppBackHandler
+import com.drdisagree.teledrive.presentation.common.PredictiveBackDefaults
+import com.drdisagree.teledrive.presentation.common.PredictiveBackSurface
+import com.drdisagree.teledrive.presentation.navigation.NavigationTransitions
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -146,6 +149,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -266,11 +271,20 @@ fun LumenGalleryScreen(
     val imageLoader = galleryViewModel.authenticatedImageLoader
 
     val gridPrefetch = remember { LazyGridPrefetchStrategy(nestedPrefetchItemCount = 6) }
-    val gridState = rememberLazyGridState(prefetchStrategy = gridPrefetch)
+    val allGridState = rememberLazyGridState(prefetchStrategy = gridPrefetch)
+    val photosGridState = rememberLazyGridState()
+    val videosGridState = rememberLazyGridState()
+    val albumDrilldownGridState = rememberLazyGridState()
     val albumsGridState = rememberLazyGridState()
-    // Pause backdrop recording (this screen's scaffold backdrop via GlassScaffold param,
-    // and the host nav backdrop via the flag below) while either grid scrolls: recording
-    // the whole content into a GraphicsLayer every frame double-rasters the grid.
+    val gridState = when {
+        state.isAlbumDrilldown -> albumDrilldownGridState
+        state.tab == GPhotosGalleryTab.PHOTOS -> photosGridState
+        state.tab == GPhotosGalleryTab.VIDEOS -> videosGridState
+        else -> allGridState
+    }
+    var viewerOriginRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val galleryHaptic = LocalHapticFeedback.current
+    // Pause backdrop recording while any grid scrolls or while tabs/albums transition.
     val hostGlassBackdrop = LocalGlassBackdrop.current
     val galleryScrolling = gridState.isScrollInProgress || albumsGridState.isScrollInProgress
     SideEffect {
@@ -312,9 +326,7 @@ fun LumenGalleryScreen(
     var albumPickerItems by remember { mutableStateOf<List<GooglePhotosWebItem>>(emptyList()) }
     val keyboard = LocalSoftwareKeyboardController.current
 
-    if (state.isAlbumDrilldown) {
-        AppBackHandler { galleryViewModel.closeAlbum() }
-    } else if (state.selectionMode) {
+    if (state.selectionMode) {
         AppBackHandler { galleryViewModel.clearSelection() }
     } else if (state.searchOpen) {
         AppBackHandler { galleryViewModel.toggleSearchBar(false) }
@@ -522,13 +534,22 @@ fun LumenGalleryScreen(
                         },
                         title = {
                             GlassToolbarTitle {
-                                Text(
-                                    text = state.activeAlbum?.title
+                                AnimatedContent(
+                                    targetState = state.activeAlbum?.title
                                         ?: state.submittedQuery?.let { "\"$it\"" }
                                         ?: "Gallery",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                    transitionSpec = {
+                                        (fadeIn(tween(150)) + slideInHorizontally(spring(dampingRatio = 0.82f, stiffness = 460f)) { it / 8 })
+                                            .togetherWith(fadeOut(tween(100)) + slideOutHorizontally(tween(110)) { -it / 10 })
+                                    },
+                                    label = "gphotosToolbarTitle"
+                                ) { labelText ->
+                                    Text(
+                                        text = labelText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         },
                         actions = {
@@ -549,7 +570,7 @@ fun LumenGalleryScreen(
                                                 onClick = { showAccountMenu = true },
                                                 modifier = Modifier.colorOsSpringPress(0.90f)
                                             ) {
-                                                AccountAvatar(account = selectedAccount!!, size = 26.dp)
+                                                selectedAccount?.let { AccountAvatar(account = it, size = 26.dp) }
                                             }
                                             GlassDropdownMenu(
                                                 expanded = showAccountMenu,
@@ -882,30 +903,61 @@ fun LumenGalleryScreen(
                 .nestedScroll(tabScrollConnection)
         ) {
             AnimatedContent(
-                targetState = state.tab,
+                targetState = state.tab to state.activeAlbum?.mediaKey,
                 transitionSpec = {
-                    val forward = GPhotosGalleryTab.entries.indexOf(targetState) >= GPhotosGalleryTab.entries.indexOf(initialState)
-                    (slideInHorizontally(tween(240)) { w ->
-                        val o = (w * 0.14f).toInt().coerceAtLeast(24)
-                        if (forward) o else -o
-                    } + scaleIn(initialScale = 0.965f, animationSpec = tween(240)) + fadeIn(tween(180)))
-                        .togetherWith(
-                            slideOutHorizontally(tween(170)) { w ->
-                                val o = (w * 0.12f).toInt().coerceAtLeast(20)
-                                if (forward) -o else o
-                            } + scaleOut(targetScale = 0.965f, animationSpec = tween(170)) + fadeOut(tween(170))
-                        )
+                    val (fromTab, fromAlbum) = initialState
+                    val (toTab, toAlbum) = targetState
+                    when {
+                        // Opening an album: silky expand-up + fade.
+                        fromAlbum == null && toAlbum != null ->
+                            NavigationTransitions.albumEnter() togetherWith NavigationTransitions.albumExit()
+                        // Closing an album: smooth shrink + left card peel matching predictive back.
+                        fromAlbum != null && toAlbum == null ->
+                            NavigationTransitions.albumPopEnter() togetherWith NavigationTransitions.albumPopExit()
+                        // Switching between two albums directly.
+                        fromAlbum != null && toAlbum != null ->
+                            NavigationTransitions.sharedAxisEnter(forward = true) togetherWith
+                                NavigationTransitions.sharedAxisExit(forward = true)
+                        // Peer gallery tabs (All / Photos / Videos / Albums).
+                        else -> {
+                            val forward = GPhotosGalleryTab.entries.indexOf(toTab) >=
+                                GPhotosGalleryTab.entries.indexOf(fromTab)
+                            NavigationTransitions.tabEnter(forward) togetherWith
+                                NavigationTransitions.tabExit(forward)
+                        }
+                    }
                 },
                 label = "gphotosGalleryTabTransition"
-            ) { activeTab ->
+            ) { (activeTab, activeAlbumKey) ->
+                val isViewingAlbum = activeAlbumKey != null
+                PredictiveBackSurface(
+                    enabled = isViewingAlbum && !state.selectionMode && !state.searchOpen,
+                    onBack = galleryViewModel::closeAlbum
+                ) {
                 PullToRefreshBox(
                     isRefreshing = state.refreshing,
-                    onRefresh = { galleryViewModel.reload(forceRefresh = true) },
+                    onRefresh = {
+                        galleryHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        galleryViewModel.reload(forceRefresh = true)
+                    },
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    if (activeTab == GPhotosGalleryTab.ALBUMS && !state.isAlbumDrilldown) {
-                        when {
-                            state.loading && state.albums.isEmpty() -> {
+                    if (activeTab == GPhotosGalleryTab.ALBUMS && !isViewingAlbum) {
+                        val albumsStage = when {
+                            state.loading && state.albums.isEmpty() -> "loading"
+                            state.error != null && state.albums.isEmpty() -> "error"
+                            state.albums.isEmpty() -> "empty"
+                            else -> "content"
+                        }
+                        AnimatedContent(
+                            targetState = albumsStage,
+                            transitionSpec = {
+                                fadeIn(tween(220)) togetherWith fadeOut(tween(150))
+                            },
+                            label = "albumsStageCrossfade"
+                        ) { stage ->
+                        when (stage) {
+                            "loading" -> {
                                 CollectionSkeleton(
                                     columns = 2,
                                     contentPadding = PaddingValues(
@@ -920,7 +972,7 @@ fun LumenGalleryScreen(
                                 )
                             }
 
-                            state.error != null && state.albums.isEmpty() -> {
+                            "error" -> {
                                 ErrorState(
                                     message = state.error ?: "Unable to load albums",
                                     onRetry = { galleryViewModel.reload(forceRefresh = true) },
@@ -928,7 +980,7 @@ fun LumenGalleryScreen(
                                 )
                             }
 
-                            state.albums.isEmpty() -> {
+                            "empty" -> {
                                 EmptyState(
                                     icon = Icons.Outlined.PhotoLibrary,
                                     title = "No albums found",
@@ -953,7 +1005,8 @@ fun LumenGalleryScreen(
                                 ) {
                                     itemsIndexed(
                                         items = state.albums,
-                                        key = { _, a -> a.mediaKey }
+                                        key = { _, a -> a.mediaKey },
+                                        contentType = { _, _ -> "album" }
                                     ) { _, album ->
                                         GPhotosAlbumCard(
                                             album = album,
@@ -962,7 +1015,10 @@ fun LumenGalleryScreen(
                                         )
                                     }
                                     if (state.loadingMore) {
-                                        item(span = { GridItemSpan(maxLineSpan) }) {
+                                        item(
+                                            span = { GridItemSpan(maxLineSpan) },
+                                            contentType = "loader"
+                                        ) {
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -975,6 +1031,7 @@ fun LumenGalleryScreen(
                                     }
                                 }
                             }
+                        }
                         }
                     } else {
                         val visibleItems = state.visibleItems
@@ -995,7 +1052,7 @@ fun LumenGalleryScreen(
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier.fillMaxSize()
                                 ) {
-                                    items(18) {
+                                    items(18, key = { "skel_$it" }, contentType = { "skeleton" }) {
                                         GridItemSkeleton(brush, compact = true)
                                     }
                                 }
@@ -1082,7 +1139,13 @@ fun LumenGalleryScreen(
                                     itemsIndexed(
                                         items = rows,
                                         key = { _, row -> row.key },
-                                        contentType = { _, row -> if (row is WebGalleryRow.DayHeader) 0 else 1 },
+                                        contentType = { _, row ->
+                                            when {
+                                                row is WebGalleryRow.DayHeader -> "header"
+                                                row is WebGalleryRow.Media && row.item.isVideo -> "video"
+                                                else -> "photo"
+                                            }
+                                        },
                                         span = { _, row ->
                                             if (row is WebGalleryRow.DayHeader) GridItemSpan(maxLineSpan) else GridItemSpan(1)
                                         }
@@ -1100,10 +1163,11 @@ fun LumenGalleryScreen(
                                                     state.gridColumns == 3 -> minOf(state.thumbnailQuality.thumbPx, 480)
                                                     else -> state.thumbnailQuality.thumbPx
                                                 },
-                                                onClick = {
+                                                onClickWithBounds = { bounds ->
                                                     if (state.selectionMode) {
                                                         galleryViewModel.toggleSelection(row.item.mediaKey)
                                                     } else {
+                                                        viewerOriginRect = bounds
                                                         galleryViewModel.openViewer(row.mediaIndex)
                                                     }
                                                 },
@@ -1139,6 +1203,7 @@ fun LumenGalleryScreen(
                         }
                     }
                 }
+                }
             }
         }
     }
@@ -1167,10 +1232,48 @@ fun LumenGalleryScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Text(
-                            "Google Photos: ${Formatters.bytes(q.usedByPhotosBytes)}",
+                            "Google Photos quota: ${Formatters.bytes(q.usedByPhotosBytes)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        val activeCounts = when {
+                            state.isCountingLibrary && state.countingProgress != null -> state.countingProgress
+                            state.libraryCounts != null -> state.libraryCounts
+                            else -> null
+                        }
+                        if (activeCounts != null) {
+                            val numFmt = remember { java.text.NumberFormat.getIntegerInstance() }
+                            val suffix = if (activeCounts.isExact && !state.isCountingLibrary) "" else "…"
+                            Text(
+                                buildString {
+                                    append("${numFmt.format(activeCounts.photosCount)}$suffix photos · ")
+                                    append("${numFmt.format(activeCounts.videosCount)}$suffix videos")
+                                    if (activeCounts.archivedCount > 0) {
+                                        append(" · ${numFmt.format(activeCounts.archivedCount)} archived")
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else if (state.dashboardSummary != null) {
+                            state.dashboardSummary?.let { dash ->
+                                Text(
+                                    buildString {
+                                        append("~${dash.formattedPhotos} photos")
+                                        dash.formattedVideos?.let { append(" · ~$it videos") }
+                                        append(" (Google Dashboard estimate)")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        } else if (state.isCountingLibrary) {
+                            Text(
+                                "Counting items from Google Photos…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             },
@@ -1181,7 +1284,7 @@ fun LumenGalleryScreen(
     }
 
     state.busyActionMessage?.let { msg ->
-        // Downloads run as a background task shown in the live island, so they must not
+        // Downloads run in the background (shown in top activity pills & Activity Center), so they must not
         // block the UI with the generic progress dialog.
         if (!msg.startsWith("Downloading")) {
             BlockingProgressDialog(message = msg)
@@ -1194,6 +1297,7 @@ fun LumenGalleryScreen(
         GPhotosFullscreenViewer(
             items = viewerItems,
             initialIndex = viewerIdx,
+            originBounds = viewerOriginRect,
             account = selectedAccount,
             imageLoader = imageLoader,
             fastVideoUrlsFor = { item -> galleryViewModel.fastVideoUrlsFor(item) },
@@ -1326,18 +1430,27 @@ private fun GPhotosGridTile(
     selectionMode: Boolean,
     imageLoader: ImageLoader,
     thumbPx: Int,
-    onClick: () -> Unit,
+    onClickWithBounds: (androidx.compose.ui.geometry.Rect?) -> Unit,
     onLongClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    var tileBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     Box(
         modifier = Modifier
             .aspectRatio(1f)
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) {
+                    val pos = coords.positionInWindow()
+                    tileBounds = androidx.compose.ui.geometry.Rect(
+                        pos.x, pos.y, pos.x + coords.size.width, pos.y + coords.size.height
+                    )
+                }
+            }
             .colorOsSpringPress(0.95f)
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .combinedClickable(
-                onClick = onClick,
+                onClick = { onClickWithBounds(tileBounds) },
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onLongClick()
@@ -1474,6 +1587,7 @@ private fun GPhotosAlbumCard(
 private fun GPhotosFullscreenViewer(
     items: List<GooglePhotosWebItem>,
     initialIndex: Int,
+    originBounds: androidx.compose.ui.geometry.Rect? = null,
     account: GoogleAccount?,
     imageLoader: ImageLoader,
     fastVideoUrlsFor: (GooglePhotosWebItem) -> List<String>,
@@ -1502,7 +1616,7 @@ private fun GPhotosFullscreenViewer(
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
-            dismissOnBackPress = true,
+            dismissOnBackPress = false,
             dismissOnClickOutside = false,
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false
@@ -1511,6 +1625,32 @@ private fun GPhotosFullscreenViewer(
         val pagerState = rememberPagerState(initialPage = initialIndex) { items.size }
         val scope = rememberCoroutineScope()
         val haptic = LocalHapticFeedback.current
+        val viewerOpenProgress = remember { Animatable(0f) }
+        var isClosingViewer by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            viewerOpenProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = 220,
+                    easing = PredictiveBackDefaults.EmphasizedDecelerate
+                )
+            )
+        }
+        val animateDismissViewer: () -> Unit = {
+            if (!isClosingViewer) {
+                isClosingViewer = true
+                scope.launch {
+                    viewerOpenProgress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(
+                            durationMillis = 165,
+                            easing = PredictiveBackDefaults.EmphasizedAccelerate
+                        )
+                    )
+                    onDismiss()
+                }
+            }
+        }
         var chromeVisible by remember { mutableStateOf(true) }
         var showOverflow by remember { mutableStateOf(false) }
         var showInfoSheet by remember { mutableStateOf(false) }
@@ -1520,12 +1660,16 @@ private fun GPhotosFullscreenViewer(
         var dateTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
         var locationTarget by remember { mutableStateOf<GooglePhotosWebItem?>(null) }
 
-        // Back closes the info card first, then dismisses the viewer using TeleDrive's AppBackHandler.
+        // Back closes the info card first; photo/video closing uses a lightweight hero zoom-out
+        // + fade animation instead of the sideways predictive-back card peel.
         AppBackHandler(enabled = showInfoSheet) {
             showInfoSheet = false
             onDismissDetails()
         }
-        AppBackHandler(enabled = !showInfoSheet, onBack = onDismiss)
+        AppBackHandler(
+            enabled = !showInfoSheet && captionTarget == null && dateTarget == null && locationTarget == null && !isClosingViewer,
+            onBack = animateDismissViewer
+        )
 
         LaunchedEffect(pagerState.currentPage) {
             isCurrentPageZoomed = false
@@ -1536,11 +1680,12 @@ private fun GPhotosFullscreenViewer(
         val currentItem = items.getOrNull(safePage) ?: return@Dialog
         val backdrop: GlassBackdrop? = if (LocalLiquidGlass.current) rememberGlassBackdrop() else null
         val liquidGlass = LocalLiquidGlass.current
-        // Same pause while swiping between photos/videos: the pager's glassSource would
-        // otherwise re-record the full page every frame of the swipe.
+        // Pause glass backdrop recording during pager swipe and open/close animation
+        // so the GPU never re-records the full photo/video frame mid-transition.
         val viewerScrolling = pagerState.isScrollInProgress
+        val pauseBlur = viewerScrolling || isClosingViewer || viewerOpenProgress.isRunning
         SideEffect {
-            backdrop?.recordingEnabled = !viewerScrolling
+            backdrop?.recordingEnabled = !pauseBlur
         }
 
         val openInfo: () -> Unit = {
@@ -1552,6 +1697,32 @@ private fun GPhotosFullscreenViewer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer {
+                        val t = viewerOpenProgress.value
+                        val origin = originBounds
+                        if (origin != null && size.width > 0f && size.height > 0f) {
+                            val startScale = (origin.width / size.width).coerceIn(0.18f, 0.92f)
+                            val s = startScale + (1f - startScale) * t
+                            val dx = (origin.center.x - size.width * 0.5f) * (1f - t)
+                            val dy = (origin.center.y - size.height * 0.5f) * (1f - t)
+                            scaleX = s
+                            scaleY = s
+                            translationX = dx
+                            translationY = dy
+                            if (t < 0.99f) {
+                                shape = RoundedCornerShape(((1f - t) * 18.dp.toPx()).coerceAtLeast(0f))
+                                clip = true
+                            } else {
+                                clip = false
+                            }
+                        } else {
+                            val s = 0.91f + 0.09f * t
+                            scaleX = s
+                            scaleY = s
+                            clip = false
+                        }
+                        alpha = (t * 1.4f).coerceIn(0f, 1f)
+                    }
                     .background(Color.Black)
             ) {
                 HorizontalPager(
@@ -1670,7 +1841,7 @@ private fun GPhotosFullscreenViewer(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        GlassCircleButton(backdrop = backdrop, liquidGlass = liquidGlass, onClick = onDismiss) {
+                        GlassCircleButton(backdrop = backdrop, liquidGlass = liquidGlass, onClick = animateDismissViewer) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                         }
                         Surface(
@@ -2782,62 +2953,13 @@ private fun GPhotosAddToAlbumSheet(
                             items = albums,
                             key = { it.mediaKey }
                         ) { album ->
-                            Surface(
-                                onClick = { onSelectAlbum(album) },
-                                shape = RoundedCornerShape(14.dp),
-                                color = ColorOsStyle.subtleCardColor(),
-                                border = ColorOsStyle.glassBorder(emphasized = false),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .colorOsSpringPress(0.96f)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier.size(44.dp)
-                                    ) {
-                                        val thumb = album.coverThumbUrl(160)
-                                        if (thumb.isNotBlank()) {
-                                            AsyncImage(
-                                                model = thumb,
-                                                imageLoader = imageLoader,
-                                                contentDescription = album.title,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        } else {
-                                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.PhotoLibrary,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = album.title,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = if (album.itemCount > 0) "${album.itemCount} items" else "Google Photos album",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
+                            com.reiux.lumen.ui.components.AlbumCoverCardRow(
+                                title = album.title,
+                                subtitle = if (album.itemCount > 0) "${album.itemCount} items" else "Google Photos album",
+                                thumbUrl = album.coverThumbUrl(160),
+                                imageLoader = imageLoader,
+                                onClick = { onSelectAlbum(album) }
+                            )
                         }
                     }
                 }

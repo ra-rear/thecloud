@@ -17,6 +17,8 @@ import coil3.ImageLoader
 import com.reiux.lumen.LumenDownloadTracker
 import com.reiux.lumen.LumenEngine
 import com.reiux.lumen.data.model.GoogleAccount
+import com.reiux.lumen.data.network.GPhotosDashboardSummary
+import com.reiux.lumen.data.network.GPhotosLibraryCounts
 import com.reiux.lumen.data.network.GPhotosVideoQuality
 import com.reiux.lumen.data.network.GooglePhotosItemDetails
 import com.reiux.lumen.data.network.GooglePhotosQuota
@@ -112,6 +114,10 @@ data class GPhotosGalleryUiState(
     val gridColumns: Int = 3,
     val selection: Set<String> = emptySet(),
     val quota: GooglePhotosQuota? = null,
+    val dashboardSummary: GPhotosDashboardSummary? = null,
+    val libraryCounts: GPhotosLibraryCounts? = null,
+    val isCountingLibrary: Boolean = false,
+    val countingProgress: GPhotosLibraryCounts? = null,
     val cachedPhotosCount: Int = 0,
     val cachedVideosCount: Int = 0,
     val cachedHasMoreItems: Boolean = false,
@@ -231,6 +237,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun clearLocalCaches() {
+        countJob?.cancel()
         runCatching { authenticatedImageLoader.memoryCache?.clear() }
         runCatching {
             File(getApplication<Application>().cacheDir, "lumen_gphotos_fetcher_cache").deleteRecursively()
@@ -250,6 +257,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                 .distinctUntilChangedBy { it?.email }
                 .collectLatest { acc ->
                     if (acc == null) {
+                        countJob?.cancel()
                         _uiState.update {
                             GPhotosGalleryUiState(
                                 loading = false,
@@ -262,8 +270,11 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                         lastLoadedKey = null
                     } else if (lastLoadedKey != acc.email) {
                         lastLoadedKey = acc.email
+                        countJob?.cancel()
                         val cachedQuota = readCachedQuota(acc.email)
+                        val cachedDashboard = readCachedDashboardSummary(acc.email)
                         val cachedCounts = readCachedCounts(acc.email)
+                        val cachedLibraryCounts = readCachedLibraryCounts(acc.email)
                         _uiState.update {
                             it.copy(
                                 activeAlbum = null,
@@ -275,6 +286,10 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                                 viewerIndex = null,
                                 itemDetails = null,
                                 quota = cachedQuota,
+                                dashboardSummary = cachedDashboard,
+                                libraryCounts = cachedLibraryCounts,
+                                isCountingLibrary = false,
+                                countingProgress = null,
                                 cachedPhotosCount = cachedCounts.first,
                                 cachedVideosCount = cachedCounts.second,
                                 cachedHasMoreItems = cachedCounts.third
@@ -285,6 +300,14 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                         }
                         viewModelScope.launch {
                             fetchAndCacheQuota(acc)
+                        }
+                        if (isDashboardStale(cachedDashboard)) {
+                            viewModelScope.launch { fetchAndCacheDashboardSummary(acc) }
+                        }
+                        // Only run ultra-fast incremental delta automatically if an exact anchor exists.
+                        // Never auto-crawl the whole library from zero on app launch.
+                        if (cachedLibraryCounts?.isExact == true && isLibraryCountStale(cachedLibraryCounts)) {
+                            refreshLibraryCounts(force = false)
                         }
                         reload(forceRefresh = false)
                     }
@@ -334,6 +357,163 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private var quotaFetchJob: Job? = null
+    private var dashboardFetchJob: Job? = null
+    private var countJob: Job? = null
+
+    private fun readCachedDashboardSummary(email: String): GPhotosDashboardSummary? {
+        val key = email.lowercase()
+        val fetchedAt = galleryPrefs.getLong("dash_fetched_$key", 0L)
+        val photos = galleryPrefs.getInt("dash_photos_$key", 0)
+        if (fetchedAt <= 0L || photos <= 0) return null
+        val videos = galleryPrefs.getInt("dash_videos_$key", -1).takeIf { it >= 0 }
+        return GPhotosDashboardSummary(
+            photosCount = photos,
+            photosPlus = galleryPrefs.getBoolean("dash_photos_plus_$key", false),
+            videosCount = videos,
+            videosPlus = galleryPrefs.getBoolean("dash_videos_plus_$key", false),
+            fetchedAtMs = fetchedAt
+        )
+    }
+
+    private fun writeCachedDashboardSummary(email: String, summary: GPhotosDashboardSummary) {
+        val key = email.lowercase()
+        galleryPrefs.edit()
+            .putInt("dash_photos_$key", summary.photosCount)
+            .putBoolean("dash_photos_plus_$key", summary.photosPlus)
+            .putInt("dash_videos_$key", summary.videosCount ?: -1)
+            .putBoolean("dash_videos_plus_$key", summary.videosPlus)
+            .putLong("dash_fetched_$key", summary.fetchedAtMs)
+            .apply()
+    }
+
+    private fun isDashboardStale(summary: GPhotosDashboardSummary?): Boolean {
+        if (summary == null || summary.fetchedAtMs <= 0L) return true
+        return System.currentTimeMillis() - summary.fetchedAtMs >= DASHBOARD_CACHE_TTL_MS
+    }
+
+    private suspend fun fetchAndCacheDashboardSummary(account: GoogleAccount) {
+        val summary = runCatching { webClient.fetchDashboardPhotoSummary(account) }.getOrNull() ?: return
+        writeCachedDashboardSummary(account.email, summary)
+        if (selectedAccount.value?.email.equals(account.email, ignoreCase = true)) {
+            _uiState.update { it.copy(dashboardSummary = summary) }
+        }
+    }
+
+    private fun readCachedLibraryCounts(email: String): GPhotosLibraryCounts? {
+        val key = email.lowercase()
+        val updatedAt = galleryPrefs.getLong("lib_count_updated_$key", 0L)
+        val resumeCursor = galleryPrefs.getString("lib_count_cursor_$key", null)?.takeIf { it.isNotBlank() }
+        if (updatedAt <= 0L && resumeCursor == null) return null
+        return GPhotosLibraryCounts(
+            photosCount = galleryPrefs.getInt("lib_count_photos_$key", 0).coerceAtLeast(0),
+            videosCount = galleryPrefs.getInt("lib_count_videos_$key", 0).coerceAtLeast(0),
+            archivedPhotosCount = galleryPrefs.getInt("lib_count_arch_photos_$key", 0).coerceAtLeast(0),
+            archivedVideosCount = galleryPrefs.getInt("lib_count_arch_videos_$key", 0).coerceAtLeast(0),
+            inlinePhotosBytes = galleryPrefs.getLong("lib_bytes_photos_$key", 0L).coerceAtLeast(0L),
+            inlineVideosBytes = galleryPrefs.getLong("lib_bytes_videos_$key", 0L).coerceAtLeast(0L),
+            isExact = galleryPrefs.getBoolean("lib_count_exact_$key", false),
+            updatedAtMs = updatedAt,
+            resumeCursor = resumeCursor,
+            resumeInArchive = galleryPrefs.getBoolean("lib_count_in_arch_$key", false),
+            newestLibraryKey = galleryPrefs.getString("lib_count_anchor_lib_$key", null)?.takeIf { it.isNotBlank() },
+            newestArchiveKey = galleryPrefs.getString("lib_count_anchor_arch_$key", null)?.takeIf { it.isNotBlank() }
+        )
+    }
+
+    private fun writeCachedLibraryCounts(email: String, counts: GPhotosLibraryCounts) {
+        val key = email.lowercase()
+        val editor = galleryPrefs.edit()
+            .putInt("lib_count_photos_$key", counts.photosCount)
+            .putInt("lib_count_videos_$key", counts.videosCount)
+            .putInt("lib_count_arch_photos_$key", counts.archivedPhotosCount)
+            .putInt("lib_count_arch_videos_$key", counts.archivedVideosCount)
+            .putLong("lib_bytes_photos_$key", counts.inlinePhotosBytes)
+            .putLong("lib_bytes_videos_$key", counts.inlineVideosBytes)
+            .putBoolean("lib_count_exact_$key", counts.isExact)
+            .putLong("lib_count_updated_$key", counts.updatedAtMs)
+            .putBoolean("lib_count_in_arch_$key", counts.resumeInArchive)
+        if (counts.resumeCursor != null) {
+            editor.putString("lib_count_cursor_$key", counts.resumeCursor)
+        } else {
+            editor.remove("lib_count_cursor_$key")
+        }
+        if (counts.newestLibraryKey != null) {
+            editor.putString("lib_count_anchor_lib_$key", counts.newestLibraryKey)
+        } else {
+            editor.remove("lib_count_anchor_lib_$key")
+        }
+        if (counts.newestArchiveKey != null) {
+            editor.putString("lib_count_anchor_arch_$key", counts.newestArchiveKey)
+        } else {
+            editor.remove("lib_count_anchor_arch_$key")
+        }
+        editor.apply()
+    }
+
+    private fun isLibraryCountStale(counts: GPhotosLibraryCounts?): Boolean {
+        if (counts == null || !counts.isExact || counts.updatedAtMs <= 0L) return true
+        return System.currentTimeMillis() - counts.updatedAtMs >= COUNT_CACHE_TTL_MS
+    }
+
+    /**
+     * Resumable & incremental count trigger:
+     * - If a saved checkpoint exists, resumes where it stopped (never restarts from page 0!).
+     * - If an exact count already exists, runs a tiny incremental delta to the anchor key.
+     * - Persists every page checkpoint immediately so killing the app never loses progress.
+     */
+    fun refreshLibraryCounts(force: Boolean = false) {
+        val account = selectedAccount.value ?: return
+        if (countJob?.isActive == true) return
+        val existing = _uiState.value.libraryCounts ?: readCachedLibraryCounts(account.email)
+        if (!force && existing?.isExact == true && !isLibraryCountStale(existing)) return
+
+        countJob = viewModelScope.launch {
+            _uiState.update { it.copy(isCountingLibrary = true, countingProgress = existing) }
+            try {
+                val result = webClient.countLibraryMedia(
+                    account = account,
+                    existing = existing,
+                    pageSize = 500,
+                    maxPages = 120,
+                    includeArchive = true
+                ) { checkpoint ->
+                    // Persist every page checkpoint immediately so closing the app never restarts.
+                    writeCachedLibraryCounts(account.email, checkpoint)
+                    if (selectedAccount.value?.email.equals(account.email, ignoreCase = true)) {
+                        _uiState.update {
+                            it.copy(
+                                libraryCounts = checkpoint,
+                                countingProgress = checkpoint
+                            )
+                        }
+                    }
+                }
+                writeCachedLibraryCounts(account.email, result)
+                if (selectedAccount.value?.email.equals(account.email, ignoreCase = true)) {
+                    _uiState.update {
+                        it.copy(
+                            libraryCounts = result,
+                            isCountingLibrary = false,
+                            countingProgress = null
+                        )
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                LumenLogger.w("GPhotosGallery") { "Library count failed: ${err.message}" }
+                if (selectedAccount.value?.email.equals(account.email, ignoreCase = true)) {
+                    _uiState.update { it.copy(isCountingLibrary = false, countingProgress = null) }
+                }
+            }
+        }
+    }
+
+    fun pauseLibraryCount() {
+        countJob?.cancel()
+        countJob = null
+        _uiState.update { it.copy(isCountingLibrary = false, countingProgress = null) }
+    }
 
     private fun readCachedQuota(email: String): GooglePhotosQuota? {
         val key = email.lowercase()
@@ -379,12 +559,29 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun refreshQuotaIfNeeded() {
+    fun refreshQuotaIfNeeded(forceCounts: Boolean = false) {
         val account = selectedAccount.value ?: return
-        if (quotaFetchJob?.isActive == true) return
-        quotaFetchJob = viewModelScope.launch {
-            fetchAndCacheQuota(account)
+        if (quotaFetchJob?.isActive != true) {
+            quotaFetchJob = viewModelScope.launch {
+                fetchAndCacheQuota(account)
+            }
         }
+        val cachedDash = _uiState.value.dashboardSummary ?: readCachedDashboardSummary(account.email)
+        if (dashboardFetchJob?.isActive != true && (forceCounts || isDashboardStale(cachedDash))) {
+            dashboardFetchJob = viewModelScope.launch {
+                fetchAndCacheDashboardSummary(account)
+            }
+        }
+        // Only auto-run count when explicitly requested or when an exact anchor exists for delta sync.
+        val existing = _uiState.value.libraryCounts ?: readCachedLibraryCounts(account.email)
+        if (forceCounts || (existing?.isExact == true && isLibraryCountStale(existing))) {
+            refreshLibraryCounts(force = forceCounts)
+        }
+    }
+
+    companion object {
+        private const val COUNT_CACHE_TTL_MS = 6L * 60L * 60L * 1000L
+        private const val DASHBOARD_CACHE_TTL_MS = 12L * 60L * 60L * 1000L
     }
 
     fun selectExplore(section: GPhotosExploreSection) {
@@ -501,6 +698,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
     fun onWebCookiesCaptured(email: String, cookiesByUrl: Map<String, String>) {
         webClient.importWebViewCookies(email, cookiesByUrl)
         _uiState.update { it.copy(needsWebAuthEmail = null, error = null) }
+        refreshQuotaIfNeeded(forceCounts = false)
         reload(forceRefresh = true)
     }
 
@@ -561,6 +759,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                         needsWebAuthEmail = null
                     )
                 }
+                prefetchThumbnails(page.items.take(15).map { it.gridThumbUrl(_uiState.value.thumbnailQuality.thumbPx) })
             }.onFailure { err ->
                 LumenLogger.w("GPhotosGallery") { "Load failed: ${err.message}" }
                 handleLoadError(account.email, err, isMore = false)
@@ -652,10 +851,26 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                             needsWebAuthEmail = null
                         )
                     }
+                    prefetchThumbnails(page.albums.take(12).map { it.coverThumbUrl(520) })
                 }
                 .onFailure { err ->
                     handleLoadError(account.email, err, isMore = false)
                 }
+        }
+    }
+
+    private fun prefetchThumbnails(urls: List<String>) {
+        if (urls.isEmpty()) return
+        val ctx = getApplication<Application>()
+        val loader = authenticatedImageLoader
+        urls.forEach { url ->
+            if (url.isNotBlank()) {
+                loader.enqueue(
+                    coil3.request.ImageRequest.Builder(ctx)
+                        .data(url)
+                        .build()
+                )
+            }
         }
     }
 
@@ -997,7 +1212,20 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
         _uiState.update { it.copy(showQuotaDialog = true) }
         viewModelScope.launch {
             val quota = runCatching { webClient.getStorageQuota(account) }.getOrNull()
-            _uiState.update { it.copy(quota = quota) }
+            if (quota != null) {
+                writeCachedQuota(account.email, quota)
+                _uiState.update { it.copy(quota = quota) }
+            }
+        }
+        val existing = _uiState.value.libraryCounts ?: readCachedLibraryCounts(account.email)
+        if (existing?.isExact == true && isLibraryCountStale(existing)) {
+            refreshLibraryCounts(force = false)
+        }
+        val cachedDash = _uiState.value.dashboardSummary ?: readCachedDashboardSummary(account.email)
+        if (dashboardFetchJob?.isActive != true && isDashboardStale(cachedDash)) {
+            dashboardFetchJob = viewModelScope.launch {
+                fetchAndCacheDashboardSummary(account)
+            }
         }
     }
 
@@ -1049,6 +1277,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                         state.copy(rawItems = updated, selection = emptySet())
                     }
                     showToast(if (archived) "Moved to archive" else "Unarchived")
+                    adjustCachedCountsForArchive(account.email, items, archived)
                 }
                 .onFailure { showToast("Archive failed: ${it.message}") }
         }
@@ -1070,6 +1299,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                         )
                     }
                     showToast("Moved ${items.size} item(s) to trash")
+                    adjustCachedCountsForRemoval(account.email, items)
                 }
                 .onFailure { showToast("Trash failed: ${it.message}") }
         }
@@ -1093,6 +1323,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                         )
                     }
                     showToast("Restored ${items.size} item(s)")
+                    refreshLibraryCounts(force = true)
                 }
                 .onFailure { showToast("Restore failed: ${it.message}") }
         }
@@ -1118,6 +1349,7 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
                         )
                     }
                     showToast("Permanently deleted ${items.size} item(s)")
+                    refreshQuotaIfNeeded(forceCounts = true)
                 }
                 .onFailure { err ->
                     _uiState.update { it.copy(busyActionMessage = null) }
@@ -1229,6 +1461,56 @@ class LumenGalleryViewModel(application: Application) : AndroidViewModel(applica
             file
         }
         return target to plan.mime
+    }
+
+    private fun adjustCachedCountsForArchive(
+        email: String,
+        items: List<GooglePhotosWebItem>,
+        archived: Boolean
+    ) {
+        val current = _uiState.value.libraryCounts ?: return
+        val deltaPhotos = items.count { !it.isVideo }
+        val deltaVideos = items.count { it.isVideo }
+        val updated = if (archived) {
+            current.copy(
+                photosCount = (current.photosCount - deltaPhotos).coerceAtLeast(0),
+                videosCount = (current.videosCount - deltaVideos).coerceAtLeast(0),
+                archivedPhotosCount = current.archivedPhotosCount + deltaPhotos,
+                archivedVideosCount = current.archivedVideosCount + deltaVideos
+            )
+        } else {
+            current.copy(
+                photosCount = current.photosCount + deltaPhotos,
+                videosCount = current.videosCount + deltaVideos,
+                archivedPhotosCount = (current.archivedPhotosCount - deltaPhotos).coerceAtLeast(0),
+                archivedVideosCount = (current.archivedVideosCount - deltaVideos).coerceAtLeast(0)
+            )
+        }
+        writeCachedLibraryCounts(email, updated)
+        _uiState.update { it.copy(libraryCounts = updated) }
+    }
+
+    private fun adjustCachedCountsForRemoval(
+        email: String,
+        items: List<GooglePhotosWebItem>
+    ) {
+        val current = _uiState.value.libraryCounts ?: return
+        val deltaPhotos = items.count { !it.isVideo }
+        val deltaVideos = items.count { it.isVideo }
+        val inArchive = _uiState.value.explore == GPhotosExploreSection.ARCHIVE
+        val updated = if (inArchive) {
+            current.copy(
+                archivedPhotosCount = (current.archivedPhotosCount - deltaPhotos).coerceAtLeast(0),
+                archivedVideosCount = (current.archivedVideosCount - deltaVideos).coerceAtLeast(0)
+            )
+        } else {
+            current.copy(
+                photosCount = (current.photosCount - deltaPhotos).coerceAtLeast(0),
+                videosCount = (current.videosCount - deltaVideos).coerceAtLeast(0)
+            )
+        }
+        writeCachedLibraryCounts(email, updated)
+        _uiState.update { it.copy(libraryCounts = updated) }
     }
 
     private fun showToast(message: String) {

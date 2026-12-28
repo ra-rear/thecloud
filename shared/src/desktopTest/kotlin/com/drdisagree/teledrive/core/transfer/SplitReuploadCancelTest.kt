@@ -126,7 +126,8 @@ class SplitReuploadCancelTest {
 
     private fun executor(): TransferExecutor {
         val settings = FakeSettings(UserPreferences(storageChatId = 1))
-        val codec = ManifestCodec()
+        val driveKeys = com.drdisagree.teledrive.testing.testDriveKeys(settings = settings)
+        val codec = ManifestCodec(StreamCrypto(), driveKeys)
         val telegram = object : TelegramClient by unused() {
             override suspend fun deleteMessages(chatId: Long, messageIds: List<Long>) {
                 deleted += messageIds
@@ -167,21 +168,21 @@ class SplitReuploadCancelTest {
             ),
             thumbnailStore = thumbnails,
             streamCrypto = StreamCrypto(),
-            wrappedKeyRepository = unused(),
+            driveKeys = driveKeys,
             downloadWriter = unused(),
             fileImporter = unused(),
             settingsRepository = settings,
             filePartDao = database.filePartDao(),
             partUploader = PartUploader(
-                paths, telegram, database.filePartDao(), codec, StreamCrypto(), unused(),
+                paths, telegram, database.filePartDao(), codec, StreamCrypto(), driveKeys,
                 thumbnails, dispatchers
             ),
             partDownloader = PartDownloader(
-                telegram, database.filePartDao(), StreamCrypto(), unused(), dispatchers
+                telegram, database.filePartDao(), StreamCrypto(), driveKeys, dispatchers
             ),
             previewUploader = testPreviewUploader(database, telegram, thumbnails),
             localCopyDeleter = unused(),
-            uploadVerifier = UploadVerifier(telegram, StreamCrypto(), unused())
+            uploadVerifier = UploadVerifier(telegram, StreamCrypto(), driveKeys)
         )
     }
 }

@@ -95,6 +95,7 @@ class GPhotosDownloadRepository(
     @Volatile private var running = false
     @Volatile private var paused = false
     private val cancelledItems = ConcurrentHashMap.newKeySet<String>()
+    private val pausedItems = ConcurrentHashMap.newKeySet<String>()
 
     // ---------------------------------------------------------------------------------------
     // Controls
@@ -192,6 +193,7 @@ class GPhotosDownloadRepository(
         batch = newBatch
         paused = false
         cancelledItems.clear()
+        pausedItems.clear()
         persist()
         publishRun(newBatch)
         LumenDownloadTracker.start(newBatch.items.size)
@@ -205,14 +207,36 @@ class GPhotosDownloadRepository(
         if (!running) return
         paused = !paused
         _state.update { it.copy(run = it.run?.copy(paused = paused)) }
+        LumenDownloadTracker.setPaused(paused)
     }
 
     fun cancel() {
         LumenDownloadTracker.requestCancel()
     }
 
+    fun togglePauseItem(key: String) {
+        if (pausedItems.remove(key)) {
+            updateItem(key) { row ->
+                row.copy(
+                    downloadStage = if (row.downloadStage == CopyStage.PAUSED) {
+                        if (row.downloadedBytes > 0L) CopyStage.DOWNLOADING else CopyStage.QUEUED
+                    } else row.downloadStage
+                )
+            }
+        } else {
+            pausedItems.add(key)
+            updateItem(key) { row ->
+                row.copy(
+                    downloadStage = if (row.downloadStage == CopyStage.DOWNLOADING || row.downloadStage == CopyStage.QUEUED) CopyStage.PAUSED else row.downloadStage,
+                    downloadSpeed = 0L
+                )
+            }
+        }
+    }
+
     fun cancelItem(key: String) {
         cancelledItems.add(key)
+        pausedItems.remove(key)
         updateItem(key) { row ->
             row.copy(
                 downloadStage = if (row.downloadStage.isTerminal) row.downloadStage else CopyStage.CANCELLED,
@@ -238,6 +262,7 @@ class GPhotosDownloadRepository(
         batch = retryBatch
         paused = false
         cancelledItems.clear()
+        pausedItems.clear()
         persist()
         publishRun(retryBatch)
         LumenDownloadTracker.start(retryItems.size)
@@ -252,6 +277,17 @@ class GPhotosDownloadRepository(
         _state.update { it.copy(run = null) }
         batch = null
         store.delete()
+    }
+
+    /** Clears finished G-photos download history and (when idle) dismisses the finished run. */
+    fun clearHistory() {
+        if (running) {
+            _state.update { it.copy(history = emptyList()) }
+        } else {
+            _state.update { GPhotosCopyUiState() }
+            batch = null
+            store.delete()
+        }
     }
 
     /** Automatically resumes any persisted pending download batch when network returns. */
@@ -488,11 +524,12 @@ class GPhotosDownloadRepository(
         out: OutputStream,
         length: Long
     ) {
+        LumenDownloadTracker.setCurrentTotal(length)
         val buffer = ByteArray(64 * 1024)
         var windowStart = System.currentTimeMillis()
         var windowBytes = 0L
         while (!LumenDownloadTracker.isCancelRequested() && !cancelledItems.contains(key)) {
-            if (paused) {
+            if (paused || pausedItems.contains(key)) {
                 updateItem(key) {
                     if (it.downloadStage == CopyStage.DOWNLOADING) {
                         it.copy(downloadStage = CopyStage.PAUSED, downloadSpeed = 0L)

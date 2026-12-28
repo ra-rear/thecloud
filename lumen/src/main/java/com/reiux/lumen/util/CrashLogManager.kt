@@ -64,11 +64,16 @@ object CrashLogManager {
     fun isOwnHandler(handler: Thread.UncaughtExceptionHandler?): Boolean =
         handler != null && handler === ownHandler
 
+    @Volatile
+    private var lastReportedThrowable: Throwable? = null
+
     /**
      * Writes one crash report file. Called from this manager's handler, and directly from
      * LumenLogger's handler when ours was not installed first (see [isOwnHandler]).
      */
     fun writeCrashReport(context: Context, thread: Thread, throwable: Throwable) {
+        if (lastReportedThrowable === throwable) return
+        lastReportedThrowable = throwable
         runCatching {
             val dir = crashDir(context).apply { mkdirs() }
             val now = System.currentTimeMillis()
@@ -104,7 +109,7 @@ object CrashLogManager {
                     put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
                     put(
                         MediaStore.MediaColumns.RELATIVE_PATH,
-                        "${Environment.DIRECTORY_DOCUMENTS}/$PUBLIC_CRASH_RELATIVE_DIR/"
+                        "${Environment.DIRECTORY_DOCUMENTS}/$PUBLIC_CRASH_RELATIVE_DIR"
                     )
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
@@ -136,11 +141,105 @@ object CrashLogManager {
 
     /** Newest unconsumed crash report, or null. Cheap: at most [MAX_KEPT_REPORTS] files. */
     fun pendingCrashFile(context: Context): File? {
+        captureHistoricalExitIfNeeded(context)
         val dir = crashDir(context)
         if (!dir.isDirectory) return null
         return dir.listFiles()
             ?.filter { it.isFile && it.name.startsWith("crash_") && it.name.endsWith(".log") }
             ?.maxByOrNull { it.lastModified() }
+    }
+
+    /**
+     * On Android 11+ (API 30+), if the previous process died from a native crash (SIGSEGV/RenderThread),
+     * ANR, or an error that bypassed [Thread.UncaughtExceptionHandler], capture the system exit info
+     * and native trace into `crash_logs/` and `Documents/thecloud/log/` on the next launch.
+     */
+    private fun captureHistoricalExitIfNeeded(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        runCatching {
+            val prefs = context.getSharedPreferences("crash_log_prefs", Context.MODE_PRIVATE)
+            val lastSeenTs = prefs.getLong("last_exit_ts", 0L)
+            val am = context.getSystemService(android.app.ActivityManager::class.java) ?: return
+            val exits = am.getHistoricalProcessExitReasons(context.packageName, 0, 5)
+            val newest = exits.firstOrNull() ?: return
+            if (newest.timestamp <= lastSeenTs) return
+            prefs.edit().putLong("last_exit_ts", newest.timestamp).apply()
+
+            val isCrashReason = newest.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE ||
+                newest.reason == android.app.ApplicationExitInfo.REASON_CRASH ||
+                newest.reason == android.app.ApplicationExitInfo.REASON_ANR ||
+                newest.reason == android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE
+            if (!isCrashReason) return
+
+            // Skip if UncaughtExceptionHandler already wrote a report around this timestamp.
+            val dir = crashDir(context).apply { mkdirs() }
+            val alreadyLogged = dir.listFiles()?.any { f ->
+                f.isFile && f.name.startsWith("crash_") &&
+                    kotlin.math.abs(f.lastModified() - newest.timestamp) < 10_000L
+            } == true
+            if (alreadyLogged) return
+
+            val reasonName = when (newest.reason) {
+                android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "REASON_CRASH_NATIVE"
+                android.app.ApplicationExitInfo.REASON_CRASH -> "REASON_CRASH"
+                android.app.ApplicationExitInfo.REASON_ANR -> "REASON_ANR"
+                android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "REASON_INITIALIZATION_FAILURE"
+                else -> "REASON_${newest.reason}"
+            }
+            val traceText = runCatching {
+                newest.traceInputStream?.use { input ->
+                    val raw = input.readBytes()
+                    if (raw.isEmpty()) {
+                        null
+                    } else if (raw.any { it == 0.toByte() }) {
+                        // Android 12+ native tombstones are binary protobufs; extract readable ASCII runs.
+                        val sb = StringBuilder()
+                        val cur = StringBuilder()
+                        for (b in raw) {
+                            val c = b.toInt() and 0xFF
+                            if (c in 32..126) {
+                                cur.append(c.toChar())
+                            } else {
+                                if (cur.length >= 4) {
+                                    sb.append(cur).append('\n')
+                                }
+                                cur.setLength(0)
+                            }
+                        }
+                        if (cur.length >= 4) sb.append(cur).append('\n')
+                        sb.toString().take(64 * 1024)
+                    } else {
+                        String(raw, Charsets.UTF_8).take(64 * 1024)
+                    }
+                }
+            }.getOrNull()
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date(newest.timestamp))
+            val fileName = "crash_$stamp.log"
+            val report = buildString {
+                appendLine("==========================================")
+                appendLine("APP PROCESS EXIT REPORT ($reasonName)")
+                appendLine("Time: $stamp")
+                appendLine("App version: ${appVersionLabel(context)}")
+                appendLine("Device: ${deviceInfo()}")
+                appendLine("Process: ${newest.processName} (pid=${newest.pid})")
+                appendLine("Status: ${newest.status}")
+                appendLine("Description: ${newest.description ?: "none"}")
+                appendLine("==========================================")
+                if (!traceText.isNullOrBlank()) {
+                    appendLine("SYSTEM TRACE:")
+                    appendLine(traceText)
+                }
+                recentLogTail(context)?.takeIf { it.isNotBlank() }?.let { tail ->
+                    appendLine("==========================================")
+                    appendLine("RECENT LOG (tail):")
+                    appendLine(tail)
+                }
+                appendLine("==========================================")
+            }
+            File(dir, fileName).writeText(report)
+            pruneOldReports(dir)
+            writePublicCrashReport(context, fileName, report)
+        }
     }
 
     private fun pruneOldReports(dir: File) {

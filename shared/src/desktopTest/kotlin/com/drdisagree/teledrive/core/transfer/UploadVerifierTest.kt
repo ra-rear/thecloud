@@ -83,9 +83,11 @@ class UploadVerifierTest {
     private fun verifier(contentKey: ByteArray = key) = UploadVerifier(
         telegramClient = telegram,
         streamCrypto = crypto,
-        wrappedKeyRepository = object : WrappedKeyRepository by unused() {
-            override fun get(name: String) = contentKey
-        },
+        driveKeys = com.drdisagree.teledrive.testing.testDriveKeys(
+            keys = object : WrappedKeyRepository by unused() {
+                override fun get(name: String) = contentKey
+            }
+        ),
         fetchTimeout = 300.milliseconds
     )
 

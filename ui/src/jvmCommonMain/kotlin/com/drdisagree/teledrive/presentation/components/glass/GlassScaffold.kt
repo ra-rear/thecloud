@@ -76,7 +76,7 @@ private fun GlassScaffoldContent(
         modifier = modifier,
         topBar = {
             if (backdrop == null) {
-                topBar()
+                CompositionLocalProvider(LocalGlassBackdrop provides null) { topBar() }
             } else {
                 Box(Modifier.glassFade(backdrop, containerColor)) {
                     CompositionLocalProvider(LocalGlassBackdrop provides backdrop) { topBar() }
@@ -87,7 +87,7 @@ private fun GlassScaffoldContent(
         snackbarHost = snackbarHost,
         floatingActionButton = {
             if (backdrop == null) {
-                floatingActionButton()
+                CompositionLocalProvider(LocalGlassBackdrop provides null) { floatingActionButton() }
             } else {
                 CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
                     floatingActionButton()

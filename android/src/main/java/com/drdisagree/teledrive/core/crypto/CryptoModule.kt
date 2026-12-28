@@ -7,6 +7,8 @@ import org.koin.dsl.module
 
 val cryptoModule = module {
     singleOf(::StreamCrypto)
+    singleOf(::PassphraseKdf)
+    singleOf(::KeyBackupCodec)
     singleOf(::SecureFileDeleter)
     singleOf(::KeystoreManager) bind CredentialCipher::class
     singleOf(::FileWrappedKeyRepository) bind WrappedKeyRepository::class
