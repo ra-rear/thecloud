@@ -117,13 +117,7 @@ class BackgroundUploadWorker(
                                 it.status == UploadStatus.FAILED
                         }
                         val structuralKey = "${currentItem?.id}|${currentItem?.status}|$conditionNotice|$isPaused|${queue.size}|$processedCount"
-                        val progressPercent = if (queue.size > 1) {
-                            ((processedCount.toDouble() / queue.size.toDouble()) * 100.0).toInt().coerceIn(0, 100)
-                        } else {
-                            val totalBytes = currentItem?.fileSize ?: 0L
-                            val uploadedBytes = currentItem?.bytesUploaded ?: 0L
-                            if (totalBytes > 0L) ((uploadedBytes.toDouble() / totalBytes.toDouble()) * 100.0).toInt().coerceIn(0, 100) else 0
-                        }
+                        val progressPercent = UploadLiveAlert.snapshot(appContext)?.percent ?: 0
                         val contentKey = "$structuralKey|$progressPercent|${uploadSpeed ?: ""}"
 
                         val now = System.currentTimeMillis()

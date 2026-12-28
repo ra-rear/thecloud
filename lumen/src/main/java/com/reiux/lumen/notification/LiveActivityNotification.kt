@@ -144,7 +144,7 @@ object LiveActivityNotification {
             .addProgressSegment(
                 Notification.ProgressStyle.Segment(100).setColor(card.accentColor)
             )
-        if (!card.paused && !card.indeterminate && percent in 1..99) {
+        if (!card.paused && !card.indeterminate) {
             style.setProgressTrackerIcon(
                 Icon.createWithResource(context, R.drawable.ic_live_progress_tracker)
             )

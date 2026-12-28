@@ -95,6 +95,7 @@ import com.drdisagree.teledrive.presentation.copy.LocalGPhotosCopy
 import com.drdisagree.teledrive.presentation.copy.LocalGPhotosDownload
 import com.drdisagree.teledrive.presentation.copy.LocalGPhotosUpload
 import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
+import com.drdisagree.teledrive.presentation.theme.LocalOverscrollStretch
 
 data class ActivityTabContent(
     val liveStrips: List<BackupLiveStripData> = emptyList(),
@@ -465,6 +466,7 @@ fun ActivityCenterScreen(
                 val tabHasRunning = tabContent.liveStrips.isNotEmpty() ||
                     tabRecent.any { it.status == BackupActivityStatus.RUNNING || it.status == BackupActivityStatus.QUEUED }
 
+                ProvideColorOsStretchOverscroll(enabled = LocalOverscrollStretch.current) {
                 LazyColumn(
                     state = if (tab == selectedTab) listState else rememberLazyListState(),
                     modifier = Modifier.fillMaxSize(),
@@ -487,6 +489,7 @@ fun ActivityCenterScreen(
                             onExpand = {},
                             modifier = Modifier
                                 .animateItem()
+                                .colorOsSpringPress(pressedScale = 0.985f, pullStrength = 0.7f)
                                 .padding(bottom = 2.dp)
                         )
                     }
@@ -503,7 +506,9 @@ fun ActivityCenterScreen(
                     if (tabRecent.isEmpty() && tabContent.liveStrips.isEmpty()) {
                         item(key = "empty-${tab.name}", contentType = "empty") {
                             Surface(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .colorOsSpringPress(pressedScale = 0.985f, pullStrength = 0.65f),
                                 shape = RoundedCornerShape(24.dp),
                                 color = auroraCardColor(),
                                 border = auroraBorder()
@@ -550,7 +555,9 @@ fun ActivityCenterScreen(
                             ) { _, item ->
                                 ActivityTransferCard(
                                     item = item,
-                                    modifier = Modifier.animateItem(),
+                                    modifier = Modifier
+                                        .animateItem()
+                                        .colorOsSpringPress(pressedScale = 0.985f, pullStrength = 0.65f),
                                     onRequestCancel = { pendingCancelItem = item }
                                 )
                             }
@@ -566,7 +573,9 @@ fun ActivityCenterScreen(
                             ) { _, item ->
                                 ActivityTransferCard(
                                     item = item,
-                                    modifier = Modifier.animateItem(),
+                                    modifier = Modifier
+                                        .animateItem()
+                                        .colorOsSpringPress(pressedScale = 0.985f, pullStrength = 0.65f),
                                     onRequestCancel = { pendingCancelItem = item }
                                 )
                             }
@@ -587,7 +596,9 @@ fun ActivityCenterScreen(
                             ) { _, item ->
                                 ActivityTransferCard(
                                     item = item,
-                                    modifier = Modifier.animateItem(),
+                                    modifier = Modifier
+                                        .animateItem()
+                                        .colorOsSpringPress(pressedScale = 0.985f, pullStrength = 0.65f),
                                     onRequestCancel = { pendingCancelItem = item }
                                 )
                             }
@@ -608,12 +619,15 @@ fun ActivityCenterScreen(
                             ) { _, item ->
                                 ActivityTransferCard(
                                     item = item,
-                                    modifier = Modifier.animateItem(),
+                                    modifier = Modifier
+                                        .animateItem()
+                                        .colorOsSpringPress(pressedScale = 0.985f, pullStrength = 0.65f),
                                     onRequestCancel = { pendingCancelItem = item }
                                 )
                             }
                         }
                     }
+                }
                 }
             }
         }

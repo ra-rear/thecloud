@@ -290,11 +290,24 @@ class LumenEngine private constructor(private val appContext: Context) {
                     val done = activeQueue.count {
                         it.status == UploadStatus.COMPLETED || it.status == UploadStatus.SKIPPED
                     }
+                    val progressMap = uploadRepository.uploadProgressBytes.value
+                    val totalBytes = activeQueue.sumOf { it.fileSize.coerceAtLeast(0L) }
+                    val doneBytes = activeQueue.sumOf { item ->
+                        when (item.status) {
+                            UploadStatus.COMPLETED, UploadStatus.SKIPPED -> item.fileSize.coerceAtLeast(0L)
+                            UploadStatus.UPLOADING, UploadStatus.COMMITTING ->
+                                (progressMap[item.id] ?: item.bytesUploaded).coerceIn(0L, item.fileSize.coerceAtLeast(0L))
+                            else -> 0L
+                        }
+                    }
                     val total = activeQueue.size.coerceAtLeast(1)
-                    val pct = if (activeQueue.size == 1 && visibleCurrent != null && visibleCurrent.fileSize > 0L) {
-                        ((visibleCurrent.bytesUploaded * 100L) / visibleCurrent.fileSize).toInt().coerceIn(0, 100)
-                    } else {
-                        ((done.toFloat() / total.toFloat()) * 100f).toInt().coerceIn(0, 100)
+                    val pct = when {
+                        totalBytes > 0L -> ((doneBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                        activeQueue.size == 1 && visibleCurrent != null && visibleCurrent.fileSize > 0L -> {
+                            val uploaded = progressMap[visibleCurrent.id] ?: visibleCurrent.bytesUploaded
+                            ((uploaded * 100L) / visibleCurrent.fileSize).toInt().coerceIn(0, 100)
+                        }
+                        else -> ((done.toFloat() / total.toFloat()) * 100f).toInt().coerceIn(0, 100)
                     }
                     LumenLiveStatus(
                         isActive = isUploading,

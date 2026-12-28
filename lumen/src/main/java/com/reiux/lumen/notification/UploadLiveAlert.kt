@@ -54,20 +54,35 @@ object UploadLiveAlert {
         val conditionNotice = repo.conditionNotice.value
         val uploadSpeed = repo.uploadSpeed.value
 
+        val progressMap = repo.uploadProgressBytes.value
         val totalInQueue = queue.size
         val processedInQueue = queue.count {
             it.status == UploadStatus.COMPLETED ||
                 it.status == UploadStatus.SKIPPED ||
                 it.status == UploadStatus.FAILED
         }
-        val batchPercent = if (totalInQueue > 0) {
-            ((processedInQueue.toDouble() / totalInQueue.toDouble()) * 100.0).toInt().coerceIn(0, 100)
-        } else 0
         val currentFileSize = currentItem?.fileSize ?: 0L
-        val currentFileUploaded = currentItem?.bytesUploaded ?: 0L
+        val currentFileUploaded = currentItem?.let { progressMap[it.id] ?: it.bytesUploaded } ?: 0L
         val filePercent = if (currentFileSize > 0L) {
             ((currentFileUploaded.toDouble() / currentFileSize.toDouble()) * 100.0).toInt().coerceIn(0, 100)
         } else 0
+        val totalBytes = queue.sumOf { it.fileSize.coerceAtLeast(0L) }
+        val doneBytes = queue.sumOf { item ->
+            when (item.status) {
+                UploadStatus.COMPLETED, UploadStatus.SKIPPED, UploadStatus.FAILED -> item.fileSize.coerceAtLeast(0L)
+                UploadStatus.UPLOADING, UploadStatus.COMMITTING ->
+                    (progressMap[item.id] ?: item.bytesUploaded).coerceIn(0L, item.fileSize.coerceAtLeast(0L))
+                else -> 0L
+            }
+        }
+        val fileFraction = if (currentFileSize > 0L) {
+            (currentFileUploaded.toDouble() / currentFileSize.toDouble()).coerceIn(0.0, 1.0)
+        } else 0.0
+        val batchPercent = when {
+            totalBytes > 0L -> ((doneBytes.toDouble() / totalBytes.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+            totalInQueue > 0 -> (((processedInQueue.toDouble() + fileFraction) / totalInQueue.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+            else -> 0
+        }
         val fileIndex = (processedInQueue + 1).coerceAtMost(totalInQueue.coerceAtLeast(1))
 
         val statusPaused = isPaused || conditionNotice != null
@@ -85,7 +100,7 @@ object UploadLiveAlert {
             currentItem?.status == UploadStatus.HASHING ||
                 currentItem?.status == UploadStatus.CHECKING -> {
                 percent = batchPercent
-                indeterminate = true
+                indeterminate = batchPercent == 0
             }
             currentItem?.status == UploadStatus.UPLOADING -> {
                 percent = if (totalInQueue > 1) batchPercent else filePercent
