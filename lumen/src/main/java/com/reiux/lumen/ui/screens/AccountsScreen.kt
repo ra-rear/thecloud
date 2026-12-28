@@ -45,7 +45,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PauseCircle
+import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -477,7 +477,7 @@ private fun AccountRow(
                     )
                     androidx.compose.material3.DropdownMenuItem(
                         text = { Text(stringResource(if (account.backupPaused) R.string.accounts_resume_backup else R.string.accounts_pause_backup)) },
-                        leadingIcon = { Icon(if (account.backupPaused) Icons.Rounded.CloudSync else Icons.Rounded.PauseCircle, contentDescription = null) },
+                        leadingIcon = { Icon(if (account.backupPaused) Icons.Rounded.CloudSync else Icons.Filled.PauseCircle, contentDescription = null) },
                         onClick = { showMenu = false; onBackupPaused(!account.backupPaused) }
                     )
                     androidx.compose.material3.DropdownMenuItem(
