@@ -487,8 +487,8 @@
     <!-- What's New -->
 
     <!-- Unified upload live alert -->
-    <string name="notif_alert_channel_name">Transfers</string>
-    <string name="notif_alert_channel_desc">Upload and download progress</string>
+    <string name="notif_alert_channel_name">Live uploads</string>
+    <string name="notif_alert_channel_desc">Ongoing upload progress across TeleDrive and G-photos</string>
     <string name="notif_alert_title">The Cloud</string>
     <string name="notif_alert_sub_uploads">2 uploads running</string>
     <string name="notif_alert_one_running">1 upload running</string>
@@ -500,6 +500,13 @@
     <string name="notif_alert_paused">PAUSED</string>
     <string name="notif_alert_lane_teledrive">TeleDrive</string>
     <string name="notif_alert_lane_gphotos">G-photos</string>
+    <string name="notif_alert_lane_progress">%1$s %2$d%%</string>
+    <string name="notif_alert_lane_paused_progress">%1$s paused · %2$d%%</string>
+    <string name="notif_alert_lane_detail">%1$s: %2$s</string>
+    <string name="notif_action_resume">Resume</string>
+    <string name="notif_action_pause_lane">Pause %1$s</string>
+    <string name="notif_action_resume_lane">Resume %1$s</string>
+    <string name="notif_action_cancel_lane">Cancel %1$s</string>
     <string name="notif_alert_footer">Tap anywhere to open the live panel</string>
     <string name="notif_alert_files_count">%1$d of %2$d files</string>
     <string name="notif_alert_files_count_bold">%1$d of %2$d</string>
