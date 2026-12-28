@@ -84,9 +84,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.drdisagree.teledrive.presentation.common.Formatters
+import com.drdisagree.teledrive.presentation.components.glass.FloatingGlassNavBar
+import com.drdisagree.teledrive.presentation.components.glass.FloatingNavItem
 import com.drdisagree.teledrive.presentation.components.glass.GlassScaffold
 import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarItem
 import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarTitle
+import com.drdisagree.teledrive.presentation.components.glass.LocalGlassBackdrop
 import com.drdisagree.teledrive.presentation.copy.BackupActivityTab
 import com.drdisagree.teledrive.presentation.copy.CopyDirection
 import com.drdisagree.teledrive.presentation.copy.CopyStage
@@ -873,85 +876,27 @@ private fun ActivitySegmentedTabs(
     selectedIndex: Int,
     onSelect: (Int) -> Unit
 ) {
-    val haptic = LocalHapticFeedback.current
-    val pausedColor = StatusColors.paused()
-    val primary = MaterialTheme.colorScheme.primary
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
-        border = auroraBorder()
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(4.dp)
-        ) {
-            val segWidth = maxWidth / tabs.size
-            val offsetX by animateDpAsState(
-                targetValue = segWidth * selectedIndex,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
-                label = "activityTabPill"
-            )
-            Box(
-                modifier = Modifier
-                    .offset(x = offsetX)
-                    .width(segWidth)
-                    .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-            )
-            Row(modifier = Modifier.fillMaxSize()) {
-                tabs.forEachIndexed { idx, tab ->
-                    val content = contents[idx]
-                    val selected = idx == selectedIndex
-                    val count = content.activeCount
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(CircleShape)
-                            .clickable(role = Role.Tab) {
-                                if (!selected) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSelect(idx)
-                                }
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (count > 0) {
-                            Spacer(Modifier.width(5.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (content.allPaused) pausedColor else primary)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "$count",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    lineHeight = 12.sp
-                                )
-                            }
-                        }
-                    }
-                }
+    val navItems = remember(tabs) {
+        tabs.map { tab ->
+            val icon = when (tab) {
+                BackupActivityTab.UPLOADING -> Icons.Filled.CloudUpload
+                BackupActivityTab.DOWNLOADING -> Icons.Filled.Download
+                BackupActivityTab.COPYING -> Icons.Filled.SwapHoriz
             }
+            FloatingNavItem(
+                label = tab.label,
+                selectedIcon = icon,
+                unselectedIcon = icon
+            )
         }
     }
+    FloatingGlassNavBar(
+        items = navItems,
+        selectedIndex = selectedIndex,
+        onSelectIndex = onSelect,
+        backdrop = LocalGlassBackdrop.current,
+        applyNavigationBarPadding = false,
+        badges = contents.map { it.activeCount },
+        badgePaused = contents.map { it.allPaused }
+    )
 }
