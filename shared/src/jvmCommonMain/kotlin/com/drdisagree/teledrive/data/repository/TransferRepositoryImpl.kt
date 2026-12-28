@@ -345,6 +345,40 @@ class TransferRepositoryImpl(
         syncFileStates()
         backupSessionTracker.refreshActive()
     }
+    override suspend fun pauseByTypes(types: Set<TransferType>, excludeIds: Set<String>) {
+        if (types.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (excludeIds.isEmpty()) {
+            transferDao.pauseByTypes(types.toList(), now)
+        } else {
+            transferDao.pauseByTypesExcluding(types.toList(), excludeIds.toList(), now)
+        }
+        backupSessionTracker.refreshActive()
+    }
+
+    override suspend fun resumeByTypes(types: Set<TransferType>, excludeIds: Set<String>) {
+        if (types.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (excludeIds.isEmpty()) {
+            transferDao.resumeByTypes(types.toList(), now)
+        } else {
+            transferDao.resumeByTypesExcluding(types.toList(), excludeIds.toList(), now)
+        }
+        backupSessionTracker.refreshActive()
+        kickWorker()
+    }
+
+    override suspend fun cancelByTypes(types: Set<TransferType>, excludeIds: Set<String>) {
+        if (types.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (excludeIds.isEmpty()) {
+            transferDao.cancelByTypes(types.toList(), now)
+        } else {
+            transferDao.cancelByTypesExcluding(types.toList(), excludeIds.toList(), now)
+        }
+        syncFileStates()
+        backupSessionTracker.refreshActive()
+    }
 
     override suspend fun retry(id: String) {
         val transfer = transferDao.byId(id) ?: return

@@ -18,6 +18,18 @@ class WorkTransferScheduler(
      * work would keep waiting after mobile data is allowed.
      */
     override fun kick(allowMetered: Boolean) {
+        schedule(allowMetered, expedited = true)
+    }
+
+    override fun kickDeferred(allowMetered: Boolean) {
+        schedule(allowMetered, expedited = false)
+    }
+
+    override fun rekick(allowMetered: Boolean) {
+        enqueue(allowMetered, ExistingWorkPolicy.REPLACE, expedited = false)
+    }
+
+    private fun schedule(allowMetered: Boolean, expedited: Boolean) {
         val workManager = WorkManager.getInstance(context)
         val pending = workManager.getWorkInfosForUniqueWork(TransferQueueWorker.UNIQUE_NAME)
         pending.addListener(
@@ -33,15 +45,11 @@ class WorkTransferScheduler(
                         WorkInfo.State.RUNNING in states -> ExistingWorkPolicy.APPEND_OR_REPLACE
                         else -> ExistingWorkPolicy.REPLACE
                     },
-                    expedited = true
+                    expedited = expedited
                 )
             },
             Runnable::run
         )
-    }
-
-    override fun rekick(allowMetered: Boolean) {
-        enqueue(allowMetered, ExistingWorkPolicy.REPLACE, expedited = false)
     }
 
     private fun enqueue(

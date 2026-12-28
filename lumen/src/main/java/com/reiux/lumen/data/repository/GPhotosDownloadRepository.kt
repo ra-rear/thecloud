@@ -207,6 +207,7 @@ class GPhotosDownloadRepository(
         if (!running) return
         paused = !paused
         _state.update { it.copy(run = it.run?.copy(paused = paused)) }
+        LumenDownloadTracker.setPaused(paused)
     }
 
     fun cancel() {
@@ -523,6 +524,7 @@ class GPhotosDownloadRepository(
         out: OutputStream,
         length: Long
     ) {
+        LumenDownloadTracker.setCurrentTotal(length)
         val buffer = ByteArray(64 * 1024)
         var windowStart = System.currentTimeMillis()
         var windowBytes = 0L

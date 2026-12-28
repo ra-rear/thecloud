@@ -37,7 +37,6 @@ class BackgroundUploadWorker(
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
         UploadLiveAlert.ensureNotificationChannel(appContext)
-        UploadLiveAlert.refreshGPhotosLane(appContext)
         val notif = UploadLiveAlert.buildNotification(appContext)
             ?: UploadForegroundService.createInitialNotification(appContext)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -56,7 +55,7 @@ class BackgroundUploadWorker(
         val uploadRepo = app.uploadRepository
         val settingsRepo = app.settingsRepository
 
-        if (!uploadRepo.isUploading.value) {
+        if (!uploadRepo.isUploading.value || UploadLiveAlert.snapshot(appContext) == null) {
             return Result.success()
         }
 
@@ -66,8 +65,7 @@ class BackgroundUploadWorker(
         var postedNotification = false
         var hasForegroundLease = false
         if (settingsRepo.settings.value.notificationsEnabled &&
-            !(Build.VERSION.SDK_INT >= 35 && app.startedFromBootBroadcast) &&
-            !UploadLiveAlert.hasTeledriveForeground()
+            !(Build.VERSION.SDK_INT >= 35 && app.startedFromBootBroadcast)
         ) {
             try {
                 setForeground(getForegroundInfo())
@@ -109,8 +107,9 @@ class BackgroundUploadWorker(
                     val (isUploading, isPaused) = statusPair
                     val (currentItem, queue) = itemQueuePair
                     val (notificationsEnabled, uploadSpeed) = settingsPair
-                    if (isUploading && notificationsEnabled && !UploadForegroundService.isRunning &&
-                        !UploadLiveAlert.hasTeledriveForeground()
+                    if (isUploading && notificationsEnabled &&
+                        UploadLiveAlert.snapshot(appContext) != null &&
+                        !UploadForegroundService.isRunning
                     ) {
                         val processedCount = queue.count {
                             it.status == UploadStatus.COMPLETED ||
@@ -135,7 +134,6 @@ class BackgroundUploadWorker(
                             lastStructuralKey = structuralKey
                             lastContentKey = contentKey
                             try {
-                                UploadLiveAlert.refreshGPhotosLane(appContext)
                                 val notif = UploadLiveAlert.buildNotification(appContext)
                                 if (notif != null) {
                                     val nm = appContext.getSystemService(android.app.NotificationManager::class.java)

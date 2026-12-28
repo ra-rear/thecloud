@@ -1,15 +1,9 @@
 package com.drdisagree.teledrive.core.transfer
 
 import android.app.Notification
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.drawable.Icon
 import android.os.Build
-import android.os.Bundle
-import androidx.annotation.RequiresApi
-import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
@@ -21,17 +15,17 @@ import com.drdisagree.teledrive.data.local.entity.TransferEntity
 import com.drdisagree.teledrive.domain.model.TransferState
 import com.drdisagree.teledrive.domain.model.TransferType
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
-import com.drdisagree.teledrive.presentation.common.Formatters
-import com.drdisagree.teledrive.presentation.MainActivity
-import com.reiux.lumen.notification.UploadLiveAlert
-import com.reiux.lumen.notification.UploadLiveLane
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Expedited with a dataSync foreground service, so long transfers survive app death and support Live Alerts. */
 class TransferQueueWorker(
@@ -49,98 +43,171 @@ class TransferQueueWorker(
         if (!telegramSession.ensureReady()) return Result.retry()
         appNotifications.createChannels()
 
-        val activeTransfers = MutableStateFlow<List<TransferEntity>>(emptyList())
+        val ongoingTransfers = MutableStateFlow<List<TransferEntity>>(emptyList())
         val seenTransfers = LinkedHashMap<String, TransferEntity>()
-        var ownsUploadCard = false
-        var lastCardState: Any? = null
-
-        fun claimUploadCard() {
-            if (!ownsUploadCard) {
-                ownsUploadCard = true
-                UploadLiveAlert.claimTeleDriveForeground(applicationContext)
-            }
-        }
-
-        fun releaseUploadCard() {
-            if (ownsUploadCard) {
-                ownsUploadCard = false
-                lastCardState = null
-                UploadLiveAlert.updateTeleDriveLane(null)
-                UploadLiveAlert.releaseTeleDriveForeground(applicationContext)
-            }
-        }
+        var lastPrimaryKind: TransferCardKind? = null
+        var lastPrimarySpec: TransferCardSpec? = null
+        var lastStandaloneKind: TransferCardKind? = null
+        var lastStandaloneSpec: TransferCardSpec? = null
 
         suspend fun postForeground(notification: Notification) {
             runCatching { setForeground(foregroundInfo(notification)) }
         }
 
-        val initialActive = runCatching {
-            transferDao.observeActive(PROGRESS_ROW_LIMIT).first()
-        }.getOrDefault(emptyList())
+        suspend fun ongoingRows(): List<TransferEntity> =
+            transferDao.observeActive(PROGRESS_ROW_LIMIT).first() +
+                transferDao.observePaused(PROGRESS_ROW_LIMIT).first()
+
+        val initialActive = runCatching { ongoingRows() }.getOrDefault(emptyList())
         initialActive.forEach { seenTransfers[it.id] = it }
-        activeTransfers.value = initialActive
-        val initialRunningUploads = initialActive.filter {
-            it.state == TransferState.RUNNING && it.type.isUpload
+        ongoingTransfers.value = initialActive
+        // Take over from any standalone cards left by a previous worker run (e.g. paused cards).
+        TransferLiveAlert.cancelAllStandalone(applicationContext)
+
+        val openIntent = TransferLiveAlert.openIntent(applicationContext)
+        val uploadSpec = TransferLiveAlert.snapshot(
+            applicationContext,
+            TransferCardKind.UPLOAD,
+            initialActive,
+            seenTransfers.values
+        )
+        val downloadSpec = TransferLiveAlert.snapshot(
+            applicationContext,
+            TransferCardKind.DOWNLOAD,
+            initialActive,
+            seenTransfers.values
+        )
+        val initialPrimaryKind = when {
+            uploadSpec != null -> TransferCardKind.UPLOAD
+            downloadSpec != null -> TransferCardKind.DOWNLOAD
+            else -> null
         }
-        val initialShouldOwnCard = initialRunningUploads.isNotEmpty() ||
-            (initialActive.none { it.state == TransferState.RUNNING } &&
-                initialActive.any { it.type.isUpload })
-        if (initialShouldOwnCard) {
-            claimUploadCard()
-            UploadLiveAlert.refreshGPhotosLane(applicationContext)
-            UploadLiveAlert.updateTeleDriveLane(buildTeleDriveLane(initialActive, seenTransfers.values))
-            val state = UploadLiveAlert.state.value
-            val card = UploadLiveAlert.buildNotification(applicationContext)
-            if (card != null) {
-                lastCardState = state
-                postForeground(card)
-            } else {
-                runCatching { setForeground(getForegroundInfo()) }
-            }
+        val initialPrimarySpec = when (initialPrimaryKind) {
+            TransferCardKind.UPLOAD -> uploadSpec
+            TransferCardKind.DOWNLOAD -> downloadSpec
+            null -> null
+        }
+        if (initialPrimaryKind != null && initialPrimarySpec != null) {
+            postForeground(
+                TransferLiveAlert.buildNotification(
+                    applicationContext,
+                    initialPrimaryKind,
+                    initialPrimarySpec,
+                    openIntent
+                )
+            )
+            lastPrimaryKind = initialPrimaryKind
+            lastPrimarySpec = initialPrimarySpec
         } else {
-            runCatching { setForeground(getForegroundInfo()) }
+            // Only copy-owned queue rows are active; those are rendered by the copy card, so
+            // drop the idle WorkManager foreground notification that was posted before doWork.
+            runCatching {
+                applicationContext.getSystemService(android.app.NotificationManager::class.java)
+                    ?.cancel(TransferLiveAlert.NOTIFICATION_ID_FOREGROUND)
+            }
         }
 
         try {
             val result = coroutineScope {
                 val track = launch {
-                    transferDao.observeActive(PROGRESS_ROW_LIMIT).conflate().collect { active ->
-                        active.forEach { seenTransfers[it.id] = it }
-                        activeTransfers.value = active
-                    }
+                    combine(
+                        transferDao.observeActive(PROGRESS_ROW_LIMIT),
+                        transferDao.observePaused(PROGRESS_ROW_LIMIT)
+                    ) { active, paused -> active + paused }
+                        .conflate()
+                        .collect { rows ->
+                            rows.forEach { seenTransfers[it.id] = it }
+                            ongoingTransfers.value = rows
+                        }
                 }
                 val progress = launch {
                     while (isActive) {
-                        val active = activeTransfers.value
-                        val running = active.filter { it.state == TransferState.RUNNING }
-                        val activeUploads = active.filter { it.type.isUpload }
-                        val runningUploads = running.filter { it.type.isUpload }
-                        val runningDownloads = running.filter { !it.type.isUpload }
-
-                        if (runningUploads.isNotEmpty() ||
-                            (running.isEmpty() && activeUploads.isNotEmpty())
-                        ) {
-                            claimUploadCard()
-                            UploadLiveAlert.refreshGPhotosLane(applicationContext)
-                            UploadLiveAlert.updateTeleDriveLane(
-                                buildTeleDriveLane(active, seenTransfers.values)
-                            )
-                            val state = UploadLiveAlert.state.value
-                            if (state != lastCardState) {
-                                val card = UploadLiveAlert.buildNotification(applicationContext)
-                                if (card != null) {
-                                    lastCardState = state
-                                    postForeground(card)
+                        val rows = ongoingTransfers.value
+                        val uploadSpecNow = TransferLiveAlert.snapshot(
+                            applicationContext,
+                            TransferCardKind.UPLOAD,
+                            rows,
+                            seenTransfers.values
+                        )
+                        val downloadSpecNow = TransferLiveAlert.snapshot(
+                            applicationContext,
+                            TransferCardKind.DOWNLOAD,
+                            rows,
+                            seenTransfers.values
+                        )
+                        val primaryKind = when {
+                            uploadSpecNow != null -> TransferCardKind.UPLOAD
+                            downloadSpecNow != null -> TransferCardKind.DOWNLOAD
+                            else -> null
+                        }
+                        if (primaryKind != null) {
+                            val primarySpec = if (primaryKind == TransferCardKind.UPLOAD) {
+                                uploadSpecNow!!
+                            } else {
+                                downloadSpecNow!!
+                            }
+                            if (primaryKind != lastPrimaryKind || primarySpec != lastPrimarySpec) {
+                                val notification = TransferLiveAlert.buildNotification(
+                                    applicationContext,
+                                    primaryKind,
+                                    primarySpec,
+                                    openIntent
+                                )
+                                postForeground(notification)
+                                lastPrimaryKind = primaryKind
+                                lastPrimarySpec = primarySpec
+                                TransferLiveAlert.cancelStandalone(applicationContext, primaryKind)
+                                if (lastStandaloneKind == primaryKind) {
+                                    lastStandaloneKind = null
+                                    lastStandaloneSpec = null
                                 }
                             }
-                        } else if (runningDownloads.isNotEmpty()) {
-                            // Upload card not needed: hand it back to G-photos if it was ours
-                            // and keep the classic download notification for TeleDrive downloads.
-                            releaseUploadCard()
-                            val notification = progressNotification(active, seenTransfers.values)
-                            if (notification != null) postForeground(notification)
-                        } else if (active.isEmpty()) {
-                            releaseUploadCard()
+                            val secondaryKind = if (primaryKind == TransferCardKind.UPLOAD) {
+                                TransferCardKind.DOWNLOAD
+                            } else {
+                                TransferCardKind.UPLOAD
+                            }
+                            val secondarySpec = if (secondaryKind == TransferCardKind.UPLOAD) {
+                                uploadSpecNow
+                            } else {
+                                downloadSpecNow
+                            }
+                            if (secondarySpec != null) {
+                                if (secondaryKind != lastStandaloneKind || secondarySpec != lastStandaloneSpec) {
+                                    val notification = TransferLiveAlert.buildNotification(
+                                        applicationContext,
+                                        secondaryKind,
+                                        secondarySpec,
+                                        openIntent,
+                                        standalone = true
+                                    )
+                                    TransferLiveAlert.postStandalone(
+                                        applicationContext,
+                                        secondaryKind,
+                                        notification
+                                    )
+                                    lastStandaloneKind = secondaryKind
+                                    lastStandaloneSpec = secondarySpec
+                                }
+                            } else if (lastStandaloneKind == secondaryKind) {
+                                TransferLiveAlert.cancelStandalone(applicationContext, secondaryKind)
+                                lastStandaloneKind = null
+                                lastStandaloneSpec = null
+                            }
+                        } else if (lastPrimaryKind != null || lastStandaloneKind != null) {
+                            // Only copy-owned queue work is left; its copy card is shown by the
+                            // copy service, so drop the queue cards instead of leaving stale ones.
+                            if (lastPrimaryKind != null) {
+                                runCatching {
+                                    applicationContext.getSystemService(android.app.NotificationManager::class.java)
+                                        ?.cancel(TransferLiveAlert.NOTIFICATION_ID_FOREGROUND)
+                                }
+                            }
+                            lastPrimaryKind = null
+                            lastPrimarySpec = null
+                            lastStandaloneKind = null
+                            lastStandaloneSpec = null
+                            TransferLiveAlert.cancelAllStandalone(applicationContext)
                         }
                         delay(PROGRESS_INTERVAL_MS)
                     }
@@ -180,278 +247,72 @@ class TransferQueueWorker(
                 TransferDrainResult.INTERRUPTED -> Result.retry()
             }
         } finally {
-            releaseUploadCard()
+            withContext(NonCancellable) {
+                // WorkManager removes its foreground notification when the worker returns.
+                // Keep any still ongoing (especially paused) activity alive as standalone
+                // live cards so Resume/Pause remains available without a running worker.
+                val remaining = withTimeoutOrNull(800L) { ongoingRows() }
+                    ?: ongoingTransfers.value
+                remaining.forEach { seenTransfers[it.id] = it }
+                TransferCardKind.entries.forEach { kind ->
+                    val spec = TransferLiveAlert.snapshot(
+                        applicationContext,
+                        kind,
+                        remaining,
+                        seenTransfers.values
+                    )
+                    if (spec != null) {
+                        val notification = TransferLiveAlert.buildNotification(
+                            applicationContext,
+                            kind,
+                            spec,
+                            openIntent,
+                            standalone = true
+                        )
+                        TransferLiveAlert.postStandalone(applicationContext, kind, notification)
+                    } else {
+                        TransferLiveAlert.cancelStandalone(applicationContext, kind)
+                    }
+                }
+            }
         }
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
-        val notif = if (Build.VERSION.SDK_INT >= 36) {
-            buildApi36Notification(
-                title = applicationContext.getString(R.string.notification_transfers_active),
-                text = applicationContext.getString(R.string.notification_transfers_active),
-                chipText = "···",
-                percent = 0,
-                indeterminate = true,
-                pauseIntent = actionIntent(TransferActionReceiver.ACTION_PAUSE_TRANSFERS, REQ_PAUSE),
-                cancelIntent = confirmCancelIntent(REQ_CANCEL)
-            )
-        } else {
-            baseNotification()
-                .setContentTitle(applicationContext.getString(R.string.notification_transfers_active))
-                .setProgress(0, 0, true)
-                .addAction(
-                    android.R.drawable.ic_media_pause,
-                    applicationContext.getString(R.string.notification_action_pause),
-                    actionIntent(TransferActionReceiver.ACTION_PAUSE_TRANSFERS, REQ_PAUSE)
-                )
-                .addAction(
-                    android.R.drawable.ic_menu_close_clear_cancel,
-                    applicationContext.getString(R.string.notification_action_cancel),
-                    confirmCancelIntent(REQ_CANCEL)
-                )
-                .build()
-        }
-        return foregroundInfo(notif)
-    }
-
-    /**
-     * Builds the TeleDrive upload lane for the unified live alert card. Percent/file count
-     * mirror the previous queue notification; speed uses the same shared Formatters.speed.
-     */
-    private fun buildTeleDriveLane(
-        active: List<TransferEntity>,
-        seen: Collection<TransferEntity>
-    ): UploadLiveLane {
-        val allUploads = LinkedHashMap<String, TransferEntity>()
-        seen.forEach { if (it.type.isUpload) allUploads[it.id] = it }
-        active.forEach { if (it.type.isUpload) allUploads[it.id] = it }
-        val activeIds = active.mapTo(HashSet()) { it.id }
-        val runningUploads = active.filter {
-            it.state == TransferState.RUNNING && it.type.isUpload
-        }
-        val queuedUploads = active.filter {
-            it.state == TransferState.QUEUED && it.type.isUpload
-        }
-        val finishedUploads = allUploads.values.filter { it.id !in activeIds }
-        val total = allUploads.size
-        val position = (finishedUploads.size + 1).coerceAtMost(total.coerceAtLeast(1))
-        val current = runningUploads.firstOrNull() ?: queuedUploads.firstOrNull()
-        val totalBytes = allUploads.values.sumOf { it.sizeBytes }
-        val doneBytes = finishedUploads.sumOf { it.sizeBytes } +
-            runningUploads.sumOf { it.transferredBytes.coerceAtMost(it.sizeBytes) }
-        val percent = if (totalBytes > 0L) {
-            ((doneBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
-        } else {
-            0
-        }
-        val speed = runningUploads.sumOf { it.speedBytesPerSecond }
-        return UploadLiveLane(
-            fileName = current?.displayName
-                ?: applicationContext.getString(R.string.notification_uploading_one),
-            percent = percent,
-            indeterminate = runningUploads.isEmpty() || totalBytes <= 0L,
-            filePosition = position,
-            fileTotal = total,
-            speedLabel = if (speed > 0L) Formatters.speed(speed) else null,
-            shownPaused = false,
-            showResume = false,
-            pauseIntent = actionIntent(TransferActionReceiver.ACTION_PAUSE_TRANSFERS, REQ_PAUSE),
-            resumeIntent = actionIntent(TransferActionReceiver.ACTION_RESUME_TRANSFERS, REQ_RESUME),
-            cancelIntent = confirmCancelIntent(REQ_CANCEL)
-        )
-    }
-
-    private fun progressNotification(
-        active: List<TransferEntity>,
-        seen: Collection<TransferEntity>
-    ): Notification? {
-        val running = active.filter { it.state == TransferState.RUNNING }
-        if (running.isEmpty()) return null
-        val activeIds = active.mapTo(HashSet()) { it.id }
-        val finished = seen.filter { it.id !in activeIds }
-        val total = seen.size
-        val position = (finished.size + 1).coerceAtMost(total)
-        // Only what is actually running decides the wording; a queued upload must not make a
-        // running download look like an upload.
-        val uploading = running.any { it.type.isUpload }
-        val downloading = running.any { !it.type.isUpload }
-
-        val title = when {
-            uploading && downloading -> applicationContext.getString(
-                R.string.notification_transferring_many, position, total
-            )
-
-            total == 1 && uploading ->
-                applicationContext.getString(R.string.notification_uploading_one)
-
-            total == 1 -> applicationContext.getString(R.string.notification_downloading_one)
-            uploading -> applicationContext.getString(
-                R.string.notification_uploading_many, position, total
-            )
-
-            else -> applicationContext.getString(
-                R.string.notification_downloading_many, position, total
-            )
-        }
-        val current = running.first().displayName
-        val text = if (running.size > 1) {
-            applicationContext.getString(
-                R.string.notification_transfer_and_more, current, running.size - 1
-            )
-        } else {
-            current
-        }
-
-        val totalBytes = seen.sumOf { it.sizeBytes }
-        val doneBytes = finished.sumOf { it.sizeBytes } +
-                running.sumOf { it.transferredBytes.coerceAtMost(it.sizeBytes) }
-        val percent = if (totalBytes > 0) (doneBytes * 100 / totalBytes).toInt().coerceIn(0, 100) else 0
-        val speed = running.sumOf { it.speedBytesPerSecond }
-        val subText = if (speed > 0) "$percent% · ${Formatters.speed(speed)}" else "$percent%"
-
-        val pauseIntent = actionIntent(TransferActionReceiver.ACTION_PAUSE_TRANSFERS, REQ_PAUSE)
-        val cancelIntent = confirmCancelIntent(REQ_CANCEL)
-
-        if (Build.VERSION.SDK_INT >= 36) {
-            return buildApi36Notification(
-                title = title,
-                text = text,
-                chipText = "$percent%",
-                percent = percent,
-                indeterminate = false,
-                pauseIntent = pauseIntent,
-                cancelIntent = cancelIntent,
-                subText = subText
-            )
-        }
-
-        return baseNotification()
-            .setContentTitle(title)
-            .setContentText(text)
-            .setSubText(subText)
-            .setProgress(100, percent, false)
-            .addAction(
-                android.R.drawable.ic_media_pause,
-                applicationContext.getString(R.string.notification_action_pause),
-                pauseIntent
-            )
-            .addAction(
-                android.R.drawable.ic_menu_close_clear_cancel,
-                applicationContext.getString(R.string.notification_action_cancel),
-                cancelIntent
-            )
-            .build()
-    }
-
-    @RequiresApi(36)
-    private fun buildApi36Notification(
-        title: String,
-        text: String,
-        chipText: String,
-        percent: Int,
-        indeterminate: Boolean,
-        pauseIntent: PendingIntent,
-        cancelIntent: PendingIntent,
-        subText: String? = null
-    ): Notification {
-        val builder = Notification.Builder(applicationContext, AppNotifications.CHANNEL_TRANSFERS)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setColor(0xFF2563EB.toInt())
-            .setContentTitle(title)
-            .setContentText(text)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setGroup(GROUP_KEY)
-            .setCategory(Notification.CATEGORY_PROGRESS)
-            .setProgress(100, percent, indeterminate)
-            .setContentIntent(
-                appNotifications.screenIntent(
-                    AppNotifications.DESTINATION_TRANSFERS,
-                    QUEUE_REQUEST_CODE
-                )
-            )
-            .setShortCriticalText(chipText)
-            .addExtras(Bundle().apply {
-                putBoolean("android.requestPromotedOngoing", true)
-            })
-            .addAction(
-                Notification.Action.Builder(
-                    Icon.createWithResource(applicationContext, android.R.drawable.ic_media_pause),
-                    applicationContext.getString(R.string.notification_action_pause),
-                    pauseIntent
-                ).build()
-            )
-            .addAction(
-                Notification.Action.Builder(
-                    Icon.createWithResource(applicationContext, android.R.drawable.ic_menu_close_clear_cancel),
-                    applicationContext.getString(R.string.notification_action_cancel),
-                    cancelIntent
-                ).build()
-            )
-
-        if (!indeterminate) {
-            builder.setSubText(subText ?: "$percent%")
-        }
-
-        if (Build.VERSION.SDK_INT >= 37) {
-            builder.setRequestPromotedOngoing(true)
-        } else {
-            try {
-                builder.javaClass
-                    .getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
-                    .invoke(builder, true)
-            } catch (_: Exception) {}
-        }
-
-        return builder.build()
-    }
-
-    private fun actionIntent(action: String, requestCode: Int): PendingIntent {
-        val intent = Intent(applicationContext, TransferActionReceiver::class.java).apply {
-            this.action = action
-        }
-        return PendingIntent.getBroadcast(
+        val rows = runCatching { ongoingRows() }.getOrDefault(emptyList())
+        val uploadSpec = TransferLiveAlert.snapshot(
             applicationContext,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            TransferCardKind.UPLOAD,
+            rows,
+            rows
         )
-    }
-
-    /** Cancel opens the app so the existing confirmation dialog decides, instead of acting at once. */
-    private fun confirmCancelIntent(requestCode: Int): PendingIntent {
-        val intent = Intent(applicationContext, MainActivity::class.java).apply {
-            action = AppNotifications.ACTION_CONFIRM_CANCEL
-            putExtra(
-                AppNotifications.EXTRA_CANCEL_TARGET,
-                AppNotifications.CANCEL_TARGET_TRANSFERS
-            )
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        }
-        return PendingIntent.getActivity(
+        val downloadSpec = TransferLiveAlert.snapshot(
             applicationContext,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            TransferCardKind.DOWNLOAD,
+            rows,
+            rows
         )
+        val kind = when {
+            uploadSpec != null -> TransferCardKind.UPLOAD
+            downloadSpec != null -> TransferCardKind.DOWNLOAD
+            else -> TransferCardKind.UPLOAD
+        }
+        val spec = uploadSpec ?: downloadSpec ?: TransferLiveAlert.idleSpec(applicationContext, kind)
+        val notification = TransferLiveAlert.buildNotification(
+            applicationContext,
+            kind,
+            spec,
+            TransferLiveAlert.openIntent(applicationContext)
+        )
+        return foregroundInfo(notification)
     }
 
-    private fun baseNotification(): NotificationCompat.Builder =
-        NotificationCompat.Builder(applicationContext, AppNotifications.CHANNEL_TRANSFERS)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setGroup(GROUP_KEY)
-            .setContentIntent(
-                appNotifications.screenIntent(
-                    AppNotifications.DESTINATION_TRANSFERS,
-                    QUEUE_REQUEST_CODE
-                )
-            )
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+    private suspend fun ongoingRows(): List<TransferEntity> =
+        transferDao.observeActive(PROGRESS_ROW_LIMIT).first() +
+            transferDao.observePaused(PROGRESS_ROW_LIMIT).first()
 
     private fun foregroundInfo(notification: Notification): ForegroundInfo {
-        val id = AppNotifications.NOTIFICATION_ID_TRANSFER_QUEUE
+        val id = TransferLiveAlert.NOTIFICATION_ID_FOREGROUND
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -459,18 +320,9 @@ class TransferQueueWorker(
         }
     }
 
-    private val TransferType.isUpload: Boolean
-        get() = this == TransferType.UPLOAD || this == TransferType.BACKUP
-
     companion object {
         const val UNIQUE_NAME = "transfer_queue"
-        private const val GROUP_KEY = "teledrive_transfers"
-        private const val QUEUE_REQUEST_CODE = 3
-        private const val REQ_PAUSE = 301
-        private const val REQ_CANCEL = 302
-        private const val REQ_RESUME = 303
         private const val PROGRESS_ROW_LIMIT = 1000
-        private const val PROGRESS_INTERVAL_MS = 900L
+        private const val PROGRESS_INTERVAL_MS = 200L
     }
 }
-

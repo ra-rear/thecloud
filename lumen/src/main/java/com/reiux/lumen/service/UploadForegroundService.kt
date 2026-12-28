@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import com.reiux.lumen.LumenEngine
 import com.reiux.lumen.R
 import com.reiux.lumen.notification.UploadLiveAlert
+import com.reiux.lumen.notification.UploadLiveSnapshot
 import com.reiux.lumen.util.LumenLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,15 +58,6 @@ class UploadForegroundService : Service() {
             return START_NOT_STICKY
         }
 
-        // Action-only starts while the TeleDrive worker owns the unified card must not
-        // promote a second foreground service (or overwrite the shared card).
-        if (isBackupAction(action) && UploadLiveAlert.hasTeledriveForeground()) {
-            notificationDismissed = true
-            handleAction(action)
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
-
         isRunning = true
         notificationDismissed = false
         // Always call startForeground() to satisfy Android O+'s per-startForegroundService() token
@@ -77,14 +69,12 @@ class UploadForegroundService : Service() {
         }
 
         handleAction(action)
+        if (action == ACTION_PAUSE_BACKUP || action == ACTION_RESUME_BACKUP) {
+            refreshNotificationNow()
+        }
         startObserving()
         return START_NOT_STICKY
     }
-
-    private fun isBackupAction(action: String?): Boolean =
-        action == ACTION_PAUSE_BACKUP ||
-            action == ACTION_RESUME_BACKUP ||
-            action == ACTION_CANCEL_BACKUP
 
     private fun handleAction(action: String?) {
         val app = LumenEngine.get(applicationContext)
@@ -110,17 +100,21 @@ class UploadForegroundService : Service() {
             }
             ACTION_CANCEL_BACKUP -> {
                 LumenLogger.i("Service") { "Handling notification action: ACTION_CANCEL_BACKUP" }
-                app.uploadRepository.cancelQueue()
-                if (!UploadLiveAlert.hasTeledriveForeground()) {
-                    stopForegroundAndDismiss(reason = "action_cancel")
-                }
+                app.uploadRepository.cancelVisibleItems()
+                stopForegroundAndDismiss(reason = "action_cancel")
             }
         }
     }
 
-    private fun buildCurrentOrInitialNotification(): Notification {
-        UploadLiveAlert.refreshGPhotosLane(this)
-        return UploadLiveAlert.buildNotification(this) ?: createInitialNotification(this)
+    private fun buildCurrentOrInitialNotification(): Notification =
+        UploadLiveAlert.buildNotification(this) ?: createInitialNotification(this)
+
+    private fun refreshNotificationNow() {
+        if (!foregroundStarted) return
+        runCatching {
+            getSystemService(NotificationManager::class.java)
+                ?.notify(NOTIFICATION_ID, buildCurrentOrInitialNotification())
+        }
     }
 
     /**
@@ -224,15 +218,13 @@ class UploadForegroundService : Service() {
         val settingsRepo = app.settingsRepository
 
         observeJob = scope.launch {
-            var lastRenderedState: Any? = null
+            var lastRenderedState: UploadLiveSnapshot? = null
             while (isActive) {
                 val isUploading = uploadRepo.isUploading.value
                 val notificationsEnabled = settingsRepo.settings.value.notificationsEnabled
-                val teledriveOwnsCard = UploadLiveAlert.hasTeledriveForeground()
 
-                if (!isUploading || !notificationsEnabled || teledriveOwnsCard) {
+                if (!isUploading || !notificationsEnabled) {
                     val reason = when {
-                        teledriveOwnsCard -> "handoff_teledrive"
                         !notificationsEnabled -> "notifications_disabled"
                         else -> "uploads_completed"
                     }
@@ -240,21 +232,23 @@ class UploadForegroundService : Service() {
                     return@launch
                 }
 
-                // Keep the G-photos lane live from repository state every tick; the old
-                // implementation only repainted when a state object changed externally.
-                UploadLiveAlert.refreshGPhotosLane(this@UploadForegroundService)
-                val currentState = UploadLiveAlert.state.value
-                if (currentState != lastRenderedState) {
-                    lastRenderedState = currentState
+                val snapshot = UploadLiveAlert.snapshot(this@UploadForegroundService)
+                if (snapshot == null) {
+                    stopForegroundAndDismiss(reason = "no_visible_uploads")
+                    return@launch
+                }
+                if (snapshot != lastRenderedState) {
+                    lastRenderedState = snapshot
                     val notification = UploadLiveAlert.buildNotification(
-                        this@UploadForegroundService
-                    ) ?: buildCurrentOrInitialNotification()
+                        this@UploadForegroundService,
+                        snapshot
+                    )
                     runCatching {
                         getSystemService(NotificationManager::class.java)
                             ?.notify(NOTIFICATION_ID, notification)
                     }
                 }
-                delay(250L)
+                delay(200L)
             }
         }
     }
@@ -330,6 +324,9 @@ class UploadForegroundService : Service() {
         internal fun createPausePendingIntent(context: Context): PendingIntent =
             createServiceActionPendingIntent(context, ACTION_PAUSE_BACKUP, REQUEST_CODE_PAUSE)
 
+        internal fun createOpenPendingIntent(context: Context): PendingIntent =
+            createOpenAppPendingIntent(context)
+
         internal fun createResumePendingIntent(context: Context): PendingIntent =
             createServiceActionPendingIntent(context, ACTION_RESUME_BACKUP, REQUEST_CODE_RESUME)
 
@@ -341,7 +338,7 @@ class UploadForegroundService : Service() {
             val intent = Intent(context, UploadForegroundService::class.java).apply {
                 this.action = action
             }
-            return PendingIntent.getService(
+            return PendingIntent.getForegroundService(
                 context,
                 requestCode,
                 intent,
@@ -407,9 +404,6 @@ class UploadForegroundService : Service() {
         }
 
         fun startOrUpdate(context: Context) {
-            // TeleDrive's transfer worker currently owns the single live card, so it is
-            // rendering the G-photos lane itself. Do not spin up a second foreground service.
-            if (UploadLiveAlert.hasTeledriveForeground()) return
             val intent = Intent(context, UploadForegroundService::class.java)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

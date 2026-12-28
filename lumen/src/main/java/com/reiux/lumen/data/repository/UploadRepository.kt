@@ -10,6 +10,7 @@ import com.reiux.lumen.data.model.BackupFolder
 import com.reiux.lumen.data.model.GoogleAccount
 import com.reiux.lumen.data.model.UploadItem
 import com.reiux.lumen.data.model.UploadStatus
+import com.reiux.lumen.notification.InternalWorkRegistry
 import com.reiux.lumen.data.network.GoogleAuthClient
 import com.reiux.lumen.data.network.GooglePhotosClient
 import com.reiux.lumen.util.DeviceConditions
@@ -218,7 +219,8 @@ class UploadRepository(
                 startQueue(
                     account,
                     settingsRepository.settings.value.storageSaverQuality,
-                    settingsRepository.settings.value.useQuota
+                    settingsRepository.settings.value.useQuota,
+                    preservePauseState = pausedFlag.get()
                 )
                 delay(UPLOAD_WATCHDOG_INTERVAL_MS)
             }
@@ -558,7 +560,8 @@ class UploadRepository(
         customAlbumNickname: String? = null,
         originalFilePaths: List<String?>? = null,
         allowDeleteAfterBackup: Boolean = false,
-        isManualTrigger: Boolean = false
+        isManualTrigger: Boolean = false,
+        internalTransfer: Boolean = false
     ) {
         val scanned = files.mapIndexed { index, file ->
             ScannedFile(file, file.length(), originalFilePaths?.getOrNull(index) ?: file.absolutePath)
@@ -572,7 +575,8 @@ class UploadRepository(
             customAlbumName = customAlbumName,
             customAlbumNickname = customAlbumNickname,
             allowDeleteAfterBackup = allowDeleteAfterBackup,
-            isManualTrigger = isManualTrigger
+            isManualTrigger = isManualTrigger,
+            internalTransfer = internalTransfer
         )
     }
 
@@ -590,7 +594,8 @@ class UploadRepository(
         customAlbumName: String? = null,
         customAlbumNickname: String? = null,
         allowDeleteAfterBackup: Boolean = false,
-        isManualTrigger: Boolean = false
+        isManualTrigger: Boolean = false,
+        internalTransfer: Boolean = false
     ) {
         if (scannedFiles.isEmpty()) return
 
@@ -611,6 +616,7 @@ class UploadRepository(
         var enqueuedCount = 0
         var totalBytes = 0L
         var newQueueSize = 0
+        val newItemIds = mutableListOf<String>()
 
         synchronized(_queue) {
             val currentQueue = _queue.value
@@ -666,16 +672,24 @@ class UploadRepository(
                 enqueuedCount = newItems.size
                 totalBytes = newItems.sumOf { it.fileSize }
                 newQueueSize = updatedQueue.size
+                if (internalTransfer) {
+                    newItems.forEach { newItemIds.add(it.id) }
+                }
             }
         }
 
+        if (internalTransfer) {
+            // Register these rows as copy-owned before the queue starts so neither the backup
+            // card nor a global backup pause touches them.
+            newItemIds.forEach { InternalWorkRegistry.hideUploadItem(it) }
+        }
         if (enqueuedCount > 0) {
             persistQueueSnapshotNow()
             LumenLogger.i("UploadEngine") {
                 "Enqueued $enqueuedCount files for ${LumenLogger.redact(account.email)} (${totalBytes / (1024 * 1024)}MB total). Total queue size: $newQueueSize"
             }
         }
-        startQueue(account, storageSaver, useQuota)
+        startQueue(account, storageSaver, useQuota, preservePauseState = internalTransfer)
     }
 
     private fun hasEligibleQueuedItems(fallbackAccountEmail: String): Boolean {
@@ -688,6 +702,15 @@ class UploadRepository(
 
     fun startQueue(account: GoogleAccount, storageSaver: Boolean, useQuota: Boolean = false) {
         startQueue(account, storageSaver, useQuota, preservePauseState = false)
+    }
+
+    /** Starts queued work for hidden copy items without clearing a global backup pause. */
+    fun startInternalQueue(
+        account: GoogleAccount,
+        storageSaver: Boolean = false,
+        useQuota: Boolean = false
+    ) {
+        startQueue(account, storageSaver, useQuota, preservePauseState = true)
     }
 
     private fun startQueue(
@@ -876,7 +899,7 @@ class UploadRepository(
 
     /** Pauses only the given queue item (preserving progress/checkpoint); sibling items keep running. */
     fun pauseItem(itemId: String) {
-        pausedItemIds.add(itemId)
+        var pausable = false
         synchronized(_queue) {
             _queue.value = _queue.value.map { item ->
                 val isPausable = item.status == UploadStatus.QUEUED ||
@@ -885,13 +908,17 @@ class UploadRepository(
                     item.status == UploadStatus.UPLOADING ||
                     item.status == UploadStatus.COMMITTING
                 if (item.id == itemId && isPausable) {
+                    pausable = true
                     item.copy(status = UploadStatus.STOPPED)
                 } else item
             }
             _currentUploadingItem.value = getActiveUploadingItem()
         }
-        itemJobs[itemId]?.cancel()
-        LumenLogger.i("UploadEngine") { "Paused single queue item $itemId" }
+        if (pausable) {
+            pausedItemIds.add(itemId)
+            itemJobs[itemId]?.cancel()
+            LumenLogger.i("UploadEngine") { "Paused single queue item $itemId" }
+        }
     }
 
     /** Resumes only the given paused/stopped queue item without interrupting sibling items. */
@@ -912,6 +939,47 @@ class UploadRepository(
             resumeQueue(account, storageSaver, useQuota)
             LumenLogger.i("UploadEngine") { "Resumed single queue item $itemId" }
         }
+    }
+
+    /**
+     * Resumes only the given stopped items (used by copy runs) without clearing a global backup
+     * pause, so a copy card cannot accidentally resume the G-photos backup queue.
+     */
+    fun resumePausedItems(
+        itemIds: Set<String>,
+        account: GoogleAccount,
+        storageSaver: Boolean,
+        useQuota: Boolean = false
+    ) {
+        if (itemIds.isEmpty()) return
+        var resumed = false
+        synchronized(_queue) {
+            _queue.value = _queue.value.map { item ->
+                if (item.id in itemIds && item.status == UploadStatus.STOPPED) {
+                    pausedItemIds.remove(item.id)
+                    cancelledItemIds.remove(item.id)
+                    resumed = true
+                    item.copy(status = UploadStatus.QUEUED, error = null)
+                } else item
+            }
+            if (resumed) _currentUploadingItem.value = getActiveUploadingItem()
+        }
+        if (resumed) {
+            startQueue(account, storageSaver, useQuota, preservePauseState = true)
+            LumenLogger.i("UploadEngine") { "Resumed ${itemIds.size} copy upload item(s)" }
+        }
+    }
+
+    /** Cancels every visible backup item while preserving copy-owned hidden items. */
+    fun cancelVisibleItems() {
+        val visible = synchronized(_queue) {
+            _queue.value
+                .filterNot { InternalWorkRegistry.isUploadItemHidden(it.id) }
+                .filter { it.id !in cancelledItemIds }
+                .map { it.id }
+                .toSet()
+        }
+        if (visible.isNotEmpty()) cancelItems(visible)
     }
 
     /** Cancels only the given queue items; the rest of the queue keeps running. */
@@ -999,10 +1067,18 @@ class UploadRepository(
         }
     }
 
-    private suspend fun waitIfPaused() {
+    private suspend fun waitIfPaused(itemId: String? = null) {
+        // Copy-owned items stay independent from the G-photos backup pause card.
+        if (itemId != null && InternalWorkRegistry.isUploadItemHidden(itemId)) return
         while (pausedFlag.get()) {
             currentCoroutineContext().ensureActive()
             delay(150)
+        }
+    }
+
+    private fun hasHiddenQueuedItem(): Boolean = synchronized(_queue) {
+        _queue.value.any {
+            it.status == UploadStatus.QUEUED && InternalWorkRegistry.isUploadItemHidden(it.id)
         }
     }
 
@@ -1014,13 +1090,18 @@ class UploadRepository(
             val workers = List(concurrency) { workerIndex ->
                 launch {
                     while (isActive) {
-                        waitIfPaused()
+                        while (isActive && pausedFlag.get() && !hasHiddenQueuedItem()) {
+                            delay(150)
+                        }
 
                         // Atomically claim the next QUEUED item and immediately mark it HASHING
                         var queueRemaining = 0
                         val nextItem = synchronized(_queue) {
+                            val hiddenOnly = pausedFlag.get()
                             val item = _queue.value.firstOrNull {
-                                it.status == UploadStatus.QUEUED && getAccountBlock(it.accountEmail ?: account.email) == null
+                                it.status == UploadStatus.QUEUED &&
+                                    (!hiddenOnly || InternalWorkRegistry.isUploadItemHidden(it.id)) &&
+                                    getAccountBlock(it.accountEmail ?: account.email) == null
                             }
                             if (item != null) {
                                 _queue.value = _queue.value.map {
@@ -1225,7 +1306,7 @@ class UploadRepository(
                 "Hashing complete algorithm=SHA-1 bytes=${file.length()} durationMs=$hashDuration sha1=${sha1Result.base64}"
             }
 
-            waitIfPaused()
+            waitIfPaused(item.id)
 
             // Step 2: Local cache check (fast, zero network)
             val cachedMediaKey = hashCache.get(accountEmail, sha1Result.base64, file.length())
@@ -1235,7 +1316,7 @@ class UploadRepository(
                     "Local cache HIT mediaKey=$cachedMediaKey reason=already_backed_up totalDurationMs=$totalMs. Skipping upload."
                 }
 
-                waitIfPaused()
+                waitIfPaused(item.id)
                 handleAlbumAssignmentWithTokenRefresh(tokenProvider, accountEmail, albumMatchPath, item, cachedMediaKey, opId)
 
                 updateItemCompleted(item.id, cachedMediaKey, isSkipped = true)
@@ -1243,7 +1324,7 @@ class UploadRepository(
             }
             LumenLogger.d("UploadEngine", opId = opId) { "Local cache MISS" }
 
-            waitIfPaused()
+            waitIfPaused(item.id)
 
             // Step 3: Remote Google Photos dedup check
             updateItemStatus(item.id, UploadStatus.CHECKING)
@@ -1256,7 +1337,7 @@ class UploadRepository(
                 throw e
             }
 
-            waitIfPaused()
+            waitIfPaused(item.id)
             val remoteCheckStart = System.currentTimeMillis()
             val existingMediaKey = findRemoteMediaByHashWithRateLimit(
                 tokenProvider = tokenProvider,
@@ -1272,7 +1353,7 @@ class UploadRepository(
                 }
             )
             val remoteCheckDuration = System.currentTimeMillis() - remoteCheckStart
-            waitIfPaused()
+            waitIfPaused(item.id)
 
             if (!existingMediaKey.isNullOrEmpty()) {
                 val totalMs = System.currentTimeMillis() - overallStartTime
@@ -1280,7 +1361,7 @@ class UploadRepository(
                     "Remote dedup HIT in Google Photos cloud mediaKey=$existingMediaKey checkDurationMs=$remoteCheckDuration totalDurationMs=$totalMs. Skipping upload."
                 }
 
-                waitIfPaused()
+                waitIfPaused(item.id)
                 handleAlbumAssignmentWithTokenRefresh(tokenProvider, accountEmail, albumMatchPath, item, existingMediaKey, opId)
 
                 hashCache.put(
@@ -1359,7 +1440,7 @@ class UploadRepository(
                         }
                     }
 
-                    waitIfPaused()
+                    waitIfPaused(item.id)
 
                     // Stage 4a: Resume Scotty session if a checkpoint exists, else acquire a fresh upload token
                     updateItemStatus(item.id, UploadStatus.UPLOADING)
@@ -1442,7 +1523,7 @@ class UploadRepository(
                     }
 
                     if (getAccountBlock(accountEmail) != null) return
-                    waitIfPaused()
+                    waitIfPaused(item.id)
                     if (getAccountBlock(accountEmail) != null) return
 
                     // Stage 5: Commit upload (clear resumable checkpoint now that upload finalized)

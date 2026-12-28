@@ -130,8 +130,11 @@ data class CopyRunUi(
             .coerceIn(0, 100)
 
     val currentName: String?
-        get() = items.firstOrNull { it.uploadStage == CopyStage.UPLOADING }?.name
-            ?: items.firstOrNull { it.downloadStage == CopyStage.DOWNLOADING }?.name
+        get() = items.firstOrNull {
+            it.uploadStage == CopyStage.UPLOADING || it.uploadStage == CopyStage.PAUSED
+        }?.name ?: items.firstOrNull {
+            it.downloadStage == CopyStage.DOWNLOADING || it.downloadStage == CopyStage.PAUSED
+        }?.name
 
     val speed: Long
         get() = items.firstOrNull { it.uploadStage == CopyStage.UPLOADING }?.uploadSpeed

@@ -180,6 +180,42 @@ interface TransferDao {
            WHERE state IN ('QUEUED', 'RUNNING', 'PAUSED', 'FAILED')"""
     )
     suspend fun cancelAll(now: Long): Int
+    @Query(
+        """UPDATE transfers SET state = 'PAUSED', updatedAt = :now
+           WHERE state IN ('QUEUED', 'RUNNING') AND type IN (:types)"""
+    )
+    suspend fun pauseByTypes(types: List<TransferType>, now: Long): Int
+
+    @Query(
+        """UPDATE transfers SET state = 'QUEUED', updatedAt = :now
+           WHERE state = 'PAUSED' AND type IN (:types)"""
+    )
+    suspend fun resumeByTypes(types: List<TransferType>, now: Long): Int
+
+    @Query(
+        """UPDATE transfers SET state = 'CANCELLED', updatedAt = :now
+           WHERE state IN ('QUEUED', 'RUNNING', 'PAUSED', 'FAILED') AND type IN (:types)"""
+    )
+    suspend fun cancelByTypes(types: List<TransferType>, now: Long): Int
+
+    @Query(
+        """UPDATE transfers SET state = 'PAUSED', updatedAt = :now
+           WHERE state IN ('QUEUED', 'RUNNING') AND type IN (:types) AND id NOT IN (:excludeIds)"""
+    )
+    suspend fun pauseByTypesExcluding(types: List<TransferType>, excludeIds: List<String>, now: Long): Int
+
+    @Query(
+        """UPDATE transfers SET state = 'QUEUED', updatedAt = :now
+           WHERE state = 'PAUSED' AND type IN (:types) AND id NOT IN (:excludeIds)"""
+    )
+    suspend fun resumeByTypesExcluding(types: List<TransferType>, excludeIds: List<String>, now: Long): Int
+
+    @Query(
+        """UPDATE transfers SET state = 'CANCELLED', updatedAt = :now
+           WHERE state IN ('QUEUED', 'RUNNING', 'PAUSED', 'FAILED')
+           AND type IN (:types) AND id NOT IN (:excludeIds)"""
+    )
+    suspend fun cancelByTypesExcluding(types: List<TransferType>, excludeIds: List<String>, now: Long): Int
 
     @Query("SELECT * FROM transfers WHERE backupSessionId = :sessionId")
     suspend fun bySession(sessionId: String): List<TransferEntity>

@@ -1,6 +1,8 @@
 package com.drdisagree.teledrive.presentation.transfer
 
 import android.content.Context
+import android.content.Intent
+import com.reiux.lumen.notification.InternalWorkRegistry
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.transfer.TransferScheduler
 import com.drdisagree.teledrive.domain.model.DriveFile
@@ -101,13 +103,13 @@ class GPhotosUploadEngine(
 
     @Volatile private var paused = false
     @Volatile private var cancelled = false
-    @Volatile private var pausedUploadQueue = false
     @Volatile private var activeDownloadTaskId: String? = null
     private val cancelledItems = ConcurrentHashMap.newKeySet<String>()
     private val pausedItems = ConcurrentHashMap.newKeySet<String>()
     private val uploadItemIds = ConcurrentHashMap<String, String>()
     /** Local copies by drive file id, kept across runs so a retry does not re-download. */
     private val knownLocal = ConcurrentHashMap<String, String>()
+    private val internalDownloadTaskIds = ConcurrentHashMap.newKeySet<String>()
     private var lastAlbumKey: String? = null
     private var lastAlbumTitle: String? = null
     private var lastAccountEmail: String? = null
@@ -142,7 +144,17 @@ class GPhotosUploadEngine(
                 finish()
             }
         }
+        startCopyService()
         return true
+    }
+
+    private fun startCopyService() {
+        runCatching {
+            androidx.core.content.ContextCompat.startForegroundService(
+                context,
+                Intent(context, GPhotosUploadCopyService::class.java)
+            )
+        }
     }
 
     fun togglePause() {
@@ -150,8 +162,10 @@ class GPhotosUploadEngine(
         paused = !paused
         _state.update { it.copy(run = it.run?.copy(paused = paused)) }
         if (paused) {
-            uploadRepository.pauseQueue()
-            pausedUploadQueue = true
+            // Pause only this copy's items; the regular G-photos backup queue keeps running.
+            uploadItemIds.values.toSet().forEach { id ->
+                uploadRepository.pauseItem(id)
+            }
             activeDownloadTaskId?.let { id ->
                 scope.launch { runCatching { transferRepository.pause(id) } }
             }
@@ -159,13 +173,17 @@ class GPhotosUploadEngine(
             activeDownloadTaskId?.let { id ->
                 scope.launch {
                     runCatching { transferRepository.resume(id) }
-                    runCatching { transferScheduler.kick(settingsRepository.preferences.first().allowMeteredTransfers) }
+                    runCatching { transferScheduler.kickDeferred(settingsRepository.preferences.first().allowMeteredTransfers) }
                 }
             }
-            accountRepository.selectedAccount.value?.let {
-                uploadRepository.resumeQueue(it, storageSaver = false)
+            val account = accountRepository.selectedAccount.value
+            if (account != null) {
+                uploadRepository.resumePausedItems(
+                    itemIds = uploadItemIds.values.toSet(),
+                    account = account,
+                    storageSaver = false
+                )
             }
-            pausedUploadQueue = false
         }
         scope.launch { persist() }
     }
@@ -175,11 +193,11 @@ class GPhotosUploadEngine(
         if (paused) return
         if (isRunning) {
             scope.launch {
-                runCatching { transferScheduler.kick(settingsRepository.preferences.first().allowMeteredTransfers) }
+                runCatching { transferScheduler.kickDeferred(settingsRepository.preferences.first().allowMeteredTransfers) }
                 accountRepository.selectedAccount.value?.let { acc ->
                     uploadRepository.onNetworkRestored()
                     if (uploadItemIds.isNotEmpty() && !uploadRepository.isUploading.value) {
-                        uploadRepository.startQueue(acc, storageSaver = false, useQuota = false)
+                        uploadRepository.startInternalQueue(acc, storageSaver = false, useQuota = false)
                     }
                 }
             }
@@ -194,6 +212,10 @@ class GPhotosUploadEngine(
         clearStore()
         job?.cancel()
     }
+
+    fun isInternalTransfer(id: String): Boolean = internalDownloadTaskIds.contains(id)
+
+    fun internalTransferIdsSnapshot(): Set<String> = internalDownloadTaskIds.toSet()
 
     fun togglePauseItem(key: String) {
         if (pausedItems.remove(key)) {
@@ -303,6 +325,11 @@ class GPhotosUploadEngine(
         for (driveFile in files) {
             if (cancelled) break
             if (cancelledItems.contains(driveFile.id)) continue
+            while (paused && !cancelled && !cancelledItems.contains(driveFile.id)) {
+                delay(POLL_MS)
+            }
+            if (cancelled) break
+            if (cancelledItems.contains(driveFile.id)) continue
             val local = try {
                 prepareLocal(driveFile)
             } catch (e: CancellationException) {
@@ -325,7 +352,8 @@ class GPhotosUploadEngine(
                     AlbumTargetMode.NONE
                 },
                 customAlbumName = albumKey,
-                customAlbumNickname = albumNickname
+                customAlbumNickname = albumNickname,
+                internalTransfer = true
             )
             uploadRepository.queue.value
                 .firstOrNull {
@@ -334,8 +362,15 @@ class GPhotosUploadEngine(
                 }
                 ?.let { queueItem ->
                     uploadItemIds[driveFile.id] = queueItem.id
+                    InternalWorkRegistry.hideUploadItem(queueItem.id)
+                    if (paused) {
+                        uploadRepository.pauseItem(queueItem.id)
+                    }
                     updateItem(driveFile.id) {
-                        it.copy(uploadStage = CopyStage.UPLOADING, uploadTotal = local.length())
+                        it.copy(
+                            uploadStage = if (paused) CopyStage.PAUSED else CopyStage.UPLOADING,
+                            uploadTotal = local.length()
+                        )
                     }
                     persist()
                 }
@@ -430,17 +465,20 @@ class GPhotosUploadEngine(
             if (task != null) {
                 sawTask = true
                 activeDownloadTaskId = task.id
+                internalDownloadTaskIds.add(task.id)
                 val now = System.currentTimeMillis()
-                if (task.transferredBytes > lastBytes) {
+                if (paused) {
+                    lastProgressAt = now
+                } else if (task.transferredBytes > lastBytes) {
                     lastBytes = task.transferredBytes
                     lastProgressAt = now
                 }
-                if (paused && task.state == TransferState.RUNNING) {
+                if (paused && (task.state == TransferState.RUNNING || task.state == TransferState.QUEUED)) {
                     runCatching { transferRepository.pause(task.id) }
                 }
                 if (!paused && task.state == TransferState.PAUSED) {
                     runCatching { transferRepository.resume(task.id) }
-                    runCatching { transferScheduler.kick(settingsRepository.preferences.first().allowMeteredTransfers) }
+                    runCatching { transferScheduler.kickDeferred(settingsRepository.preferences.first().allowMeteredTransfers) }
                 }
                 updateItem(fileId) { row ->
                     row.copy(
@@ -471,8 +509,8 @@ class GPhotosUploadEngine(
                     }
 
                     TransferState.FAILED, TransferState.CANCELLED -> return null
-                    else -> if (now - lastProgressAt > DOWNLOAD_STALL_MS) {
-                        transferScheduler.kick(
+                    else -> if (!paused && now - lastProgressAt > DOWNLOAD_STALL_MS) {
+                        transferScheduler.kickDeferred(
                             settingsRepository.preferences.first().allowMeteredTransfers
                         )
                         lastProgressAt = now
@@ -504,9 +542,16 @@ class GPhotosUploadEngine(
                     row.copy(
                         uploadStage = when (item.status) {
                             UploadStatus.COMPLETED, UploadStatus.SKIPPED -> CopyStage.COMPLETED
-                            UploadStatus.FAILED, UploadStatus.STOPPED -> CopyStage.FAILED
-                            UploadStatus.QUEUED -> CopyStage.QUEUED
-                            else -> CopyStage.UPLOADING
+                            UploadStatus.FAILED -> CopyStage.FAILED
+                            UploadStatus.STOPPED -> {
+                                if (paused || pausedItems.contains(key)) CopyStage.PAUSED else CopyStage.FAILED
+                            }
+                            UploadStatus.QUEUED -> {
+                                if (paused || pausedItems.contains(key)) CopyStage.PAUSED else CopyStage.QUEUED
+                            }
+                            else -> {
+                                if (paused || pausedItems.contains(key)) CopyStage.PAUSED else CopyStage.UPLOADING
+                            }
                         },
                         uploadedBytes = item.bytesUploaded,
                         uploadTotal = item.fileSize.takeIf { it > 0L } ?: row.uploadTotal,
@@ -515,7 +560,10 @@ class GPhotosUploadEngine(
                     )
                 }
                 val now = System.currentTimeMillis()
-                if (item.bytesUploaded > lastBytes) {
+                val pausedNow = paused || pausedItems.contains(key)
+                if (pausedNow) {
+                    lastProgressAt = now
+                } else if (item.bytesUploaded > lastBytes) {
                     lastBytes = item.bytesUploaded
                     lastProgressAt = now
                 } else if (now - lastProgressAt > UPLOAD_HEAL_AFTER_MS &&
@@ -532,13 +580,13 @@ class GPhotosUploadEngine(
                             "Upload ${item.id} not moving (queueIdle=$queueIdle), restarting it"
                         }
                         uploadRepository.requeueItems(setOf(item.id))
-                        uploadRepository.startQueue(account, storageSaver = false, useQuota = false)
+                        uploadRepository.startInternalQueue(account, storageSaver = false, useQuota = false)
                     }
                 }
                 when (item.status) {
                     UploadStatus.COMPLETED, UploadStatus.SKIPPED -> return true
                     UploadStatus.FAILED, UploadStatus.STOPPED -> {
-                        if (pausedItems.contains(key)) {
+                        if (paused || pausedItems.contains(key)) {
                             updateItem(key) {
                                 if (it.uploadStage != CopyStage.PAUSED) it.copy(uploadStage = CopyStage.PAUSED, uploadSpeed = 0L) else it
                             }
@@ -558,7 +606,7 @@ class GPhotosUploadEngine(
                         if (albumGone) albumAttempts++
                         attempt++
                         uploadRepository.retryFailedItems(setOf(item.id))
-                        uploadRepository.startQueue(account, storageSaver = false, useQuota = false)
+                        uploadRepository.startInternalQueue(account, storageSaver = false, useQuota = false)
                         updateItem(key) {
                             it.copy(uploadStage = CopyStage.QUEUED, error = "Retrying ($attempt)…")
                         }
@@ -584,13 +632,6 @@ class GPhotosUploadEngine(
 
     private suspend fun finish() {
         withContext(NonCancellable) {
-            // Never leave the shared upload queue paused because of this copy.
-            if (pausedUploadQueue) {
-                pausedUploadQueue = false
-                accountRepository.selectedAccount.value?.let {
-                    runCatching { uploadRepository.resumeQueue(it, storageSaver = false) }
-                }
-            }
             val finishedAt = System.currentTimeMillis()
             _state.update { state ->
                 val run = state.run ?: return@update state
@@ -646,6 +687,8 @@ class GPhotosUploadEngine(
             activeDownloadTaskId = null
             cancelledItems.clear()
             uploadItemIds.clear()
+            internalDownloadTaskIds.clear()
+            InternalWorkRegistry.clearUploadItems()
         }
     }
 
@@ -724,7 +767,10 @@ class GPhotosUploadEngine(
             val localPath = if (row.isNull("localPath")) null else row.optString("localPath").takeIf { it.isNotEmpty() }
             val uploadId = if (row.isNull("uploadItemId")) null else row.optString("uploadItemId").takeIf { it.isNotEmpty() }
             if (localPath != null) knownLocal[key] = localPath
-            if (uploadId != null) uploadItemIds[key] = uploadId
+            if (uploadId != null) {
+                uploadItemIds[key] = uploadId
+                InternalWorkRegistry.hideUploadItem(uploadId)
+            }
             val dl = runCatching { CopyStage.valueOf(row.getString("downloadStage")) }.getOrDefault(CopyStage.QUEUED)
             val ul = runCatching { CopyStage.valueOf(row.getString("uploadStage")) }.getOrDefault(CopyStage.QUEUED)
             restoredItems += CopyItemUi(

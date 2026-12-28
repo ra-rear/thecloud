@@ -120,6 +120,7 @@ class GPhotosCopyEngine(
     private val cancelledItems = ConcurrentHashMap.newKeySet<String>()
     private val pausedItems = ConcurrentHashMap.newKeySet<String>()
     private val itemTransferIds = ConcurrentHashMap<String, String>()
+    private val internalTransferIds = ConcurrentHashMap.newKeySet<String>()
 
     /** Everything the run needs beyond the UI state, kept together so it can be snapshotted. */
     private class RunContext(
@@ -254,6 +255,10 @@ class GPhotosCopyEngine(
         togglePause()
     }
 
+    fun isInternalTransfer(id: String): Boolean = internalTransferIds.contains(id)
+
+    fun internalTransferIdsSnapshot(): Set<String> = internalTransferIds.toSet()
+
     fun cancel() {
         if (!isRunning) return
         cancelled = true
@@ -336,7 +341,7 @@ class GPhotosCopyEngine(
         networkWakeRequested = true
         if (isRunning && !paused) {
             scope.launch {
-                runCatching { transferScheduler.kick(allowMetered()) }
+                runCatching { transferScheduler.kickDeferred(allowMetered()) }
             }
         } else if (!isRunning && _state.value.run?.resumable == true && !paused) {
             scope.launch {
@@ -1067,7 +1072,8 @@ class GPhotosCopyEngine(
             if (task != null && task.id != ignoredTaskId) {
                 sawTask = true
                 itemTransferIds[item.mediaKey] = task.id
-                val wantPaused = paused
+                internalTransferIds.add(task.id)
+                val wantPaused = paused || pausedItems.contains(item.mediaKey)
                 updateItem(item.mediaKey) { row ->
                     row.copy(
                         uploadStage = when {
@@ -1086,7 +1092,7 @@ class GPhotosCopyEngine(
                 }
                 if (!wantPaused && task.state == TransferState.PAUSED) {
                     runCatching { transferRepository.resume(task.id) }
-                    runCatching { transferScheduler.kick(allowMetered()) }
+                    runCatching { transferScheduler.kickDeferred(allowMetered()) }
                 }
 
                 when (task.state) {
@@ -1125,11 +1131,13 @@ class GPhotosCopyEngine(
                 }
 
                 val now = System.currentTimeMillis()
-                if (task.transferredBytes > lastBytes) {
+                if (wantPaused) {
+                    lastProgressAt = now
+                } else if (task.transferredBytes > lastBytes) {
                     lastBytes = task.transferredBytes
                     lastProgressAt = now
                     kicks = 0
-                } else if (!wantPaused) {
+                } else {
                     // A queued row that nothing claims means the transfer worker chain is dead
                     // or waiting on a constraint. Nudge it, then keep forcing a fresh worker.
                     val idle = now - lastProgressAt
@@ -1141,7 +1149,7 @@ class GPhotosCopyEngine(
                                 LumenLogger.w(TAG) {
                                     "Upload ${task.id} idle, nudging the transfer worker"
                                 }
-                                runCatching { transferScheduler.kick(allowMetered()) }
+                                runCatching { transferScheduler.kickDeferred(allowMetered()) }
                             } else {
                                 healing = true
                                 LumenLogger.w(TAG) {
@@ -1180,7 +1188,7 @@ class GPhotosCopyEngine(
                             if (transferRepository.enqueueUpload(fileId) is AppResult.Failure) {
                                 return UploadOutcome.Failed("Could not re-queue upload")
                             }
-                            runCatching { transferScheduler.kick(allowMetered()) }
+                            runCatching { transferScheduler.kickDeferred(allowMetered()) }
                         } else {
                             LumenLogger.w(TAG) { "Upload ${task.id} stalled again, giving up" }
                             runCatching { transferRepository.cancel(task.id) }
@@ -1413,6 +1421,7 @@ class GPhotosCopyEngine(
             cancelled = false
             cancelledItems.clear()
             pausedItems.clear()
+            internalTransferIds.clear()
             persist()
         }
     }

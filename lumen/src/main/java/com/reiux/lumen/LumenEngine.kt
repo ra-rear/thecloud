@@ -229,13 +229,16 @@ class LumenEngine private constructor(private val appContext: Context) {
                     if (!uploadRepository.isUploading.value || uploadRepository.isPaused.value) {
                         return@collectLatest
                     }
+                    if (UploadLiveAlert.snapshot(appContext) == null) {
+                        // Copy runs own their own foreground service and card.
+                        BackgroundUploadWorker.cancel(appContext)
+                        return@collectLatest
+                    }
                     val notificationsEnabled = settingsRepository.settings.value.notificationsEnabled
                     val bootFgsBlockedOnApi35 = Build.VERSION.SDK_INT >= 35 && startedFromBootBroadcast
                     if (bootFgsBlockedOnApi35 || !notificationsEnabled) {
                         BackgroundUploadWorker.enqueue(appContext)
-                    } else if (!UploadForegroundService.isRunning &&
-                        !UploadLiveAlert.hasTeledriveForeground()
-                    ) {
+                    } else if (!UploadForegroundService.isRunning) {
                         UploadForegroundService.startOrUpdate(appContext)
                     }
                 }
@@ -312,7 +315,8 @@ class LumenEngine private constructor(private val appContext: Context) {
     }
 
     fun cancelUploads() {
-        uploadRepository.cancelQueue()
+        // Cancel only the visible backup items; copy runs cancel through their own card.
+        uploadRepository.cancelVisibleItems()
         _liveStatus.value = null
     }
 
