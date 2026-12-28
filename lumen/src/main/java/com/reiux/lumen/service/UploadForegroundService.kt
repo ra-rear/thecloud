@@ -69,6 +69,10 @@ class UploadForegroundService : Service() {
         }
 
         handleAction(action)
+        if (action == null && UploadLiveAlert.snapshot(this) == null) {
+            stopForegroundAndDismiss(reason = "no_visible_uploads")
+            return START_NOT_STICKY
+        }
         if (action == ACTION_PAUSE_BACKUP || action == ACTION_RESUME_BACKUP) {
             refreshNotificationNow()
         }

@@ -261,10 +261,24 @@ class LumenEngine private constructor(private val appContext: Context) {
                 val queue = values[3] as List<com.reiux.lumen.data.model.UploadItem>
                 val speed = values[4] as String?
                 val notice = values[5] as String?
-                if (!isUploading && !isPaused) {
+                val visibleQueue = queue.filterNot {
+                    com.reiux.lumen.notification.InternalWorkRegistry.isUploadItemHidden(it.id)
+                }
+                val visibleCurrent = current?.takeIf {
+                    !com.reiux.lumen.notification.InternalWorkRegistry.isUploadItemHidden(it.id)
+                }
+                val hasVisibleActive = visibleQueue.any {
+                    it.status == UploadStatus.QUEUED ||
+                        it.status == UploadStatus.HASHING ||
+                        it.status == UploadStatus.CHECKING ||
+                        it.status == UploadStatus.UPLOADING ||
+                        it.status == UploadStatus.COMMITTING ||
+                        (isPaused && it.status == UploadStatus.STOPPED)
+                }
+                if ((!isUploading && !isPaused) || !hasVisibleActive) {
                     null
                 } else {
-                    val activeQueue = queue.filter {
+                    val activeQueue = visibleQueue.filter {
                         it.status == UploadStatus.QUEUED ||
                             it.status == UploadStatus.HASHING ||
                             it.status == UploadStatus.CHECKING ||
@@ -277,15 +291,15 @@ class LumenEngine private constructor(private val appContext: Context) {
                         it.status == UploadStatus.COMPLETED || it.status == UploadStatus.SKIPPED
                     }
                     val total = activeQueue.size.coerceAtLeast(1)
-                    val pct = if (activeQueue.size == 1 && current != null && current.fileSize > 0L) {
-                        ((current.bytesUploaded * 100L) / current.fileSize).toInt().coerceIn(0, 100)
+                    val pct = if (activeQueue.size == 1 && visibleCurrent != null && visibleCurrent.fileSize > 0L) {
+                        ((visibleCurrent.bytesUploaded * 100L) / visibleCurrent.fileSize).toInt().coerceIn(0, 100)
                     } else {
                         ((done.toFloat() / total.toFloat()) * 100f).toInt().coerceIn(0, 100)
                     }
                     LumenLiveStatus(
                         isActive = isUploading,
                         isPaused = isPaused,
-                        currentFileName = current?.fileName,
+                        currentFileName = visibleCurrent?.fileName,
                         completedCount = done,
                         totalCount = activeQueue.size,
                         progressPercent = pct,

@@ -326,7 +326,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             // the root scope only invalidates when a flag flips. The full lists are still
             // passed to the top activity pills inside their lambda, read in their scope.
             val teledriveActiveUpload by remember {
-                derivedStateOf { tdActiveTransfers.isNotEmpty() }
+                derivedStateOf {
+                    val copyEngine = GPhotosCopyHolder.current()
+                    val uploadEngine = GPhotosUploadHolder.current()
+                    tdActiveTransfers.any {
+                        copyEngine?.isInternalTransfer(it.id) != true &&
+                            uploadEngine?.isInternalTransfer(it.id) != true
+                    }
+                }
             }
             val lumenActiveUpload by remember {
                 derivedStateOf { lumenLiveStatus?.isActive == true }
@@ -367,7 +374,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     },
                     onDismissRun = gphotosCopy::dismissRun,
                     onClearHistory = gphotosCopy::clearHistory,
-                    onPauseResumeItem = gphotosCopy::togglePauseItem
+                    onPauseResumeItem = gphotosCopy::togglePauseItem,
+                    internalTransferIds = gphotosCopy.internalTransferIdsFlow
                 )
             }
             var copyRequest by remember { mutableStateOf<GPhotosCopyRequest?>(null) }
@@ -414,7 +422,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     onRetryFailed = { gphotosUpload.retryFailed() },
                     onDismissRun = gphotosUpload::dismissRun,
                     onClearHistory = gphotosUpload::clearHistory,
-                    onPauseResumeItem = gphotosUpload::togglePauseItem
+                    onPauseResumeItem = gphotosUpload::togglePauseItem,
+                    internalTransferIds = gphotosUpload.internalTransferIdsFlow
                 )
             }
             val uploadController = remember(gphotosUpload, uploadStatusController) {
@@ -519,9 +528,15 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             }
                         },
                         liveAlertPill = { _, _, onOpenBackupActivity ->
+                            val visibleTdActive = tdActiveTransfers.filterNot {
+                                gphotosCopy.isInternalTransfer(it.id) || gphotosUpload.isInternalTransfer(it.id)
+                            }
+                            val visibleTdPaused = tdPausedTransfers.filterNot {
+                                gphotosCopy.isInternalTransfer(it.id) || gphotosUpload.isInternalTransfer(it.id)
+                            }
                             TopActivityPills(
-                                teledriveTransfers = tdActiveTransfers,
-                                teledrivePausedTransfers = tdPausedTransfers,
+                                teledriveTransfers = visibleTdActive,
+                                teledrivePausedTransfers = visibleTdPaused,
                                 lumenStatus = lumenLiveStatus,
                                 lumenDownloadStatus = lumenDownloadStatus,
                                 gphotosCopyRun = copyUi.run,

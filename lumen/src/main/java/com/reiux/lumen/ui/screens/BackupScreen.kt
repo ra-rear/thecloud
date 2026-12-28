@@ -831,11 +831,12 @@ fun BackupScreen(
             // 3. Symmetrical 3x3 Library Dock matching Gallery tab sections
             item(key = "library-dock") {
                 val activeCount = queue.count {
-                    it.status == UploadStatus.QUEUED ||
-                        it.status == UploadStatus.UPLOADING ||
-                        it.status == UploadStatus.HASHING ||
-                        it.status == UploadStatus.CHECKING ||
-                        it.status == UploadStatus.COMMITTING
+                    !com.reiux.lumen.notification.InternalWorkRegistry.isUploadItemHidden(it.id) &&
+                        (it.status == UploadStatus.QUEUED ||
+                            it.status == UploadStatus.UPLOADING ||
+                            it.status == UploadStatus.HASHING ||
+                            it.status == UploadStatus.CHECKING ||
+                            it.status == UploadStatus.COMMITTING)
                 }
                 GPhotosLibraryDock(
                     activeCount = activeCount,
@@ -855,9 +856,12 @@ fun BackupScreen(
 
         if (showBackupOptionsSheet || showActivityCenter) {
             val isolatedCopy = rememberIsolatedCopyTabSlices()
+            val visibleQueue = remember(queue) {
+                queue.filterNot { com.reiux.lumen.notification.InternalWorkRegistry.isUploadItemHidden(it.id) }
+            }
             val isScanning = scanState is ScanState.Scanning
-            val activeItems = remember(queue) {
-                queue.filter {
+            val activeItems = remember(visibleQueue) {
+                visibleQueue.filter {
                     it.status == UploadStatus.QUEUED ||
                         it.status == UploadStatus.HASHING ||
                         it.status == UploadStatus.CHECKING ||
@@ -865,9 +869,11 @@ fun BackupScreen(
                         it.status == UploadStatus.COMMITTING
                 }
             }
-            val totalBytes = remember(queue) { queue.sumOf { it.fileSize.coerceAtLeast(0L) } }
-            val doneBytes = remember(queue, uploadProgressBytes) {
-                queue.sumOf { item ->
+            val hasVisibleLiveUpload = activeItems.isNotEmpty() ||
+                (isPaused && visibleQueue.any { it.status == UploadStatus.STOPPED })
+            val totalBytes = remember(visibleQueue) { visibleQueue.sumOf { it.fileSize.coerceAtLeast(0L) } }
+            val doneBytes = remember(visibleQueue, uploadProgressBytes) {
+                visibleQueue.sumOf { item ->
                     when (item.status) {
                         UploadStatus.COMPLETED, UploadStatus.SKIPPED -> item.fileSize.coerceAtLeast(0L)
                         UploadStatus.UPLOADING, UploadStatus.COMMITTING -> (uploadProgressBytes[item.id] ?: item.bytesUploaded).coerceIn(0L, item.fileSize.coerceAtLeast(0L))
@@ -896,7 +902,7 @@ fun BackupScreen(
                     )
                 )
             }
-            if (isUploading || isPaused) {
+            if ((isUploading || isPaused) && hasVisibleLiveUpload) {
                 val accent = if (isPaused) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
                 add(
                     BackupLiveStripData(
@@ -973,7 +979,7 @@ fun BackupScreen(
         }
 
         if (showBackupOptionsSheet) {
-            val runningUploadRows = queue
+            val runningUploadRows = visibleQueue
                 .filter {
                     it.status == UploadStatus.UPLOADING ||
                         it.status == UploadStatus.COMMITTING ||
@@ -1030,13 +1036,13 @@ fun BackupScreen(
             visible = showActivityCenter,
             onDismiss = { showActivityCenter = false }
         ) {
-            val failedCount = queue.count { it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED }
-            val hasClearable = queue.any {
+            val failedCount = visibleQueue.count { it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED }
+            val hasClearable = visibleQueue.any {
                 it.status == UploadStatus.COMPLETED || it.status == UploadStatus.SKIPPED ||
                     it.status == UploadStatus.FAILED || it.status == UploadStatus.STOPPED
             }
-            val activityItems = remember(queue, uploadProgressBytes, uploadSpeed) {
-                queue
+            val activityItems = remember(visibleQueue, uploadProgressBytes, uploadSpeed) {
+                visibleQueue
                     .sortedBy { item ->
                         when (item.status) {
                             UploadStatus.UPLOADING, UploadStatus.COMMITTING, UploadStatus.HASHING, UploadStatus.CHECKING -> 0

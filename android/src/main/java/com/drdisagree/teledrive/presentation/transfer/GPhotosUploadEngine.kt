@@ -110,6 +110,8 @@ class GPhotosUploadEngine(
     /** Local copies by drive file id, kept across runs so a retry does not re-download. */
     private val knownLocal = ConcurrentHashMap<String, String>()
     private val internalDownloadTaskIds = ConcurrentHashMap.newKeySet<String>()
+    private val _internalTransferIds = MutableStateFlow<Set<String>>(emptySet())
+    val internalTransferIdsFlow: StateFlow<Set<String>> = _internalTransferIds.asStateFlow()
     private var lastAlbumKey: String? = null
     private var lastAlbumTitle: String? = null
     private var lastAccountEmail: String? = null
@@ -465,7 +467,9 @@ class GPhotosUploadEngine(
             if (task != null) {
                 sawTask = true
                 activeDownloadTaskId = task.id
-                internalDownloadTaskIds.add(task.id)
+                if (internalDownloadTaskIds.add(task.id)) {
+                    _internalTransferIds.value = internalDownloadTaskIds.toSet()
+                }
                 val now = System.currentTimeMillis()
                 if (paused) {
                     lastProgressAt = now
@@ -687,8 +691,6 @@ class GPhotosUploadEngine(
             activeDownloadTaskId = null
             cancelledItems.clear()
             uploadItemIds.clear()
-            internalDownloadTaskIds.clear()
-            InternalWorkRegistry.clearUploadItems()
         }
     }
 
@@ -803,6 +805,17 @@ class GPhotosUploadEngine(
                 items = restoredItems
             )
         )
+        if (unfinishedIds.isNotEmpty()) {
+            scope.launch {
+                var added = false
+                unfinishedIds.forEach { fileId ->
+                    runCatching { transferRepository.latestForFile(fileId) }.getOrNull()?.let { task ->
+                        if (internalDownloadTaskIds.add(task.id)) added = true
+                    }
+                }
+                if (added) _internalTransferIds.value = internalDownloadTaskIds.toSet()
+            }
+        }
         if (!userPaused) {
             scope.launch {
                 val loaded = accountRepository.accounts.value.takeIf { it.isNotEmpty() }

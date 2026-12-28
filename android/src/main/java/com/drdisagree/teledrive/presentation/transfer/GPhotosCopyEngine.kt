@@ -121,6 +121,8 @@ class GPhotosCopyEngine(
     private val pausedItems = ConcurrentHashMap.newKeySet<String>()
     private val itemTransferIds = ConcurrentHashMap<String, String>()
     private val internalTransferIds = ConcurrentHashMap.newKeySet<String>()
+    private val _internalTransferIds = MutableStateFlow<Set<String>>(emptySet())
+    val internalTransferIdsFlow: StateFlow<Set<String>> = _internalTransferIds.asStateFlow()
 
     /** Everything the run needs beyond the UI state, kept together so it can be snapshotted. */
     private class RunContext(
@@ -1072,7 +1074,9 @@ class GPhotosCopyEngine(
             if (task != null && task.id != ignoredTaskId) {
                 sawTask = true
                 itemTransferIds[item.mediaKey] = task.id
-                internalTransferIds.add(task.id)
+                if (internalTransferIds.add(task.id)) {
+                    _internalTransferIds.value = internalTransferIds.toSet()
+                }
                 val wantPaused = paused || pausedItems.contains(item.mediaKey)
                 updateItem(item.mediaKey) { row ->
                     row.copy(
@@ -1341,6 +1345,20 @@ class GPhotosCopyEngine(
                 items = items
             )
         )
+        val unfinishedFileIds = saved.items
+            .filter { !it.uploadStage.isTerminal }
+            .mapNotNull { it.fileId }
+        if (unfinishedFileIds.isNotEmpty()) {
+            scope.launch {
+                var added = false
+                unfinishedFileIds.forEach { fileId ->
+                    runCatching { transferRepository.latestForFile(fileId) }.getOrNull()?.let { task ->
+                        if (internalTransferIds.add(task.id)) added = true
+                    }
+                }
+                if (added) _internalTransferIds.value = internalTransferIds.toSet()
+            }
+        }
         // Auto-resume interrupted runs that the user did not explicitly pause.
         if (resumable && !saved.userPaused) {
             scope.launch {
@@ -1421,7 +1439,6 @@ class GPhotosCopyEngine(
             cancelled = false
             cancelledItems.clear()
             pausedItems.clear()
-            internalTransferIds.clear()
             persist()
         }
     }

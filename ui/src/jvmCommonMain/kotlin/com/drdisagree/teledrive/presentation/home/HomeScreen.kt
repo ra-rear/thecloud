@@ -127,6 +127,8 @@ import com.drdisagree.teledrive.presentation.components.StatusColors
 import com.drdisagree.teledrive.presentation.components.glass.LocalSharedBottomDock
 import com.drdisagree.teledrive.presentation.components.rememberIsolatedCopyTabSlices
 import com.drdisagree.teledrive.presentation.copy.BackupActivityTab
+import com.drdisagree.teledrive.presentation.copy.LocalGPhotosCopy
+import com.drdisagree.teledrive.presentation.copy.LocalGPhotosUpload
 import com.drdisagree.teledrive.presentation.components.BackupLiveHeroCard
 import com.drdisagree.teledrive.presentation.components.BackupLiveStripData
 import com.drdisagree.teledrive.presentation.components.BottomBarSnackbarHost
@@ -214,9 +216,15 @@ fun HomeScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val sections by viewModel.sections.collectAsStateWithLifecycle()
-    val activeTransfers by viewModel.activeTransfers.collectAsStateWithLifecycle()
-    val pausedTransfers by viewModel.pausedTransfers.collectAsStateWithLifecycle()
-    val recentTransfers by viewModel.recentTransfers.collectAsStateWithLifecycle()
+    val rawActiveTransfers by viewModel.activeTransfers.collectAsStateWithLifecycle()
+    val rawPausedTransfers by viewModel.pausedTransfers.collectAsStateWithLifecycle()
+    val rawRecentTransfers by viewModel.recentTransfers.collectAsStateWithLifecycle()
+    val copyHiddenIds = LocalGPhotosCopy.current?.internalTransferIds?.collectAsStateWithLifecycle()?.value ?: emptySet()
+    val uploadHiddenIds = LocalGPhotosUpload.current?.status?.internalTransferIds?.collectAsStateWithLifecycle()?.value ?: emptySet()
+    val hiddenCopyIds = remember(copyHiddenIds, uploadHiddenIds) { copyHiddenIds + uploadHiddenIds }
+    val activeTransfers = remember(rawActiveTransfers, hiddenCopyIds) { rawActiveTransfers.filterNot { it.id in hiddenCopyIds } }
+    val pausedTransfers = remember(rawPausedTransfers, hiddenCopyIds) { rawPausedTransfers.filterNot { it.id in hiddenCopyIds } }
+    val recentTransfers = remember(rawRecentTransfers, hiddenCopyIds) { rawRecentTransfers.filterNot { it.id in hiddenCopyIds } }
     val unifiedCopy = rememberUnifiedCopyActivity()
     val sharedDock = LocalSharedBottomDock.current
     var activityInitialTab by remember { mutableStateOf(BackupActivityTab.UPLOADING) }

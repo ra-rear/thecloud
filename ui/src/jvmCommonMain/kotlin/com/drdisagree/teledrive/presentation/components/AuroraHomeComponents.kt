@@ -199,7 +199,7 @@ data class UnifiedCopyActivity(
 
 private fun copyDirectionVerb(direction: CopyDirection): String = when (direction) {
     CopyDirection.TO_TELEDRIVE -> "Copying to TeleDrive"
-    CopyDirection.TO_GPHOTOS -> "Uploading to G-photos"
+    CopyDirection.TO_GPHOTOS -> "Copying to G-photos"
     CopyDirection.TO_DEVICE -> "Downloading"
 }
 

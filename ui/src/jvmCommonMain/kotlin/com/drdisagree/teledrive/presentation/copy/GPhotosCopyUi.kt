@@ -170,7 +170,8 @@ class GPhotosCopyController(
     val onRetryFailed: () -> Unit,
     val onDismissRun: () -> Unit,
     val onClearHistory: () -> Unit = onDismissRun,
-    val onPauseResumeItem: (String) -> Unit = { _ -> onPauseResume() }
+    val onPauseResumeItem: (String) -> Unit = { _ -> onPauseResume() },
+    val internalTransferIds: StateFlow<Set<String>> = kotlinx.coroutines.flow.MutableStateFlow(emptySet())
 )
 
 val LocalGPhotosCopy = staticCompositionLocalOf<GPhotosCopyController?> { null }

@@ -221,11 +221,16 @@ private fun buildSlice(
             }
             failedCount += run.failed
             run.items.forEach { item ->
+                val isDeviceDownload = run.direction == CopyDirection.TO_DEVICE
                 val (status, label) = when (item.stage) {
                     CopyStage.COMPLETED -> BackupActivityStatus.COMPLETED to "Done"
                     CopyStage.SKIPPED -> BackupActivityStatus.COMPLETED to "Skipped"
-                    CopyStage.DOWNLOADING -> BackupActivityStatus.RUNNING to "Downloading ${(item.downloadFraction * 100).toInt()}%"
-                    CopyStage.UPLOADING -> BackupActivityStatus.RUNNING to "Uploading ${(item.uploadFraction * 100).toInt()}%"
+                    CopyStage.DOWNLOADING -> BackupActivityStatus.RUNNING to if (isDeviceDownload) {
+                        "Downloading ${(item.downloadFraction * 100).toInt()}%"
+                    } else {
+                        "Copying ${(item.fraction * 100).toInt()}%"
+                    }
+                    CopyStage.UPLOADING -> BackupActivityStatus.RUNNING to "Copying ${(item.fraction * 100).toInt()}%"
                     CopyStage.PAUSED -> BackupActivityStatus.PAUSED to "Paused"
                     CopyStage.FAILED -> BackupActivityStatus.FAILED to (item.error?.take(36) ?: "Failed")
                     CopyStage.CANCELLED -> BackupActivityStatus.CANCELLED to "Cancelled"
