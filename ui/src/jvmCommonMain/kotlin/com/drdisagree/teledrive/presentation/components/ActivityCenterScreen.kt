@@ -469,8 +469,9 @@ fun ActivityCenterScreen(
                 val tabHasRunning = tabContent.liveStrips.isNotEmpty() ||
                     tabRecent.any { it.status == BackupActivityStatus.RUNNING || it.status == BackupActivityStatus.QUEUED }
 
+                val fallbackListState = androidx.compose.foundation.lazy.rememberLazyListState()
                 LazyColumn(
-                    state = if (tab == selectedTab) listState else androidx.compose.foundation.lazy.rememberLazyListState(),
+                    state = if (tab == selectedTab) listState else fallbackListState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = 16.dp,
