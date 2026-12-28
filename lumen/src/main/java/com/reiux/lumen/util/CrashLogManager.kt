@@ -188,9 +188,29 @@ object CrashLogManager {
             }
             val traceText = runCatching {
                 newest.traceInputStream?.use { input ->
-                    val buf = ByteArray(128 * 1024)
-                    val read = input.read(buf)
-                    if (read > 0) String(buf, 0, read, Charsets.UTF_8) else null
+                    val raw = input.readBytes()
+                    if (raw.isEmpty()) {
+                        null
+                    } else if (raw.any { it == 0.toByte() }) {
+                        // Android 12+ native tombstones are binary protobufs; extract readable ASCII runs.
+                        val sb = StringBuilder()
+                        val cur = StringBuilder()
+                        for (b in raw) {
+                            val c = b.toInt() and 0xFF
+                            if (c in 32..126) {
+                                cur.append(c.toChar())
+                            } else {
+                                if (cur.length >= 4) {
+                                    sb.append(cur).append('\n')
+                                }
+                                cur.setLength(0)
+                            }
+                        }
+                        if (cur.length >= 4) sb.append(cur).append('\n')
+                        sb.toString().take(64 * 1024)
+                    } else {
+                        String(raw, Charsets.UTF_8).take(64 * 1024)
+                    }
                 }
             }.getOrNull()
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date(newest.timestamp))

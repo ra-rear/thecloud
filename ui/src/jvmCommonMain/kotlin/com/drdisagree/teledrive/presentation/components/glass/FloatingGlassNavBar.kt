@@ -146,7 +146,7 @@ fun FloatingGlassNavBar(
             }
         }
         .fillMaxWidth()
-        .colorOsSpringPress(0.985f, pullStrength = 1.1f)
+        .colorOsSpringPress(0.985f, enabled = applyNavigationBarPadding, pullStrength = 1.1f)
         .height(barHeight)
         .let { m ->
             if (backdrop != null && liquidGlass) {
@@ -279,7 +279,7 @@ fun FloatingGlassNavBar(
                                     slotRects[index] = NavSlotRect(left, width)
                                 }
                             }
-                            .colorOsSpringPress(0.92f, pullStrength = 1.4f)
+                            .colorOsSpringPress(0.92f, enabled = applyNavigationBarPadding, pullStrength = 1.4f)
                             .selectable(
                                 selected = selected,
                                 role = Role.Tab,

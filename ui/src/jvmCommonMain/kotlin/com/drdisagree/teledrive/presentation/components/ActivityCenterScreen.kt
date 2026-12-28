@@ -492,7 +492,6 @@ fun ActivityCenterScreen(
                             onExpand = {},
                             modifier = Modifier
                                 .animateItem()
-                                .colorOsSpringPress(pressedScale = 0.985f, pullStrength = 0.7f)
                                 .padding(bottom = 2.dp)
                         )
                     }
@@ -509,9 +508,7 @@ fun ActivityCenterScreen(
                     if (tabRecent.isEmpty() && tabContent.liveStrips.isEmpty()) {
                         item(key = "empty-${tab.name}", contentType = "empty") {
                             Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .colorOsSpringPress(pressedScale = 0.985f, pullStrength = 0.65f),
+                                modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(24.dp),
                                 color = auroraCardColor(),
                                 border = auroraBorder()
@@ -558,9 +555,7 @@ fun ActivityCenterScreen(
                             ) { _, item ->
                                 ActivityTransferCard(
                                     item = item,
-                                    modifier = Modifier
-                                        .animateItem()
-                                        .colorOsSpringPress(pressedScale = 0.985f, pullStrength = 0.65f),
+                                    modifier = Modifier.animateItem(),
                                     onRequestCancel = { pendingCancelItem = item }
                                 )
                             }
@@ -576,9 +571,7 @@ fun ActivityCenterScreen(
                             ) { _, item ->
                                 ActivityTransferCard(
                                     item = item,
-                                    modifier = Modifier
-                                        .animateItem()
-                                        .colorOsSpringPress(pressedScale = 0.985f, pullStrength = 0.65f),
+                                    modifier = Modifier.animateItem(),
                                     onRequestCancel = { pendingCancelItem = item }
                                 )
                             }
@@ -599,9 +592,7 @@ fun ActivityCenterScreen(
                             ) { _, item ->
                                 ActivityTransferCard(
                                     item = item,
-                                    modifier = Modifier
-                                        .animateItem()
-                                        .colorOsSpringPress(pressedScale = 0.985f, pullStrength = 0.65f),
+                                    modifier = Modifier.animateItem(),
                                     onRequestCancel = { pendingCancelItem = item }
                                 )
                             }
@@ -622,9 +613,7 @@ fun ActivityCenterScreen(
                             ) { _, item ->
                                 ActivityTransferCard(
                                     item = item,
-                                    modifier = Modifier
-                                        .animateItem()
-                                        .colorOsSpringPress(pressedScale = 0.985f, pullStrength = 0.65f),
+                                    modifier = Modifier.animateItem(),
                                     onRequestCancel = { pendingCancelItem = item }
                                 )
                             }
