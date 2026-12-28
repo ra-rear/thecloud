@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.reiux.lumen.LumenEngine
 import com.reiux.lumen.data.model.UploadStatus
+import com.reiux.lumen.notification.UploadLiveAlert
 import com.reiux.lumen.util.LumenLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -35,8 +36,10 @@ class BackgroundUploadWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
-        UploadForegroundService.ensureNotificationChannel(appContext)
-        val notif = UploadForegroundService.createInitialNotification(appContext)
+        UploadLiveAlert.ensureNotificationChannel(appContext)
+        UploadLiveAlert.refreshGPhotosLane(appContext)
+        val notif = UploadLiveAlert.buildNotification(appContext)
+            ?: UploadForegroundService.createInitialNotification(appContext)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(
                 UploadForegroundService.NOTIFICATION_ID,
@@ -63,7 +66,8 @@ class BackgroundUploadWorker(
         var postedNotification = false
         var hasForegroundLease = false
         if (settingsRepo.settings.value.notificationsEnabled &&
-            !(Build.VERSION.SDK_INT >= 35 && app.startedFromBootBroadcast)
+            !(Build.VERSION.SDK_INT >= 35 && app.startedFromBootBroadcast) &&
+            !UploadLiveAlert.hasTeledriveForeground()
         ) {
             try {
                 setForeground(getForegroundInfo())
@@ -105,7 +109,9 @@ class BackgroundUploadWorker(
                     val (isUploading, isPaused) = statusPair
                     val (currentItem, queue) = itemQueuePair
                     val (notificationsEnabled, uploadSpeed) = settingsPair
-                    if (isUploading && notificationsEnabled && !UploadForegroundService.isRunning) {
+                    if (isUploading && notificationsEnabled && !UploadForegroundService.isRunning &&
+                        !UploadLiveAlert.hasTeledriveForeground()
+                    ) {
                         val processedCount = queue.count {
                             it.status == UploadStatus.COMPLETED ||
                                 it.status == UploadStatus.SKIPPED ||
@@ -129,18 +135,13 @@ class BackgroundUploadWorker(
                             lastStructuralKey = structuralKey
                             lastContentKey = contentKey
                             try {
-                                val notif = UploadForegroundService.createProgressNotification(
-                                    context = appContext,
-                                    isUploading = isUploading,
-                                    currentItem = currentItem,
-                                    queue = queue,
-                                    conditionNotice = conditionNotice,
-                                    uploadSpeed = uploadSpeed,
-                                    isPaused = isPaused
-                                )
-                                val nm = appContext.getSystemService(android.app.NotificationManager::class.java)
-                                nm?.notify(UploadForegroundService.NOTIFICATION_ID, notif)
-                                postedNotification = true
+                                UploadLiveAlert.refreshGPhotosLane(appContext)
+                                val notif = UploadLiveAlert.buildNotification(appContext)
+                                if (notif != null) {
+                                    val nm = appContext.getSystemService(android.app.NotificationManager::class.java)
+                                    nm?.notify(UploadForegroundService.NOTIFICATION_ID, notif)
+                                    postedNotification = true
+                                }
                             } catch (e: Exception) {
                                 LumenLogger.d("Service") { "BackgroundUploadWorker notification update skipped: ${e.message}" }
                             }

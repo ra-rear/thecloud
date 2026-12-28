@@ -23,11 +23,14 @@ import com.drdisagree.teledrive.domain.model.TransferType
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.presentation.common.Formatters
 import com.drdisagree.teledrive.presentation.MainActivity
-import kotlin.time.Duration.Companion.milliseconds
+import com.reiux.lumen.notification.UploadLiveAlert
+import com.reiux.lumen.notification.UploadLiveLane
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** Expedited with a dataSync foreground service, so long transfers survive app death and support Live Alerts. */
@@ -45,38 +48,139 @@ class TransferQueueWorker(
         if (!drainer.hasRunnableWork()) return Result.success()
         if (!telegramSession.ensureReady()) return Result.retry()
         appNotifications.createChannels()
-        runCatching { setForeground(getForegroundInfo()) }
 
-        val result = coroutineScope {
-            val progress = launch { showProgress() }
-            drainer.drain(
-                isStopped = { isStopped },
-                onTerminalFailure = { transfer ->
-                    if (settingsRepository.preferences.first().failureNotifications) {
-                        appNotifications.notifyFailure(
-                            title = applicationContext.getString(
-                                when (transfer.type) {
-                                    TransferType.UPLOAD,
-                                    TransferType.BACKUP -> R.string.notification_upload_failed
+        val activeTransfers = MutableStateFlow<List<TransferEntity>>(emptyList())
+        val seenTransfers = LinkedHashMap<String, TransferEntity>()
+        var ownsUploadCard = false
+        var lastCardState: Any? = null
 
-                                    TransferType.DOWNLOAD,
-                                    TransferType.RESTORE -> R.string.notification_download_failed
-                                }
-                            ),
-                            message = transfer.displayName
-                        )
+        fun claimUploadCard() {
+            if (!ownsUploadCard) {
+                ownsUploadCard = true
+                UploadLiveAlert.claimTeleDriveForeground(applicationContext)
+            }
+        }
+
+        fun releaseUploadCard() {
+            if (ownsUploadCard) {
+                ownsUploadCard = false
+                lastCardState = null
+                UploadLiveAlert.updateTeleDriveLane(null)
+                UploadLiveAlert.releaseTeleDriveForeground(applicationContext)
+            }
+        }
+
+        suspend fun postForeground(notification: Notification) {
+            runCatching { setForeground(foregroundInfo(notification)) }
+        }
+
+        val initialActive = runCatching {
+            transferDao.observeActive(PROGRESS_ROW_LIMIT).first()
+        }.getOrDefault(emptyList())
+        initialActive.forEach { seenTransfers[it.id] = it }
+        activeTransfers.value = initialActive
+        val initialRunningUploads = initialActive.filter {
+            it.state == TransferState.RUNNING && it.type.isUpload
+        }
+        val initialShouldOwnCard = initialRunningUploads.isNotEmpty() ||
+            (initialActive.none { it.state == TransferState.RUNNING } &&
+                initialActive.any { it.type.isUpload })
+        if (initialShouldOwnCard) {
+            claimUploadCard()
+            UploadLiveAlert.refreshGPhotosLane(applicationContext)
+            UploadLiveAlert.updateTeleDriveLane(buildTeleDriveLane(initialActive, seenTransfers.values))
+            val state = UploadLiveAlert.state.value
+            val card = UploadLiveAlert.buildNotification(applicationContext)
+            if (card != null) {
+                lastCardState = state
+                postForeground(card)
+            } else {
+                runCatching { setForeground(getForegroundInfo()) }
+            }
+        } else {
+            runCatching { setForeground(getForegroundInfo()) }
+        }
+
+        try {
+            val result = coroutineScope {
+                val track = launch {
+                    transferDao.observeActive(PROGRESS_ROW_LIMIT).conflate().collect { active ->
+                        active.forEach { seenTransfers[it.id] = it }
+                        activeTransfers.value = active
                     }
                 }
-            ).also { progress.cancel() }
-        }
-        return when (result) {
-            TransferDrainResult.COMPLETED ->
-                // A transfer queued while the drain was finishing would otherwise sit
-                // QUEUED until the next kick, which may never come (the unique-work chain
-                // can be cancelled as a whole when the system stops this worker).
-                if (drainer.hasRunnableWork()) Result.retry() else Result.success()
+                val progress = launch {
+                    while (isActive) {
+                        val active = activeTransfers.value
+                        val running = active.filter { it.state == TransferState.RUNNING }
+                        val activeUploads = active.filter { it.type.isUpload }
+                        val runningUploads = running.filter { it.type.isUpload }
+                        val runningDownloads = running.filter { !it.type.isUpload }
 
-            TransferDrainResult.INTERRUPTED -> Result.retry()
+                        if (runningUploads.isNotEmpty() ||
+                            (running.isEmpty() && activeUploads.isNotEmpty())
+                        ) {
+                            claimUploadCard()
+                            UploadLiveAlert.refreshGPhotosLane(applicationContext)
+                            UploadLiveAlert.updateTeleDriveLane(
+                                buildTeleDriveLane(active, seenTransfers.values)
+                            )
+                            val state = UploadLiveAlert.state.value
+                            if (state != lastCardState) {
+                                val card = UploadLiveAlert.buildNotification(applicationContext)
+                                if (card != null) {
+                                    lastCardState = state
+                                    postForeground(card)
+                                }
+                            }
+                        } else if (runningDownloads.isNotEmpty()) {
+                            // Upload card not needed: hand it back to G-photos if it was ours
+                            // and keep the classic download notification for TeleDrive downloads.
+                            releaseUploadCard()
+                            val notification = progressNotification(active, seenTransfers.values)
+                            if (notification != null) postForeground(notification)
+                        } else if (active.isEmpty()) {
+                            releaseUploadCard()
+                        }
+                        delay(PROGRESS_INTERVAL_MS)
+                    }
+                }
+                try {
+                    drainer.drain(
+                        isStopped = { isStopped },
+                        onTerminalFailure = { transfer ->
+                            if (settingsRepository.preferences.first().failureNotifications) {
+                                appNotifications.notifyFailure(
+                                    title = applicationContext.getString(
+                                        when (transfer.type) {
+                                            TransferType.UPLOAD,
+                                            TransferType.BACKUP -> R.string.notification_upload_failed
+
+                                            TransferType.DOWNLOAD,
+                                            TransferType.RESTORE -> R.string.notification_download_failed
+                                        }
+                                    ),
+                                    message = transfer.displayName
+                                )
+                            }
+                        }
+                    )
+                } finally {
+                    track.cancel()
+                    progress.cancel()
+                }
+            }
+            return when (result) {
+                TransferDrainResult.COMPLETED ->
+                    // A transfer queued while the drain was finishing would otherwise sit
+                    // QUEUED until the next kick, which may never come (the unique-work chain
+                    // can be cancelled as a whole when the system stops this worker).
+                    if (drainer.hasRunnableWork()) Result.retry() else Result.success()
+
+                TransferDrainResult.INTERRUPTED -> Result.retry()
+            }
+        } finally {
+            releaseUploadCard()
         }
     }
 
@@ -110,15 +214,51 @@ class TransferQueueWorker(
         return foregroundInfo(notif)
     }
 
-    private suspend fun showProgress() {
-        val seen = mutableMapOf<String, TransferEntity>()
-        transferDao.observeActive(PROGRESS_ROW_LIMIT).conflate().collect { active ->
-            active.forEach { seen[it.id] = it }
-            progressNotification(active, seen.values)?.let { notification ->
-                runCatching { setForeground(foregroundInfo(notification)) }
-            }
-            delay(PROGRESS_INTERVAL_MS.milliseconds)
+    /**
+     * Builds the TeleDrive upload lane for the unified live alert card. Percent/file count
+     * mirror the previous queue notification; speed uses the same shared Formatters.speed.
+     */
+    private fun buildTeleDriveLane(
+        active: List<TransferEntity>,
+        seen: Collection<TransferEntity>
+    ): UploadLiveLane {
+        val allUploads = LinkedHashMap<String, TransferEntity>()
+        seen.forEach { if (it.type.isUpload) allUploads[it.id] = it }
+        active.forEach { if (it.type.isUpload) allUploads[it.id] = it }
+        val activeIds = active.mapTo(HashSet()) { it.id }
+        val runningUploads = active.filter {
+            it.state == TransferState.RUNNING && it.type.isUpload
         }
+        val queuedUploads = active.filter {
+            it.state == TransferState.QUEUED && it.type.isUpload
+        }
+        val finishedUploads = allUploads.values.filter { it.id !in activeIds }
+        val total = allUploads.size
+        val position = (finishedUploads.size + 1).coerceAtMost(total.coerceAtLeast(1))
+        val current = runningUploads.firstOrNull() ?: queuedUploads.firstOrNull()
+        val totalBytes = allUploads.values.sumOf { it.sizeBytes }
+        val doneBytes = finishedUploads.sumOf { it.sizeBytes } +
+            runningUploads.sumOf { it.transferredBytes.coerceAtMost(it.sizeBytes) }
+        val percent = if (totalBytes > 0L) {
+            ((doneBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
+        } else {
+            0
+        }
+        val speed = runningUploads.sumOf { it.speedBytesPerSecond }
+        return UploadLiveLane(
+            fileName = current?.displayName
+                ?: applicationContext.getString(R.string.notification_uploading_one),
+            percent = percent,
+            indeterminate = runningUploads.isEmpty() || totalBytes <= 0L,
+            filePosition = position,
+            fileTotal = total,
+            speedLabel = if (speed > 0L) Formatters.speed(speed) else null,
+            shownPaused = false,
+            showResume = false,
+            pauseIntent = actionIntent(TransferActionReceiver.ACTION_PAUSE_TRANSFERS, REQ_PAUSE),
+            resumeIntent = actionIntent(TransferActionReceiver.ACTION_RESUME_TRANSFERS, REQ_RESUME),
+            cancelIntent = confirmCancelIntent(REQ_CANCEL)
+        )
     }
 
     private fun progressNotification(
@@ -328,6 +468,7 @@ class TransferQueueWorker(
         private const val QUEUE_REQUEST_CODE = 3
         private const val REQ_PAUSE = 301
         private const val REQ_CANCEL = 302
+        private const val REQ_RESUME = 303
         private const val PROGRESS_ROW_LIMIT = 1000
         private const val PROGRESS_INTERVAL_MS = 900L
     }

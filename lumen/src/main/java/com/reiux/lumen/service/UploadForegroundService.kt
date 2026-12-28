@@ -1,64 +1,94 @@
 package com.reiux.lumen.service
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.graphics.drawable.Icon
 import android.os.Build
-import android.os.Bundle
 import android.os.IBinder
-import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import com.reiux.lumen.LumenEngine
-import com.reiux.lumen.data.model.UploadItem
-import com.reiux.lumen.data.model.UploadStatus
+import com.reiux.lumen.R
+import com.reiux.lumen.notification.UploadLiveAlert
 import com.reiux.lumen.util.LumenLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 class UploadForegroundService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var observeJob: Job? = null
-    private var lastNotificationTime = 0L
-    private var lastIsPaused: Boolean? = null
     private var notificationDismissed = false
     private var lastStartId: Int = -1
+    private var foregroundStarted = false
+    private var foregroundBlocked = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        isRunning = true
         notificationDismissed = false
         LumenLogger.d("Service") { "UploadForegroundService onCreate" }
         ensureNotificationChannel(this)
-        promoteToForeground(buildCurrentOrInitialNotification())
+        // Promotion happens in onStartCommand so action-only notification taps can be handled
+        // without momentarily showing a second foreground notification (e.g. while TeleDrive
+        // owns the unified card).
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
+        val action = intent?.action
+        LumenLogger.d("Service") {
+            "UploadForegroundService onStartCommand flags=$flags startId=$startId action=$action"
+        }
+        ensureNotificationChannel(this)
+
+        if (foregroundBlocked) {
+            isRunning = false
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
+        // Action-only starts while the TeleDrive worker owns the unified card must not
+        // promote a second foreground service (or overwrite the shared card).
+        if (isBackupAction(action) && UploadLiveAlert.hasTeledriveForeground()) {
+            notificationDismissed = true
+            handleAction(action)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
         isRunning = true
         notificationDismissed = false
-        LumenLogger.d("Service") { "UploadForegroundService onStartCommand flags=$flags startId=$startId action=${intent?.action}" }
-        ensureNotificationChannel(this)
         // Always call startForeground() to satisfy Android O+'s per-startForegroundService() token
         // contract, while preserving live progress instead of resetting to "Initializing...".
-        promoteToForeground(buildCurrentOrInitialNotification())
+        if (!promoteToForeground(buildCurrentOrInitialNotification())) {
+            handleForegroundStartRejected("onStartCommand")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
 
+        handleAction(action)
+        startObserving()
+        return START_NOT_STICKY
+    }
+
+    private fun isBackupAction(action: String?): Boolean =
+        action == ACTION_PAUSE_BACKUP ||
+            action == ACTION_RESUME_BACKUP ||
+            action == ACTION_CANCEL_BACKUP
+
+    private fun handleAction(action: String?) {
         val app = LumenEngine.get(applicationContext)
-        when (intent?.action) {
+        when (action) {
             ACTION_PAUSE_BACKUP -> {
                 LumenLogger.i("Service") { "Handling notification action: ACTION_PAUSE_BACKUP" }
                 app.uploadRepository.pauseQueue()
@@ -81,43 +111,74 @@ class UploadForegroundService : Service() {
             ACTION_CANCEL_BACKUP -> {
                 LumenLogger.i("Service") { "Handling notification action: ACTION_CANCEL_BACKUP" }
                 app.uploadRepository.cancelQueue()
-                stopForegroundAndDismiss(reason = "action_cancel")
-                return START_NOT_STICKY
+                if (!UploadLiveAlert.hasTeledriveForeground()) {
+                    stopForegroundAndDismiss(reason = "action_cancel")
+                }
             }
         }
-
-        startObserving()
-        return START_NOT_STICKY
     }
 
     private fun buildCurrentOrInitialNotification(): Notification {
-        val app = LumenEngine.get(this)
-        val uploadRepo = app.uploadRepository
-        val settingsRepo = app.settingsRepository
-        return if (uploadRepo.isUploading.value && settingsRepo.settings.value.notificationsEnabled) {
-            createProgressNotification(
-                context = this,
-                isUploading = true,
-                currentItem = uploadRepo.currentUploadingItem.value,
-                queue = uploadRepo.queue.value,
-                conditionNotice = uploadRepo.conditionNotice.value,
-                uploadSpeed = uploadRepo.uploadSpeed.value,
-                isPaused = uploadRepo.isPaused.value
-            )
-        } else {
-            createInitialNotification(this)
+        UploadLiveAlert.refreshGPhotosLane(this)
+        return UploadLiveAlert.buildNotification(this) ?: createInitialNotification(this)
+    }
+
+    /**
+     * Returns false when Android refuses the foreground promotion instead of crashing the app.
+     * On Android 12+ this throws ForegroundServiceStartNotAllowedException (an IllegalStateException)
+     * when background starts are blocked or, on Android 15+, when the 6h/24h dataSync foreground
+     * service quota is already exhausted.
+     */
+    private fun promoteToForeground(notification: Notification): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            foregroundStarted = true
+            true
+        } catch (e: IllegalStateException) {
+            LumenLogger.w("Service") {
+                "startForeground refused (${e.javaClass.simpleName}): ${e.message}"
+            }
+            foregroundStarted = false
+            false
+        } catch (e: SecurityException) {
+            LumenLogger.w("Service") {
+                "startForeground denied (${e.javaClass.simpleName}): ${e.message}"
+            }
+            foregroundStarted = false
+            false
         }
     }
 
-    private fun promoteToForeground(notification: Notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+    /**
+     * Pause cleanly (same as onTimeout) instead of leaving uploads running without the
+     * foreground-service guarantee, so nothing keeps uploading after Android freezes/kills
+     * the background process and no startForeground() token is left owed.
+     */
+    private fun handleForegroundStartRejected(reason: String) {
+        if (foregroundBlocked) return
+        foregroundBlocked = true
+        foregroundStarted = false
+        isRunning = false
+        LumenLogger.w("Service") {
+            "UploadForegroundService could not enter foreground ($reason); pausing upload queue."
+        }
+        runCatching {
+            LumenEngine.get(applicationContext).uploadRepository.pauseQueue()
+        }
+        observeJob?.cancel()
+        observeJob = null
+        notificationDismissed = true
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
         }
     }
 
@@ -137,9 +198,21 @@ class UploadForegroundService : Service() {
      * system calls this, and if the service doesn't stop within a few seconds the app is crashed.
      * Pause the active upload queue cleanly so transfers aren't left running un-foregrounded.
      */
+    override fun onTimeout(startId: Int) {
+        handleForegroundTimeout("fgs_timeout")
+    }
+
     override fun onTimeout(startId: Int, fgsType: Int) {
-        LumenLogger.w("Service") { "Foreground service time limit reached (fgsType=$fgsType). Pausing queue and stopping service." }
-        LumenEngine.get(applicationContext).uploadRepository.pauseQueue()
+        handleForegroundTimeout("fgs_timeout(type=$fgsType)")
+    }
+
+    private fun handleForegroundTimeout(reason: String) {
+        LumenLogger.w("Service") {
+            "Foreground service time limit reached ($reason). Pausing queue and stopping service."
+        }
+        runCatching {
+            LumenEngine.get(applicationContext).uploadRepository.pauseQueue()
+        }
         stopForegroundAndDismiss(reason = "fgs_timeout")
     }
 
@@ -150,74 +223,52 @@ class UploadForegroundService : Service() {
         val uploadRepo = app.uploadRepository
         val settingsRepo = app.settingsRepository
 
-        // Defer stopForegroundAndDismiss into `scope.launch` (Main looper post) so that
-        // onStartCommand() always finishes in the foreground state first, satisfying Android's
-        // startForegroundService() contract before stopForeground()/stopSelf() is called.
         observeJob = scope.launch {
-            combine(
-                combine(
-                    uploadRepo.isUploading,
-                    uploadRepo.isPaused,
-                    uploadRepo.currentUploadingItem,
-                    uploadRepo.queue
-                ) { u, p, c, q -> QueueSnapshot(u, p, c, q) },
-                combine(
-                    uploadRepo.conditionNotice,
-                    settingsRepo.settings,
-                    uploadRepo.uploadSpeed
-                ) { cn, s, sp -> ConfigSnapshot(cn, s.notificationsEnabled, sp) }
-            ) { queueSnap, configSnap ->
-                NotificationState(
-                    isUploading = queueSnap.isUploading,
-                    isPaused = queueSnap.isPaused,
-                    currentItem = queueSnap.currentItem,
-                    queue = queueSnap.queue,
-                    conditionNotice = configSnap.conditionNotice,
-                    notificationsEnabled = configSnap.notificationsEnabled,
-                    uploadSpeed = configSnap.uploadSpeed
-                )
-            }.collectLatest { state ->
-                if (!state.isUploading) {
-                    lastIsPaused = null
-                    stopForegroundAndDismiss(reason = "uploads_completed")
-                } else if (!state.notificationsEnabled) {
-                    lastIsPaused = null
-                    stopForegroundAndDismiss(reason = "notifications_disabled")
-                } else {
-                    val now = System.currentTimeMillis()
-                    val isByteTransfer = !state.isPaused && state.currentItem?.status == UploadStatus.UPLOADING
-                    val pauseStateChanged = state.isPaused != lastIsPaused
-                    // Throttle notification updates during rapid byte streaming to avoid OS throttling
-                    if (pauseStateChanged || now - lastNotificationTime >= 250L || !isByteTransfer) {
-                        lastNotificationTime = now
-                        lastIsPaused = state.isPaused
-                        val notification = createProgressNotification(
-                            context = this@UploadForegroundService,
-                            isUploading = state.isUploading,
-                            currentItem = state.currentItem,
-                            queue = state.queue,
-                            conditionNotice = state.conditionNotice,
-                            uploadSpeed = state.uploadSpeed,
-                            isPaused = state.isPaused
-                        )
-                        try {
-                            val manager = getSystemService(NotificationManager::class.java)
-                            manager?.notify(NOTIFICATION_ID, notification)
-                        } catch (_: SecurityException) {}
+            var lastRenderedState: Any? = null
+            while (isActive) {
+                val isUploading = uploadRepo.isUploading.value
+                val notificationsEnabled = settingsRepo.settings.value.notificationsEnabled
+                val teledriveOwnsCard = UploadLiveAlert.hasTeledriveForeground()
+
+                if (!isUploading || !notificationsEnabled || teledriveOwnsCard) {
+                    val reason = when {
+                        teledriveOwnsCard -> "handoff_teledrive"
+                        !notificationsEnabled -> "notifications_disabled"
+                        else -> "uploads_completed"
+                    }
+                    stopForegroundAndDismiss(reason = reason)
+                    return@launch
+                }
+
+                // Keep the G-photos lane live from repository state every tick; the old
+                // implementation only repainted when a state object changed externally.
+                UploadLiveAlert.refreshGPhotosLane(this@UploadForegroundService)
+                val currentState = UploadLiveAlert.state.value
+                if (currentState != lastRenderedState) {
+                    lastRenderedState = currentState
+                    val notification = UploadLiveAlert.buildNotification(
+                        this@UploadForegroundService
+                    ) ?: buildCurrentOrInitialNotification()
+                    runCatching {
+                        getSystemService(NotificationManager::class.java)
+                            ?.notify(NOTIFICATION_ID, notification)
                     }
                 }
+                delay(250L)
             }
         }
     }
 
     private fun dismissNotificationInternal(reason: String) {
         notificationDismissed = true
+        foregroundStarted = false
+        isRunning = false
         LumenLogger.d("Service") { "UploadForegroundService dismissNotificationInternal reason='$reason'" }
         val manager = getSystemService(NotificationManager::class.java)
         try {
             // Post a non-ongoing notification update first so Android 14/15/16 System UI releases the status bar pill
-            val clearNotif = NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(com.reiux.lumen.R.drawable.ic_lumen_notification)
+            val clearNotif = NotificationCompat.Builder(this, UploadLiveAlert.CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notif_alert_small)
                 .setOngoing(false)
                 .setSilent(true)
                 .build()
@@ -235,7 +286,9 @@ class UploadForegroundService : Service() {
 
     private fun stopForegroundAndDismiss(reason: String = "completed") {
         isRunning = false
-        LumenLogger.d("Service") { "UploadForegroundService stopping foreground and dismissing notification reason='$reason'" }
+        LumenLogger.d("Service") {
+            "UploadForegroundService stopping foreground and dismissing notification reason='$reason'"
+        }
         observeJob?.cancel()
         observeJob = null
         dismissNotificationInternal(reason)
@@ -246,35 +299,11 @@ class UploadForegroundService : Service() {
         }
     }
 
-    private data class QueueSnapshot(
-        val isUploading: Boolean,
-        val isPaused: Boolean,
-        val currentItem: UploadItem?,
-        val queue: List<UploadItem>
-    )
-
-    private data class ConfigSnapshot(
-        val conditionNotice: String?,
-        val notificationsEnabled: Boolean,
-        val uploadSpeed: String?
-    )
-
-    private data class NotificationState(
-        val isUploading: Boolean,
-        val isPaused: Boolean,
-        val currentItem: UploadItem?,
-        val queue: List<UploadItem>,
-        val conditionNotice: String?,
-        val notificationsEnabled: Boolean,
-        val uploadSpeed: String? = null
-    )
-
     companion object {
-        const val CHANNEL_ID = "lumen_backup_channel"
-        // Distinct from TeleDrive's transfer notification ID (1001) so both tasks show
-        // separate notifications and separate Live Alert status chips simultaneously.
+        const val CHANNEL_ID = UploadLiveAlert.CHANNEL_ID
+        // Distinct from TeleDrive's foreground worker notification ID (1001). The unified
+        // coordinator ensures only one of the two foreground owners shows the card at a time.
         const val NOTIFICATION_ID = 2001
-        private const val GROUP_KEY = "lumen_uploads"
         const val ACTION_PAUSE_BACKUP = "com.reiux.lumen.action.PAUSE_BACKUP"
         const val ACTION_RESUME_BACKUP = "com.reiux.lumen.action.RESUME_BACKUP"
         const val ACTION_CANCEL_BACKUP = "com.reiux.lumen.action.CANCEL_BACKUP"
@@ -291,24 +320,18 @@ class UploadForegroundService : Service() {
             private set
 
         fun ensureNotificationChannel(context: Context) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    context.getString(com.reiux.lumen.R.string.notif_channel_name),
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    description = context.getString(com.reiux.lumen.R.string.notif_channel_desc)
-                    setShowBadge(false)
-                    lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-                }
-                val manager = context.getSystemService(NotificationManager::class.java)
-                manager?.createNotificationChannel(channel)
-            }
+            UploadLiveAlert.ensureNotificationChannel(context)
         }
 
         private fun createOpenAppPendingIntent(context: Context): PendingIntent {
             return LumenEngine.createLaunchPendingIntent(context, REQUEST_CODE_OPEN)
         }
+
+        internal fun createPausePendingIntent(context: Context): PendingIntent =
+            createServiceActionPendingIntent(context, ACTION_PAUSE_BACKUP, REQUEST_CODE_PAUSE)
+
+        internal fun createResumePendingIntent(context: Context): PendingIntent =
+            createServiceActionPendingIntent(context, ACTION_RESUME_BACKUP, REQUEST_CODE_RESUME)
 
         private fun createServiceActionPendingIntent(
             context: Context,
@@ -326,8 +349,13 @@ class UploadForegroundService : Service() {
             )
         }
 
+        internal fun createConfirmCancelPendingIntent(context: Context): PendingIntent {
+            return createConfirmCancelPendingIntent(context, REQUEST_CODE_CANCEL)
+        }
+
         private fun createConfirmCancelPendingIntent(context: Context, requestCode: Int): PendingIntent {
-            val intent = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent()).apply {
+            val intent = (context.packageManager.getLaunchIntentForPackage(context.packageName)
+                ?: Intent()).apply {
                 action = ACTION_CONFIRM_CANCEL_UPLOADS
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
@@ -341,11 +369,10 @@ class UploadForegroundService : Service() {
 
         fun createInitialNotification(context: Context): Notification {
             val pendingIntent = createOpenAppPendingIntent(context)
-
-            return NotificationCompat.Builder(context, CHANNEL_ID)
-                .setContentTitle(context.getString(com.reiux.lumen.R.string.notif_backup_title))
-                .setContentText(context.getString(com.reiux.lumen.R.string.notif_init))
-                .setSmallIcon(com.reiux.lumen.R.drawable.ic_lumen_notification)
+            return NotificationCompat.Builder(context, UploadLiveAlert.CHANNEL_ID)
+                .setContentTitle(context.getString(R.string.notif_backup_title))
+                .setContentText(context.getString(R.string.notif_init))
+                .setSmallIcon(R.drawable.ic_notif_alert_small)
                 .setContentIntent(pendingIntent)
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -356,301 +383,11 @@ class UploadForegroundService : Service() {
                 .build()
         }
 
-        fun createProgressNotification(
-            context: Context,
-            isUploading: Boolean,
-            currentItem: UploadItem?,
-            queue: List<UploadItem>,
-            conditionNotice: String?,
-            uploadSpeed: String? = null,
-            isPaused: Boolean = false
-        ): Notification {
-            val totalInQueue = queue.size
-            val processedInQueue = queue.count {
-                it.status == UploadStatus.COMPLETED ||
-                it.status == UploadStatus.SKIPPED ||
-                it.status == UploadStatus.FAILED
-            }
-
-            val batchPercentByCount = if (totalInQueue > 0) {
-                ((processedInQueue.toDouble() / totalInQueue.toDouble()) * 100.0).toInt().coerceIn(0, 100)
-            } else 0
-
-            val currentFileSize = currentItem?.fileSize ?: 0L
-            val currentFileUploaded = currentItem?.bytesUploaded ?: 0L
-            val filePercent = if (currentFileSize > 0) {
-                ((currentFileUploaded.toDouble() / currentFileSize.toDouble()) * 100.0).toInt().coerceIn(0, 100)
-            } else 0
-
-            val fileIndex = (processedInQueue + 1).coerceAtMost(totalInQueue.coerceAtLeast(1))
-            val currentName = currentItem?.fileName ?: "media"
-
-            val title: String
-            val text: String
-            val subText: String?
-            val progressMax = 100
-            val progressCurrent: Int
-            var progressIndeterminate = false
-
-            if (isPaused) {
-                title = context.getString(com.reiux.lumen.R.string.backup_paused_title)
-                val remaining = (totalInQueue - processedInQueue).coerceAtLeast(0)
-                text = if (conditionNotice != null) {
-                    context.getString(com.reiux.lumen.R.string.notif_paused, conditionNotice)
-                } else {
-                    context.getString(com.reiux.lumen.R.string.backup_paused_subtitle, remaining)
-                }
-                subText = if (totalInQueue > 0) "$fileIndex/$totalInQueue" else null
-                progressCurrent = if (totalInQueue <= 1 && currentItem?.status == UploadStatus.UPLOADING) {
-                    filePercent
-                } else {
-                    batchPercentByCount
-                }
-                progressIndeterminate = false
-            } else if (conditionNotice != null) {
-                title = context.getString(com.reiux.lumen.R.string.notif_backup_title)
-                text = context.getString(com.reiux.lumen.R.string.notif_paused, conditionNotice)
-                subText = if (totalInQueue > 0) "$fileIndex/$totalInQueue" else null
-                progressCurrent = batchPercentByCount
-            } else {
-                title = context.getString(com.reiux.lumen.R.string.notif_uploading, currentName)
-
-                val countPrefix = if (totalInQueue > 1) "$fileIndex/$totalInQueue" else ""
-                val speedSuffix = if (!uploadSpeed.isNullOrEmpty()) " • $uploadSpeed" else ""
-                subText = if (countPrefix.isNotEmpty() && speedSuffix.isNotEmpty()) {
-                    "$countPrefix$speedSuffix"
-                } else if (countPrefix.isNotEmpty()) {
-                    countPrefix
-                } else if (!uploadSpeed.isNullOrEmpty()) {
-                    uploadSpeed
-                } else null
-
-                when (currentItem?.status) {
-                    UploadStatus.HASHING -> {
-                        text = context.getString(com.reiux.lumen.R.string.notif_checking_file)
-                        progressCurrent = batchPercentByCount
-                        progressIndeterminate = true
-                    }
-                    UploadStatus.CHECKING -> {
-                        text = context.getString(com.reiux.lumen.R.string.notif_checking_duplicates)
-                        progressCurrent = batchPercentByCount
-                        progressIndeterminate = true
-                    }
-                    UploadStatus.UPLOADING -> {
-                        val uploadedStr = com.drdisagree.teledrive.presentation.common.Formatters.bytes(currentFileUploaded)
-                        val totalStr = com.drdisagree.teledrive.presentation.common.Formatters.bytes(currentFileSize)
-                        text = context.getString(com.reiux.lumen.R.string.notif_upload_progress, uploadedStr, totalStr, filePercent)
-                        progressCurrent = if (totalInQueue > 1) batchPercentByCount else filePercent
-                        progressIndeterminate = false
-                    }
-                    UploadStatus.COMMITTING -> {
-                        text = context.getString(com.reiux.lumen.R.string.notif_saving)
-                        progressCurrent = batchPercentByCount
-                        progressIndeterminate = false
-                    }
-                    else -> {
-                        text = context.getString(com.reiux.lumen.R.string.notif_preparing)
-                        progressCurrent = batchPercentByCount
-                        progressIndeterminate = totalInQueue == 0
-                    }
-                }
-            }
-
-            val openIntent = createOpenAppPendingIntent(context)
-            val publicText = if (isPaused) {
-                context.getString(com.reiux.lumen.R.string.backup_paused_title)
-            } else if (conditionNotice != null) {
-                context.getString(com.reiux.lumen.R.string.notif_paused, conditionNotice)
-            } else {
-                context.getString(com.reiux.lumen.R.string.notif_preparing)
-            }
-
-            val livePillText = if (isPaused || conditionNotice != null) {
-                context.getString(com.reiux.lumen.R.string.notif_paused_chip)
-            } else if (isUploading && queue.size == 1 && filePercent >= 0) {
-                "$filePercent%"
-            } else if (isUploading && batchPercentByCount >= 0) {
-                "$batchPercentByCount%"
-            } else {
-                context.getString(com.reiux.lumen.R.string.notif_backup_chip)
-            }
-
-            val primaryActionIntent = if (isPaused) {
-                createServiceActionPendingIntent(context, ACTION_RESUME_BACKUP, REQUEST_CODE_RESUME)
-            } else if (isUploading || conditionNotice != null) {
-                createServiceActionPendingIntent(context, ACTION_PAUSE_BACKUP, REQUEST_CODE_PAUSE)
-            } else null
-            val cancelPendingIntent = if (isPaused || isUploading || conditionNotice != null) {
-                createConfirmCancelPendingIntent(context, REQUEST_CODE_CANCEL)
-            } else null
-
-            // Each running task shows its own true title so concurrent copy/upload/download
-            // notifications stay distinct in the shade and status bar.
-            val displayTitle = title
-
-            if (Build.VERSION.SDK_INT >= 36) {
-                return createApi36ProgressNotification(
-                    context = context,
-                    title = displayTitle,
-                    text = text,
-                    subText = subText,
-                    publicText = publicText,
-                    chipText = livePillText,
-                    isUploading = isUploading,
-                    progressMax = progressMax,
-                    progressCurrent = progressCurrent,
-                    progressIndeterminate = progressIndeterminate,
-                    openIntent = openIntent,
-                    primaryActionIntent = primaryActionIntent,
-                    cancelPendingIntent = cancelPendingIntent,
-                    isPaused = isPaused
-                )
-            }
-
-            // Redacted lock-screen notification without private filenames
-            val publicNotification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setContentTitle(context.getString(com.reiux.lumen.R.string.notif_backup_title))
-                .setContentText(publicText)
-                .setSmallIcon(com.reiux.lumen.R.drawable.ic_lumen_notification)
-                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .build()
-
-            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setContentTitle(displayTitle)
-                .setContentText(text)
-                .setSmallIcon(com.reiux.lumen.R.drawable.ic_lumen_notification)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setPublicVersion(publicNotification)
-                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-                .setGroup(GROUP_KEY)
-                .setContentIntent(openIntent)
-
-            if (!subText.isNullOrEmpty()) {
-                builder.setSubText(subText)
-            }
-
-            if (isUploading) {
-                builder.setProgress(progressMax, progressCurrent, if (isPaused) false else progressIndeterminate)
-            }
-
-            if (primaryActionIntent != null) {
-                val actionIcon = if (isPaused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause
-                val actionLabel = context.getString(
-                    if (isPaused) com.reiux.lumen.R.string.btn_resume_backup else com.reiux.lumen.R.string.notif_action_pause
-                )
-                builder.addAction(
-                    actionIcon,
-                    actionLabel,
-                    primaryActionIntent
-                )
-            }
-            if (cancelPendingIntent != null) {
-                builder.addAction(
-                    android.R.drawable.ic_menu_close_clear_cancel,
-                    context.getString(com.reiux.lumen.R.string.notif_action_cancel),
-                    cancelPendingIntent
-                )
-            }
-
-            return builder.build()
-        }
-
-        @RequiresApi(36)
-        private fun createApi36ProgressNotification(
-            context: Context,
-            title: String,
-            text: String,
-            subText: String?,
-            publicText: String,
-            chipText: String,
-            isUploading: Boolean,
-            progressMax: Int,
-            progressCurrent: Int,
-            progressIndeterminate: Boolean,
-            openIntent: PendingIntent,
-            primaryActionIntent: PendingIntent?,
-            cancelPendingIntent: PendingIntent?,
-            isPaused: Boolean = false
-        ): Notification {
-            val publicNotification = Notification.Builder(context, CHANNEL_ID)
-                .setContentTitle(context.getString(com.reiux.lumen.R.string.notif_backup_title))
-                .setContentText(publicText)
-                .setSmallIcon(com.reiux.lumen.R.drawable.ic_lumen_notification)
-                .setCategory(Notification.CATEGORY_PROGRESS)
-                .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .build()
-
-            val builder = Notification.Builder(context, CHANNEL_ID)
-                .setContentTitle(title)
-                .setContentText(text)
-                .setSmallIcon(com.reiux.lumen.R.drawable.ic_lumen_notification)
-                .setColor(0xFF2397FB.toInt())
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setCategory(Notification.CATEGORY_PROGRESS)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setPublicVersion(publicNotification)
-                .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-                .setGroup(GROUP_KEY)
-                .setContentIntent(openIntent)
-                .setShortCriticalText(chipText)
-                .addExtras(Bundle().apply {
-                    putBoolean("android.requestPromotedOngoing", true)
-                })
-
-            if (Build.VERSION.SDK_INT >= 37) {
-                builder.setRequestPromotedOngoing(true)
-            } else {
-                try {
-                    builder.javaClass
-                        .getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
-                        .invoke(builder, true)
-                } catch (_: Exception) {}
-            }
-
-            if (!subText.isNullOrEmpty()) {
-                builder.setSubText(subText)
-            }
-
-            if (isUploading) {
-                builder.setProgress(progressMax, progressCurrent, if (isPaused) false else progressIndeterminate)
-            }
-
-            if (primaryActionIntent != null) {
-                val actionIcon = if (isPaused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause
-                val actionLabel = context.getString(
-                    if (isPaused) com.reiux.lumen.R.string.btn_resume_backup else com.reiux.lumen.R.string.notif_action_pause
-                )
-                builder.addAction(
-                    Notification.Action.Builder(
-                        Icon.createWithResource(context, actionIcon),
-                        actionLabel,
-                        primaryActionIntent
-                    ).build()
-                )
-            }
-            if (cancelPendingIntent != null) {
-                builder.addAction(
-                    Notification.Action.Builder(
-                        Icon.createWithResource(context, android.R.drawable.ic_menu_close_clear_cancel),
-                        context.getString(com.reiux.lumen.R.string.notif_action_cancel),
-                        cancelPendingIntent
-                    ).build()
-                )
-            }
-
-            return builder.build()
-        }
-
         fun clearNotification(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java)
             try {
-                val clearNotif = NotificationCompat.Builder(context, CHANNEL_ID)
-                    .setSmallIcon(com.reiux.lumen.R.drawable.ic_lumen_notification)
+                val clearNotif = NotificationCompat.Builder(context, UploadLiveAlert.CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_notif_alert_small)
                     .setOngoing(false)
                     .setSilent(true)
                     .build()
@@ -659,7 +396,20 @@ class UploadForegroundService : Service() {
             manager?.cancel(NOTIFICATION_ID)
         }
 
+        /**
+         * Called when TeleDrive's foreground worker takes ownership of the shared card so
+         * G-photos does not leave a second upload notification behind.
+         */
+        fun yieldToTeledrive(context: Context) {
+            runCatching {
+                context.stopService(Intent(context, UploadForegroundService::class.java))
+            }
+        }
+
         fun startOrUpdate(context: Context) {
+            // TeleDrive's transfer worker currently owns the single live card, so it is
+            // rendering the G-photos lane itself. Do not spin up a second foreground service.
+            if (UploadLiveAlert.hasTeledriveForeground()) return
             val intent = Intent(context, UploadForegroundService::class.java)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -668,7 +418,9 @@ class UploadForegroundService : Service() {
                     context.startService(intent)
                 }
             } catch (e: Exception) {
-                LumenLogger.w("Service") { "Direct foreground service start blocked in background (${e.javaClass.simpleName}). Falling back to expedited BackgroundUploadWorker." }
+                LumenLogger.w("Service") {
+                    "Direct foreground service start blocked in background (${e.javaClass.simpleName}). Falling back to expedited BackgroundUploadWorker."
+                }
                 BackgroundUploadWorker.enqueue(context)
             }
         }

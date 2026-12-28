@@ -485,5 +485,28 @@
     <string name="settings_save_logs_desc">Keep rotated diagnostic logs for troubleshooting G-photos</string>
 
     <!-- What's New -->
+
+    <!-- Unified upload live alert -->
+    <string name="notif_alert_channel_name">Transfers</string>
+    <string name="notif_alert_channel_desc">Upload and download progress</string>
+    <string name="notif_alert_title">The Cloud</string>
+    <string name="notif_alert_sub_uploads">2 uploads running</string>
+    <string name="notif_alert_one_running">1 upload running</string>
+    <string name="notif_alert_many_running">%1$d uploads running</string>
+    <string name="notif_alert_one_paused">1 upload paused</string>
+    <string name="notif_alert_many_paused">%1$d uploads paused</string>
+    <string name="notif_alert_mixed">%1$d uploads · %2$d paused</string>
+    <string name="notif_alert_live">LIVE</string>
+    <string name="notif_alert_paused">PAUSED</string>
+    <string name="notif_alert_lane_teledrive">TeleDrive</string>
+    <string name="notif_alert_lane_gphotos">G-photos</string>
+    <string name="notif_alert_footer">Tap anywhere to open the live panel</string>
+    <string name="notif_alert_files_count">%1$d of %2$d files</string>
+    <string name="notif_alert_files_count_bold">%1$d of %2$d</string>
+    <string name="notif_alert_file_preparing">Preparing…</string>
+    <string name="notif_alert_file_redacted">Uploading…</string>
+    <string name="notif_alert_file_paused">Paused</string>
+    <string name="notif_alert_public_running">Uploads in progress</string>
+    <string name="notif_alert_public_paused">Uploads paused</string>
 </resources>
 

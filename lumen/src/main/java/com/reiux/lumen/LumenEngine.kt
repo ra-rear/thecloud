@@ -14,6 +14,7 @@ import com.reiux.lumen.data.repository.AccountRepository
 import com.reiux.lumen.data.repository.GPhotosDownloadRepository
 import com.reiux.lumen.data.repository.SettingsRepository
 import com.reiux.lumen.data.repository.UploadRepository
+import com.reiux.lumen.notification.UploadLiveAlert
 import com.reiux.lumen.service.BackgroundUploadWorker
 import com.reiux.lumen.service.MediaContentJobService
 import com.reiux.lumen.service.UploadForegroundService
@@ -209,22 +210,35 @@ class LumenEngine private constructor(private val appContext: Context) {
         }
 
         appScope.launch {
-            uploadRepository.isUploading.collectLatest { isUploading ->
-                if (isUploading) {
+            combine(
+                uploadRepository.isUploading,
+                uploadRepository.isPaused
+            ) { isUploading, isPaused -> isUploading to isPaused }
+                .distinctUntilChanged()
+                .collectLatest { (isUploading, isPaused) ->
+                    if (!isUploading) {
+                        startedFromBootBroadcast = false
+                        BackgroundUploadWorker.cancel(appContext)
+                        return@collectLatest
+                    }
+                    // While paused the running service (if any) keeps showing its paused
+                    // notification; resuming re-enters here so a service dismissed by
+                    // onTimeout / foreground start rejection can be started again.
+                    if (isPaused) return@collectLatest
                     kotlinx.coroutines.delay(150L)
-                    if (!uploadRepository.isUploading.value) return@collectLatest
+                    if (!uploadRepository.isUploading.value || uploadRepository.isPaused.value) {
+                        return@collectLatest
+                    }
                     val notificationsEnabled = settingsRepository.settings.value.notificationsEnabled
                     val bootFgsBlockedOnApi35 = Build.VERSION.SDK_INT >= 35 && startedFromBootBroadcast
                     if (bootFgsBlockedOnApi35 || !notificationsEnabled) {
                         BackgroundUploadWorker.enqueue(appContext)
-                    } else {
+                    } else if (!UploadForegroundService.isRunning &&
+                        !UploadLiveAlert.hasTeledriveForeground()
+                    ) {
                         UploadForegroundService.startOrUpdate(appContext)
                     }
-                } else {
-                    startedFromBootBroadcast = false
-                    BackgroundUploadWorker.cancel(appContext)
                 }
-            }
         }
 
         // Publish combined live status for in-app Dynamic Island / Status Chip
