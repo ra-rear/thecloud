@@ -9,6 +9,7 @@ import com.drdisagree.teledrive.data.local.database.TeleDriveDatabase
 import com.drdisagree.teledrive.data.local.entity.TransferEntity
 import com.drdisagree.teledrive.data.remote.telegram.ManifestCodec
 import com.drdisagree.teledrive.data.repository.ActiveChannel
+import com.drdisagree.teledrive.data.repository.CountingScheduler
 import com.drdisagree.teledrive.data.repository.FakeSettings
 import com.drdisagree.teledrive.data.repository.FolderPathResolver
 import com.drdisagree.teledrive.domain.model.TransferState
@@ -161,7 +162,8 @@ class BackupHoldDrainTest {
             ),
             previewUploader = testPreviewUploader(database),
             localCopyDeleter = unused(),
-            uploadVerifier = UploadVerifier(unused(), StreamCrypto(), driveKeys)
+            uploadVerifier = UploadVerifier(unused(), StreamCrypto(), driveKeys),
+            publishScheduler = CountingScheduler()
         )
         return TransferQueueDrainer(
             transferDao = transfers,
