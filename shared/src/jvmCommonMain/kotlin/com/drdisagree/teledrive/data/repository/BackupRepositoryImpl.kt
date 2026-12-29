@@ -61,6 +61,10 @@ class BackupRepositoryImpl(
 ) : BackupRepository {
 
     private val scanLock = Mutex()
+    private val queueLock = Mutex()
+
+    @Volatile
+    private var queueingSessionId: String? = null
 
     override fun observeActiveSession(): Flow<BackupSession?> =
         backupDao.observeActiveSession().map { it?.toDomain() }
@@ -174,19 +178,45 @@ class BackupRepositoryImpl(
             totalBytes = totalBytes,
             startedAt = System.currentTimeMillis()
         )
+        queueingSessionId = session.id
         backupDao.upsertSession(session)
 
         for (batch in toBackup.chunked(ENQUEUE_BATCH)) {
-            val fileIds = batch.map {
-                registerFile(it, backupFolderIdFor(it, activeChatId), activeChatId)
+            val fileIds = batch.mapNotNull { source ->
+                registerUnlessCancelled(session.id, source, activeChatId)
             }
-            transferRepository.enqueueBackupBatch(fileIds, session.id)
+            if (!queueUnlessCancelled(session, fileIds)) return AppResult.Success(null)
         }
+        queueingSessionId = null
         backupSessionTracker.refresh(session.id)
         if (backupDao.sessionById(session.id)?.status == BackupSessionStatus.CANCELLED) {
             return AppResult.Success(null)
         }
         return AppResult.Success(session.id)
+    }
+
+    private suspend fun registerUnlessCancelled(
+        sessionId: String,
+        source: File,
+        chatId: Long?
+    ): String? = queueLock.withLock {
+        if (queueingSessionId != sessionId) return@withLock null
+        registerFile(source, backupFolderIdFor(source, chatId), chatId)
+    }
+
+    private suspend fun queueUnlessCancelled(
+        session: BackupSessionEntity,
+        fileIds: List<String>
+    ): Boolean = queueLock.withLock {
+        if (queueingSessionId != session.id) {
+            fileDao.deleteUnqueued(fileIds, session.startedAt)
+            return@withLock false
+        }
+        transferRepository.enqueueBackupBatch(fileIds, session.id)
+        if (backupDao.sessionById(session.id)?.status == BackupSessionStatus.PAUSED) {
+            pauseTransfers(session.id)
+        }
+        true
     }
 
     /**
@@ -331,19 +361,26 @@ class BackupRepositoryImpl(
         return entity.id
     }
 
-    override suspend fun pauseBackup(sessionId: String) {
-        setTransfers(sessionId, from = TransferState.QUEUED, to = TransferState.PAUSED)
-        setTransfers(sessionId, from = TransferState.RUNNING, to = TransferState.PAUSED)
+    override suspend fun pauseBackup(sessionId: String) = queueLock.withLock {
+        pauseTransfers(sessionId)
         backupDao.setSessionStatus(sessionId, BackupSessionStatus.PAUSED, null)
     }
 
+    private suspend fun pauseTransfers(sessionId: String) {
+        setTransfers(sessionId, from = TransferState.QUEUED, to = TransferState.PAUSED)
+        setTransfers(sessionId, from = TransferState.RUNNING, to = TransferState.PAUSED)
+    }
+
     override suspend fun resumeBackup(sessionId: String) {
-        setTransfers(sessionId, from = TransferState.PAUSED, to = TransferState.QUEUED)
-        backupDao.setSessionStatus(sessionId, BackupSessionStatus.RUNNING, null)
+        queueLock.withLock {
+            setTransfers(sessionId, from = TransferState.PAUSED, to = TransferState.QUEUED)
+            backupDao.setSessionStatus(sessionId, BackupSessionStatus.RUNNING, null)
+        }
         transferRepository.recoverOrphanedTransfers()
     }
 
-    override suspend fun cancelBackup(sessionId: String) {
+    override suspend fun cancelBackup(sessionId: String) = queueLock.withLock {
+        if (queueingSessionId == sessionId) queueingSessionId = null
         for (transfer in transferDao.bySession(sessionId)) {
             if (!transfer.state.isTerminal) {
                 cancelTransfer(transfer)
@@ -363,12 +400,14 @@ class BackupRepositoryImpl(
             ?.let { channelRepository.backingUpFolders(it) }
             .orEmpty()
         var dropped = 0
-        for (transfer in transferDao.bySession(session.id)) {
-            if (transfer.state.isTerminal) continue
-            val sourcePath = transfer.fileId?.let { fileDao.byId(it)?.localPath } ?: continue
-            if (folders.none { isInsideFolder(sourcePath, it) }) {
-                cancelTransfer(transfer)
-                dropped++
+        queueLock.withLock {
+            for (transfer in transferDao.bySession(session.id)) {
+                if (transfer.state.isTerminal) continue
+                val sourcePath = transfer.fileId?.let { fileDao.byId(it)?.localPath } ?: continue
+                if (folders.none { isInsideFolder(sourcePath, it) }) {
+                    cancelTransfer(transfer)
+                    dropped++
+                }
             }
         }
         if (dropped > 0) {

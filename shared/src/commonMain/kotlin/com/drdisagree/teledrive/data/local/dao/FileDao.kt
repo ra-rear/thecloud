@@ -337,6 +337,13 @@ interface FileDao {
     suspend fun deleteCancelledBackupEntries(): Int
 
     @Query(
+        """DELETE FROM files
+           WHERE id IN (:ids) AND messageId IS NULL AND trashedAt IS NULL AND addedAt >= :addedSince
+             AND id NOT IN (SELECT fileId FROM transfers WHERE fileId IS NOT NULL)"""
+    )
+    suspend fun deleteUnqueued(ids: List<String>, addedSince: Long): Int
+
+    @Query(
         """UPDATE files SET chatId = :chatId, messageId = :messageId,
            remoteFileId = :remoteFileId, remoteUniqueId = :remoteUniqueId,
            iconFileId = COALESCE(:iconFileId, iconFileId),
