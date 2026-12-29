@@ -202,6 +202,7 @@ dependencies {
     }
 
     implementation(libs.coil.compose)
+    implementation(libs.coil.gif)
     implementation(libs.telephoto.zoomable.coil)
     implementation(libs.okhttp)
 
