@@ -26,6 +26,7 @@ kotlin {
             dependsOn(commonMain.get())
             dependencies {
                 implementation(libs.zip4j)
+                implementation(libs.markdown.renderer.m3)
             }
         }
         named("androidMain") {
