@@ -506,6 +506,13 @@
     <string name="preview_requires_download">This file is %1$s and is not downloaded on this device.</string>
     <string name="preview_share_chooser_title">Share</string>
     <string name="preview_share_copy">Share a copy</string>
+    <string name="preview_pdf_copy">Copy</string>
+    <string name="preview_pdf_search">Search in document</string>
+    <string name="preview_pdf_no_matches">No matches</string>
+    <string name="preview_pdf_match_count">%1$d of %2$d</string>
+    <string name="preview_pdf_previous_match">Previous match</string>
+    <string name="preview_pdf_next_match">Next match</string>
+    <string name="preview_pdf_close_search">Close search</string>
     <string name="preview_open_with">Open with</string>
     <string name="preview_copy_image">Copy image</string>
     <string name="preview_image_copied">Image copied</string>

@@ -31,6 +31,7 @@ kotlin {
             dependencies {
                 implementation(libs.archivekodec.io)
                 implementation(libs.datatable)
+                implementation(libs.kitepdf.compose.viewer)
                 implementation(libs.markdown.renderer.m3)
             }
         }

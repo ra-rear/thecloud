@@ -1,6 +1,7 @@
 package com.drdisagree.teledrive.presentation.preview
 
 import com.drdisagree.teledrive.presentation.components.glass.GlassBackdrop
+import com.drdisagree.teledrive.presentation.preview.pdf.PdfViewer
 import com.drdisagree.teledrive.presentation.components.glass.GlassStyles
 import com.drdisagree.teledrive.presentation.components.glass.liquidGlass
 import com.drdisagree.teledrive.presentation.components.glass.rememberGlassBackdrop
@@ -310,7 +311,10 @@ fun PreviewScreen(
             currentFile.category != FileCategory.AUDIO
 
     val immersive = currentFile.category == FileCategory.IMAGE ||
-            currentFile.category == FileCategory.VIDEO
+            currentFile.category == FileCategory.VIDEO ||
+            MimeTypes.isPdf(currentFile.mimeType) ||
+            com.drdisagree.teledrive.presentation.preview.document.DocumentFormat.of(currentFile.name) ==
+            com.drdisagree.teledrive.presentation.preview.document.DocumentFormat.EPUB
     var chromeVisible by remember { mutableStateOf(true) }
     val playerSession = remember { PlayerSession() }
     val inPipMode by koinInject<PipController>().inPipMode.collectAsStateWithLifecycle()
@@ -962,7 +966,15 @@ private fun PreviewPage(
                 session = playerSession
             )
 
-        is PreviewContent.Pdf -> PdfPreview(path = content.path)
+        is PreviewContent.Pdf -> PdfViewer(
+            path = content.path,
+            contentPadding = previewContentPadding(),
+            controlsVisible = chromeVisible,
+            onTap = { onChromeRequested(!chromeVisible) },
+            failure = {
+                ErrorState(message = "Couldn't read this document")
+            }
+        )
         is PreviewContent.PlainText -> if (soleUrlOf(content.text) != null) {
             val url = normalizeUrl(soleUrlOf(content.text).orEmpty())
             val linkContext = LocalContext.current
@@ -1015,16 +1027,6 @@ private fun PreviewPage(
         }
 
         is PreviewContent.Archive -> ArchiveList(content)
-        is PreviewContent.Document -> {
-            val linkContext = LocalContext.current
-            DocumentPreview(
-                content = content.content,
-                contentPadding = previewContentPadding(),
-                onOpenUrl = { url -> openUrl(linkContext, url) },
-                textScale = textScale,
-                modifier = pinchToScale
-            )
-        }
 
         is PreviewContent.Spreadsheet -> SpreadsheetPreview(
             sheets = content.sheets,
