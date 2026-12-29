@@ -553,6 +553,7 @@
     <string name="preview_requires_download">Розмір файлу %1$s, і його не завантажено на цей пристрій.</string>
     <string name="preview_share_chooser_title">Поділитися</string>
     <string name="preview_share_copy">Поділитися копією</string>
+    <string name="preview_open_with">Open with</string>
     <string name="preview_copy_image">Копіювати зображення</string>
     <string name="preview_image_copied">Зображення скопійовано</string>
     <string name="preview_copy_image_failed">Не вдалося скопіювати зображення</string>
@@ -785,10 +786,6 @@
     <string name="settings_free_up_space_started">Звільнення місця у фоні</string>
     <string name="settings_free_up_space_title">Звільнити %1$s?</string>
     <string name="settings_keep_folder_structure">Зберігати структуру папок</string>
-    <string name="settings_auto_download">Auto-download when opening</string>
-    <string name="settings_auto_download_off">Off</string>
-    <string name="settings_auto_download_no_limit">No limit</string>
-    <string name="settings_auto_download_wifi_only">Auto-download on Wi-Fi only</string>
     <string name="settings_keep_folder_structure_summary">Відтворює папки TeleDrive під час завантаження. Якщо вимкнено, файли зберігаються просто в папці TeleDrive.</string>
     <string name="settings_delete_after_upload">Видаляти локальну копію після копіювання</string>
     <string name="settings_delete_after_upload_summary">Видаляє файл із цього пристрою, щойно він збережений у каналі і його хеш збігається. Файли, доступні офлайн, ніколи не видаляються.</string>
@@ -1130,7 +1127,19 @@
         <item>Español</item>
         <item>Bahasa Indonesia</item>
         <item>Italiano</item>
-    </string-array>
+        <item>Türkçe</item>
+        <item>Deutsch</item>
+        <item>Français</item>
+        <item>Українська</item>
+        <item>Polski</item>
+        <item>日本語</item>
+        <item>한국어</item>
+        <item>Tiếng Việt</item>
+        <item>हिन्दी</item>
+        <item>العربية</item>
+        <item>فارسی</item>
+            <item>עברית</item>
+</string-array>
     <string-array name="launcher_icon_labels">
         <item>Класичний</item>
         <item>Світлий</item>

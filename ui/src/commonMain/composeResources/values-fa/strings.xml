@@ -513,6 +513,7 @@
     <string name="preview_requires_download">حجم این فایل %1$s است و روی این دستگاه بارگیری نشده.</string>
     <string name="preview_share_chooser_title">اشتراک‌گذاری</string>
     <string name="preview_share_copy">اشتراک‌گذاری یک نسخه</string>
+    <string name="preview_open_with">Open with</string>
     <string name="preview_copy_image">کپی تصویر</string>
     <string name="preview_image_copied">تصویر کپی شد</string>
     <string name="preview_copy_image_failed">کپی تصویر ممکن نشد</string>
@@ -745,10 +746,6 @@
     <string name="settings_free_up_space_started">در حال آزاد کردن فضا در پس‌زمینه</string>
     <string name="settings_free_up_space_title">%1$s آزاد شود؟</string>
     <string name="settings_keep_folder_structure">حفظ ساختار پوشه‌ها</string>
-    <string name="settings_auto_download">Auto-download when opening</string>
-    <string name="settings_auto_download_off">Off</string>
-    <string name="settings_auto_download_no_limit">No limit</string>
-    <string name="settings_auto_download_wifi_only">Auto-download on Wi-Fi only</string>
     <string name="settings_keep_folder_structure_summary">هنگام بارگیری، پوشه‌های TeleDrive شما را دوباره می‌سازد. اگر خاموش باشد، فایل‌ها مستقیماً در پوشه TeleDrive ذخیره می‌شوند.</string>
     <string name="settings_delete_after_upload">حذف نسخه محلی پس از پشتیبان‌گیری</string>
     <string name="settings_delete_after_upload_summary">وقتی فایل در کانال ذخیره شد و هش آن هنوز مطابقت داشت، آن را از این دستگاه حذف می‌کند. فایل‌های آفلاین هرگز حذف نمی‌شوند.</string>
@@ -1090,7 +1087,19 @@
         <item>Español</item>
         <item>Bahasa Indonesia</item>
         <item>Italiano</item>
-    </string-array>
+        <item>Türkçe</item>
+        <item>Deutsch</item>
+        <item>Français</item>
+        <item>Українська</item>
+        <item>Polski</item>
+        <item>日本語</item>
+        <item>한국어</item>
+        <item>Tiếng Việt</item>
+        <item>हिन्दी</item>
+        <item>العربية</item>
+        <item>فارسی</item>
+            <item>עברית</item>
+</string-array>
     <string-array name="launcher_icon_labels">
         <item>کلاسیک</item>
         <item>روشن</item>

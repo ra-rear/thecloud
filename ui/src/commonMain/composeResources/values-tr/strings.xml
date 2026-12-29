@@ -513,6 +513,7 @@
     <string name="preview_requires_download">Bu dosya %1$s boyutunda ve bu cihaza indirilmedi.</string>
     <string name="preview_share_chooser_title">Paylaş</string>
     <string name="preview_share_copy">Kopyasını paylaş</string>
+    <string name="preview_open_with">Open with</string>
     <string name="preview_copy_image">Görseli kopyala</string>
     <string name="preview_image_copied">Görsel kopyalandı</string>
     <string name="preview_copy_image_failed">Görsel kopyalanamadı</string>
@@ -745,10 +746,6 @@
     <string name="settings_free_up_space_started">Arka planda yer açılıyor</string>
     <string name="settings_free_up_space_title">%1$s yer açılsın mı?</string>
     <string name="settings_keep_folder_structure">Klasör yapısını koru</string>
-    <string name="settings_auto_download">Auto-download when opening</string>
-    <string name="settings_auto_download_off">Off</string>
-    <string name="settings_auto_download_no_limit">No limit</string>
-    <string name="settings_auto_download_wifi_only">Auto-download on Wi-Fi only</string>
     <string name="settings_keep_folder_structure_summary">İndirirken TeleDrive klasörlerinizi yeniden oluşturur. Kapalıyken dosyalar doğrudan TeleDrive klasörüne kaydedilir.</string>
     <string name="settings_delete_after_upload">Yedeklemeden sonra yerel kopyayı sil</string>
     <string name="settings_delete_after_upload_summary">Dosya kanalda saklandıktan ve hash değeri hâlâ eşleştikten sonra onu bu cihazdan kaldırır. Çevrimdışı kullanılabilir dosyalar asla kaldırılmaz.</string>
@@ -1090,7 +1087,19 @@
         <item>Español</item>
         <item>Bahasa Indonesia</item>
         <item>Italiano</item>
-    </string-array>
+        <item>Türkçe</item>
+        <item>Deutsch</item>
+        <item>Français</item>
+        <item>Українська</item>
+        <item>Polski</item>
+        <item>日本語</item>
+        <item>한국어</item>
+        <item>Tiếng Việt</item>
+        <item>हिन्दी</item>
+        <item>العربية</item>
+        <item>فارسی</item>
+            <item>עברית</item>
+</string-array>
     <string-array name="launcher_icon_labels">
         <item>Klasik</item>
         <item>Açık</item>

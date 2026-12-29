@@ -513,6 +513,7 @@
     <string name="preview_requires_download">Este arquivo tem %1$s e não foi baixado neste dispositivo.</string>
     <string name="preview_share_chooser_title">Compartilhar</string>
     <string name="preview_share_copy">Compartilhar uma cópia</string>
+    <string name="preview_open_with">Open with</string>
     <string name="preview_copy_image">Copiar imagem</string>
     <string name="preview_image_copied">Imagem copiada</string>
     <string name="preview_copy_image_failed">Não foi possível copiar a imagem</string>
@@ -745,10 +746,6 @@
     <string name="settings_free_up_space_started">Liberando espaço em segundo plano</string>
     <string name="settings_free_up_space_title">Liberar %1$s?</string>
     <string name="settings_keep_folder_structure">Manter estrutura de pastas</string>
-    <string name="settings_auto_download">Auto-download when opening</string>
-    <string name="settings_auto_download_off">Off</string>
-    <string name="settings_auto_download_no_limit">No limit</string>
-    <string name="settings_auto_download_wifi_only">Auto-download on Wi-Fi only</string>
     <string name="settings_keep_folder_structure_summary">Recria suas pastas do TeleDrive ao baixar. Quando desativado, os arquivos são salvos direto na pasta TeleDrive.</string>
     <string name="settings_delete_after_upload">Excluir cópia local após o backup</string>
     <string name="settings_delete_after_upload_summary">Remove o arquivo deste dispositivo assim que ele estiver armazenado no canal e o hash ainda corresponder. Arquivos disponíveis off-line nunca são removidos.</string>
@@ -1090,7 +1087,19 @@
         <item>Español</item>
         <item>Bahasa Indonesia</item>
         <item>Italiano</item>
-    </string-array>
+        <item>Türkçe</item>
+        <item>Deutsch</item>
+        <item>Français</item>
+        <item>Українська</item>
+        <item>Polski</item>
+        <item>日本語</item>
+        <item>한국어</item>
+        <item>Tiếng Việt</item>
+        <item>हिन्दी</item>
+        <item>العربية</item>
+        <item>فارسی</item>
+            <item>עברית</item>
+</string-array>
     <string-array name="launcher_icon_labels">
         <item>Clássico</item>
         <item>Claro</item>

@@ -513,6 +513,7 @@
     <string name="preview_requires_download">यह फ़ाइल %1$s की है और इस डिवाइस पर डाउनलोड नहीं है।</string>
     <string name="preview_share_chooser_title">शेयर करें</string>
     <string name="preview_share_copy">कॉपी शेयर करें</string>
+    <string name="preview_open_with">Open with</string>
     <string name="preview_copy_image">इमेज कॉपी करें</string>
     <string name="preview_image_copied">इमेज कॉपी हो गई</string>
     <string name="preview_copy_image_failed">इमेज कॉपी नहीं हो सकी</string>
@@ -745,10 +746,6 @@
     <string name="settings_free_up_space_started">बैकग्राउंड में जगह खाली की जा रही है</string>
     <string name="settings_free_up_space_title">%1$s खाली करें?</string>
     <string name="settings_keep_folder_structure">फ़ोल्डर स्ट्रक्चर रखें</string>
-    <string name="settings_auto_download">Auto-download when opening</string>
-    <string name="settings_auto_download_off">Off</string>
-    <string name="settings_auto_download_no_limit">No limit</string>
-    <string name="settings_auto_download_wifi_only">Auto-download on Wi-Fi only</string>
     <string name="settings_keep_folder_structure_summary">डाउनलोड करते समय आपके TeleDrive फ़ोल्डर दोबारा बनाता है। बंद होने पर फ़ाइलें सीधे TeleDrive फ़ोल्डर में सेव होती हैं।</string>
     <string name="settings_delete_after_upload">बैकअप के बाद लोकल कॉपी डिलीट करें</string>
     <string name="settings_delete_after_upload_summary">फ़ाइल चैनल में सेव होने और उसका हैश मैच होने के बाद उसे इस डिवाइस से हटा देता है। ऑफ़लाइन उपलब्ध फ़ाइलें कभी नहीं हटाई जातीं।</string>
@@ -1090,7 +1087,19 @@
         <item>Español</item>
         <item>Bahasa Indonesia</item>
         <item>Italiano</item>
-    </string-array>
+        <item>Türkçe</item>
+        <item>Deutsch</item>
+        <item>Français</item>
+        <item>Українська</item>
+        <item>Polski</item>
+        <item>日本語</item>
+        <item>한국어</item>
+        <item>Tiếng Việt</item>
+        <item>हिन्दी</item>
+        <item>العربية</item>
+        <item>فارسی</item>
+            <item>עברית</item>
+</string-array>
     <string-array name="launcher_icon_labels">
         <item>क्लासिक</item>
         <item>लाइट</item>
