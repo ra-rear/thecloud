@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -21,13 +22,13 @@ class AppNotifications(
 ) {
 
     @SuppressLint("MissingPermission")
-    fun notifyFailure(title: String, message: String) {
+    fun notifyFailure(title: String, message: String, chatId: Long? = null) {
         if (!hasPermission()) return
         val notification = NotificationCompat.Builder(context, CHANNEL_FAILURES)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(message)
-            .setContentIntent(screenIntent(DESTINATION_TRANSFERS, REQUEST_FAILURE))
+            .setContentIntent(screenIntent(DESTINATION_TRANSFERS, REQUEST_FAILURE, chatId))
             .setAutoCancel(true)
             .build()
         runCatching {
@@ -36,25 +37,58 @@ class AppNotifications(
     }
 
     @SuppressLint("MissingPermission")
-    fun notifyBackupResult(title: String, message: String) {
+    fun notifyBackupResult(title: String, message: String, chatId: Long? = null) {
         if (!hasPermission()) return
         val notification = NotificationCompat.Builder(context, CHANNEL_BACKUP)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(message)
-            .setContentIntent(screenIntent(DESTINATION_TRANSFERS, REQUEST_BACKUP))
+            .setContentIntent(screenIntent(DESTINATION_TRANSFERS, REQUEST_BACKUP, chatId))
             .setAutoCancel(true)
             .build()
         runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_BACKUP, notification)
+            NotificationManagerCompat.from(context)
+                .notify(driveTag(chatId), NOTIFICATION_ID_BACKUP, notification)
         }
     }
 
-    fun screenIntent(destination: String, requestCode: Int): PendingIntent {
+    @SuppressLint("MissingPermission")
+    fun notifyBackupIssue(title: String, message: String, chatId: Long? = null) {
+        if (!hasPermission()) return
+        val notification = NotificationCompat.Builder(context, CHANNEL_BACKUP)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setContentIntent(screenIntent(DESTINATION_TRANSFERS, REQUEST_BACKUP, chatId))
+            .setAutoCancel(true)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(context)
+                .notify(driveTag(chatId), NOTIFICATION_ID_BACKUP_ISSUE, notification)
+        }
+    }
+
+    fun cancelForDrive(notificationId: Int, chatId: Long?) {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(driveTag(chatId), notificationId)
+        }
+    }
+
+    private fun driveTag(chatId: Long?): String = "drive:$chatId"
+
+    fun screenIntent(
+        destination: String,
+        requestCode: Int,
+        chatId: Long? = null
+    ): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             action = ACTION_OPEN_DESTINATION
             putExtra(EXTRA_DESTINATION, destination)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (chatId != null) {
+                data = Uri.fromParts(DRIVE_SCHEME, chatId.toString(), null)
+                putExtra(EXTRA_CHAT_ID, chatId)
+            }
         }
         return PendingIntent.getActivity(
             context,
@@ -117,7 +151,9 @@ class AppNotifications(
     companion object {
         const val ACTION_OPEN_DESTINATION = "${BuildConfig.APPLICATION_ID}.OPEN"
         const val EXTRA_DESTINATION = "destination"
+        const val EXTRA_CHAT_ID = "chat_id"
         const val EXTRA_VERSION = "version"
+        private const val DRIVE_SCHEME = "drive"
 
         /** Notification cancel actions open the app so the cancel can be confirmed first. */
         const val ACTION_CONFIRM_CANCEL = "${BuildConfig.APPLICATION_ID}.CONFIRM_CANCEL"
@@ -150,5 +186,6 @@ class AppNotifications(
         const val NOTIFICATION_ID_PUBLISH = 1005
         const val NOTIFICATION_ID_STREAM = 1006
         const val NOTIFICATION_ID_FREE_UP_SPACE = 1007
+        const val NOTIFICATION_ID_BACKUP_ISSUE = 1009
     }
 }
