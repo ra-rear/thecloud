@@ -63,6 +63,7 @@ import com.drdisagree.teledrive.presentation.common.add
 import com.drdisagree.teledrive.presentation.components.ManagementAddRow
 import com.drdisagree.teledrive.presentation.components.ManagementListRow
 import com.drdisagree.teledrive.presentation.components.ManagementMenuAction
+import com.drdisagree.teledrive.presentation.components.TypeToConfirmDialog
 import com.drdisagree.teledrive.presentation.components.VerticalScrollbar
 import com.drdisagree.teledrive.presentation.components.glass.GlassScaffold
 import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarItem
@@ -223,44 +224,20 @@ fun AccountsScreen(
 
     if (accountToRemove != null) {
         val targetAcc = accountToRemove
-        val attachedFolders = folders.count { it.accountEmail == null || it.accountEmail.equals(targetAcc.email, ignoreCase = true) }
-        val attachedAlbums = albums.count { it.accountEmail == null || it.accountEmail.equals(targetAcc.email, ignoreCase = true) }
-
-        ExpressiveAlertDialog(
-            onDismissRequest = { accountToRemoveEmail = null },
-            icon = Icons.Rounded.PersonRemove,
-            title = stringResource(R.string.accounts_btn_remove),
-            tone = ExpressiveDialogTone.ERROR,
-            confirmText = stringResource(R.string.btn_delete),
+        TypeToConfirmDialog(
+            title = stringResource(R.string.accounts_logout_title, targetAcc.email),
+            message = stringResource(R.string.accounts_logout_message),
+            confirmHint = stringResource(R.string.accounts_logout_confirm_hint, targetAcc.email),
+            requiredText = targetAcc.email,
+            confirmLabel = stringResource(R.string.accounts_logout_confirm),
+            dismissLabel = stringResource(R.string.btn_cancel),
+            mismatchMessage = stringResource(R.string.accounts_logout_mismatch),
             onConfirm = {
                 onRemoveAccount(targetAcc.email)
                 accountToRemoveEmail = null
             },
-            dismissText = stringResource(R.string.btn_cancel)
-        ) {
-            Text(
-                text = stringResource(R.string.dialog_remove_account_desc, targetAcc.displayName ?: targetAcc.email),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (attachedFolders > 0 || attachedAlbums > 0) {
-                ExpressiveDialogCallout(tone = ExpressiveDialogTone.ERROR) {
-                    Text(
-                        text = stringResource(R.string.dialog_remove_account_affects, attachedFolders, attachedAlbums),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                }
-            }
-            ExpressiveDialogCallout(tone = ExpressiveDialogTone.SECONDARY) {
-                Text(
-                    text = stringResource(R.string.remove_account_device_warning),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+            onDismiss = { accountToRemoveEmail = null }
+        )
     }
 
     val listState = rememberLazyListState()

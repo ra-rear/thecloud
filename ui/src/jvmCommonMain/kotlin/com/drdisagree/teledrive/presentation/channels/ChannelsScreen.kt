@@ -212,8 +212,17 @@ fun ChannelsScreen(
     }
 
     deleteTarget?.let { channel ->
-        DeleteChannelDialog(
-            channel = channel,
+        TypeToConfirmDialog(
+            title = stringResource(Res.string.channels_delete_title, channel.displayName),
+            message = stringResource(
+                Res.string.channels_delete_message,
+                channel.fileCount,
+                Formatters.bytes(channel.storedBytes)
+            ),
+            confirmHint = stringResource(Res.string.channels_delete_confirm_hint, channel.displayName),
+            requiredText = channel.displayName,
+            confirmLabel = stringResource(Res.string.common_delete_forever),
+            dismissLabel = stringResource(Res.string.common_cancel),
             onConfirm = {
                 deleteTarget = null
                 viewModel.deleteRemotely(channel.chatId)
@@ -374,78 +383,6 @@ private fun channelSubtitle(channel: DriveChannel, encrypted: String?): String =
             }
         )
     }
-}
-
-/**
- * Deleting destroys every file in the drive, so the name has to be typed; a tap is too easy by
- * accident.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun DeleteChannelDialog(
-    channel: DriveChannel,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    var typed by remember { mutableStateOf("") }
-    val matches = typed.trim().equals(channel.displayName, ignoreCase = true)
-
-    GlassAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.channels_delete_title, channel.displayName)) },
-        text = {
-            FocusRingHost {
-                Column {
-                    Text(
-                        text = stringResource(
-                            Res.string.channels_delete_message,
-                            channel.fileCount,
-                            Formatters.bytes(channel.storedBytes)
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    OutlinedTextField(
-                        value = typed,
-                        onValueChange = { typed = it },
-                        label = {
-                            Text(
-                                stringResource(
-                                    Res.string.channels_delete_confirm_hint,
-                                    channel.displayName
-                                )
-                            )
-                        },
-                        singleLine = true,
-                        isError = typed.isNotEmpty() && !matches,
-                        modifier = Modifier.fillMaxWidth().dpadExit()
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            FocusRingHost {
-                Button(
-                    onClick = onConfirm,
-                    shapes = ButtonDefaults.shapes(),
-                    enabled = matches,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    )
-                ) { Text(stringResource(Res.string.common_delete_forever)) }
-            }
-        },
-        dismissButton = {
-            FocusRingHost {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    shapes = ButtonDefaults.shapes()
-                ) { Text(stringResource(Res.string.common_cancel)) }
-            }
-        }
-    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
