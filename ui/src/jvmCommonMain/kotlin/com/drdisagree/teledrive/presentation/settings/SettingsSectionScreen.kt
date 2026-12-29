@@ -90,7 +90,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drdisagree.teledrive.core.telegram.TelegramConnectionState
 import com.drdisagree.teledrive.domain.model.AutoDownload
-import com.drdisagree.teledrive.domain.model.AppLanguage
 import com.drdisagree.teledrive.domain.model.AppTheme
 import com.drdisagree.teledrive.domain.model.LauncherIcon
 import com.drdisagree.teledrive.domain.model.LayoutDensity
@@ -134,14 +133,6 @@ import com.drdisagree.teledrive.resources.common_back
 import com.drdisagree.teledrive.resources.common_clear
 import com.drdisagree.teledrive.resources.common_free_space
 import com.drdisagree.teledrive.resources.common_storage_channels
-import com.drdisagree.teledrive.resources.language_chinese
-import com.drdisagree.teledrive.resources.language_english
-import com.drdisagree.teledrive.resources.language_indonesian
-import com.drdisagree.teledrive.resources.language_italian
-import com.drdisagree.teledrive.resources.language_portuguese_br
-import com.drdisagree.teledrive.resources.language_russian
-import com.drdisagree.teledrive.resources.language_spanish
-import com.drdisagree.teledrive.resources.language_system
 import com.drdisagree.teledrive.resources.launcher_icon_labels
 import com.drdisagree.teledrive.resources.lock_timeout_labels
 import com.drdisagree.teledrive.resources.rebuild_indexed_files
@@ -220,7 +211,6 @@ import com.drdisagree.teledrive.resources.settings_keep_folder_structure_summary
 import com.drdisagree.teledrive.resources.settings_key_backup_check_failed
 import com.drdisagree.teledrive.resources.settings_key_backup_stored
 import com.drdisagree.teledrive.resources.settings_key_on_device
-import com.drdisagree.teledrive.resources.settings_language
 import com.drdisagree.teledrive.resources.settings_liquid_glass
 import com.drdisagree.teledrive.resources.settings_liquid_glass_summary
 import com.drdisagree.teledrive.resources.settings_link_previews
