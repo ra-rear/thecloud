@@ -507,7 +507,6 @@
     <string name="preview_requires_download">This file is %1$s and is not downloaded on this device.</string>
     <string name="preview_share_chooser_title">Share</string>
     <string name="preview_share_copy">Share a copy</string>
-    <string name="preview_open_with">Open with</string>
     <string name="preview_copy_image">Copy image</string>
     <string name="preview_image_copied">Image copied</string>
     <string name="preview_copy_image_failed">Couldn't copy image</string>
@@ -739,6 +738,10 @@
     <string name="settings_free_up_space_started">Freeing up space in the background</string>
     <string name="settings_free_up_space_title">Free up %1$s?</string>
     <string name="settings_keep_folder_structure">Keep folder structure</string>
+    <string name="settings_auto_download">Auto-download when opening</string>
+    <string name="settings_auto_download_off">Off</string>
+    <string name="settings_auto_download_no_limit">No limit</string>
+    <string name="settings_auto_download_wifi_only">Auto-download on Wi-Fi only</string>
     <string name="settings_keep_folder_structure_summary">Recreates your TeleDrive folders when downloading. When off, files are saved directly in the TeleDrive folder.</string>
     <string name="settings_delete_after_upload">Delete local copy after backup</string>
     <string name="settings_delete_after_upload_summary">Removes the file from this device once it is stored in the channel and its hash still matches. Files available offline are never removed.</string>

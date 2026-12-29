@@ -593,7 +593,6 @@
     <string name="preview_requires_download">حجم هذا الملف %1$s وهو غير منزّل على هذا الجهاز.</string>
     <string name="preview_share_chooser_title">مشاركة</string>
     <string name="preview_share_copy">مشاركة نسخة</string>
-    <string name="preview_open_with">Open with</string>
     <string name="preview_copy_image">نسخ الصورة</string>
     <string name="preview_image_copied">تم نسخ الصورة</string>
     <string name="preview_copy_image_failed">تعذر نسخ الصورة</string>
@@ -826,6 +825,10 @@
     <string name="settings_free_up_space_started">جارٍ تحرير المساحة في الخلفية</string>
     <string name="settings_free_up_space_title">تحرير %1$s؟</string>
     <string name="settings_keep_folder_structure">الحفاظ على بنية المجلدات</string>
+    <string name="settings_auto_download">Auto-download when opening</string>
+    <string name="settings_auto_download_off">Off</string>
+    <string name="settings_auto_download_no_limit">No limit</string>
+    <string name="settings_auto_download_wifi_only">Auto-download on Wi-Fi only</string>
     <string name="settings_keep_folder_structure_summary">يعيد إنشاء مجلدات TeleDrive عند التنزيل. عند إيقافه، تُحفظ الملفات مباشرةً في مجلد TeleDrive.</string>
     <string name="settings_delete_after_upload">حذف النسخة المحلية بعد النسخ الاحتياطي</string>
     <string name="settings_delete_after_upload_summary">يزيل الملف من هذا الجهاز بعد حفظه في القناة وتطابق التجزئة. لا تُزال الملفات المتاحة بلا إنترنت أبدًا.</string>
@@ -1167,17 +1170,6 @@
         <item>Español</item>
         <item>Bahasa Indonesia</item>
         <item>Italiano</item>
-        <item>Türkçe</item>
-        <item>Deutsch</item>
-        <item>Français</item>
-        <item>Українська</item>
-        <item>Polski</item>
-        <item>日本語</item>
-        <item>한국어</item>
-        <item>Tiếng Việt</item>
-        <item>हिन्दी</item>
-        <item>العربية</item>
-        <item>فارسی</item>
     </string-array>
     <string-array name="launcher_icon_labels">
         <item>كلاسيكي</item>

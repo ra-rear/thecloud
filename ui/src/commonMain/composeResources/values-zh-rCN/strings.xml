@@ -493,7 +493,6 @@
     <string name="preview_requires_download">此文件大小为 %1$s，且尚未下载到本设备。</string>
     <string name="preview_share_chooser_title">分享</string>
     <string name="preview_share_copy">分享副本</string>
-    <string name="preview_open_with">Open with</string>
     <string name="preview_copy_image">复制图片</string>
     <string name="preview_image_copied">已复制图片</string>
     <string name="preview_copy_image_failed">无法复制图片</string>
@@ -726,6 +725,10 @@
     <string name="settings_free_up_space_started">正在后台释放空间</string>
     <string name="settings_free_up_space_title">释放 %1$s？</string>
     <string name="settings_keep_folder_structure">保留文件夹结构</string>
+    <string name="settings_auto_download">Auto-download when opening</string>
+    <string name="settings_auto_download_off">Off</string>
+    <string name="settings_auto_download_no_limit">No limit</string>
+    <string name="settings_auto_download_wifi_only">Auto-download on Wi-Fi only</string>
     <string name="settings_keep_folder_structure_summary">下载时重建 TeleDrive 中的文件夹。关闭后，文件直接保存到 TeleDrive 文件夹。</string>
     <string name="settings_delete_after_upload">备份后删除本地副本</string>
     <string name="settings_delete_after_upload_summary">文件存入频道且哈希仍匹配后，将从本设备移除。离线可用的文件不会被移除。</string>
@@ -1067,17 +1070,6 @@
         <item>Español</item>
         <item>Bahasa Indonesia</item>
         <item>Italiano</item>
-        <item>Türkçe</item>
-        <item>Deutsch</item>
-        <item>Français</item>
-        <item>Українська</item>
-        <item>Polski</item>
-        <item>日本語</item>
-        <item>한국어</item>
-        <item>Tiếng Việt</item>
-        <item>हिन्दी</item>
-        <item>العربية</item>
-        <item>فارسی</item>
     </string-array>
     <string-array name="launcher_icon_labels">
         <item>经典</item>

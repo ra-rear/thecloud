@@ -553,7 +553,6 @@
     <string name="preview_requires_download">Этот файл весит %1$s и еще не скачан на устройство.</string>
     <string name="preview_share_chooser_title">Поделиться</string>
     <string name="preview_share_copy">Поделиться копией</string>
-    <string name="preview_open_with">Open with</string>
     <string name="preview_copy_image">Копировать изображение</string>
     <string name="preview_image_copied">Изображение скопировано</string>
     <string name="preview_copy_image_failed">Не удалось скопировать изображение</string>
@@ -786,6 +785,10 @@
     <string name="settings_free_up_space_started">Место освобождается в фоновом режиме</string>
     <string name="settings_free_up_space_title">Освободить %1$s?</string>
     <string name="settings_keep_folder_structure">Сохранять структуру папок</string>
+    <string name="settings_auto_download">Auto-download when opening</string>
+    <string name="settings_auto_download_off">Off</string>
+    <string name="settings_auto_download_no_limit">No limit</string>
+    <string name="settings_auto_download_wifi_only">Auto-download on Wi-Fi only</string>
     <string name="settings_keep_folder_structure_summary">Воссоздаёт папки TeleDrive при скачивании. Если выключено, файлы сохраняются прямо в папку TeleDrive.</string>
     <string name="settings_delete_after_upload">Удалять локальную копию после бэкапа</string>
     <string name="settings_delete_after_upload_summary">Удаляет файл с этого устройства, когда он сохранён в канале и его хеш совпадает. Файлы, доступные офлайн, не удаляются.</string>
@@ -1127,17 +1130,6 @@
         <item>Español</item>
         <item>Bahasa Indonesia</item>
         <item>Italiano</item>
-        <item>Türkçe</item>
-        <item>Deutsch</item>
-        <item>Français</item>
-        <item>Українська</item>
-        <item>Polski</item>
-        <item>日本語</item>
-        <item>한국어</item>
-        <item>Tiếng Việt</item>
-        <item>हिन्दी</item>
-        <item>العربية</item>
-        <item>فارسی</item>
     </string-array>
     <string-array name="launcher_icon_labels">
         <item>Классический</item>

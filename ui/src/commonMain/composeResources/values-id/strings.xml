@@ -509,7 +509,6 @@
     <string name="preview_requires_download">File ini berukuran %1$s dan belum diunduh di perangkat ini.</string>
     <string name="preview_share_chooser_title">Bagikan</string>
     <string name="preview_share_copy">Bagikan salinan</string>
-    <string name="preview_open_with">Open with</string>
     <string name="preview_copy_image">Salin gambar</string>
     <string name="preview_image_copied">Gambar disalin</string>
     <string name="preview_copy_image_failed">Tidak dapat menyalin gambar</string>
@@ -748,6 +747,10 @@
     <string name="settings_free_up_space_started">Mengosongkan ruang di latar belakang</string>
     <string name="settings_free_up_space_title">Kosongkan %1$s?</string>
     <string name="settings_keep_folder_structure">Pertahankan struktur folder</string>
+    <string name="settings_auto_download">Auto-download when opening</string>
+    <string name="settings_auto_download_off">Off</string>
+    <string name="settings_auto_download_no_limit">No limit</string>
+    <string name="settings_auto_download_wifi_only">Auto-download on Wi-Fi only</string>
     <string name="settings_keep_folder_structure_summary">Membuat ulang folder TeleDrive saat mengunduh. Jika nonaktif, file disimpan langsung di folder TeleDrive.</string>
     <string name="settings_delete_after_upload">Hapus salinan lokal setelah dicadangkan</string>
     <string name="settings_delete_after_upload_summary">Hapus file dari perangkat setelah tersimpan di channel dan jika hash-nya masih cocok. File yang dijadikan offline tidak akan pernah dihapus.</string>
@@ -1089,17 +1092,6 @@
         <item>Español</item>
         <item>Bahasa Indonesia</item>
         <item>Italiano</item>
-        <item>Türkçe</item>
-        <item>Deutsch</item>
-        <item>Français</item>
-        <item>Українська</item>
-        <item>Polski</item>
-        <item>日本語</item>
-        <item>한국어</item>
-        <item>Tiếng Việt</item>
-        <item>हिन्दी</item>
-        <item>العربية</item>
-        <item>فارسی</item>
     </string-array>
     <string-array name="launcher_icon_labels">
         <item>Klasik</item>

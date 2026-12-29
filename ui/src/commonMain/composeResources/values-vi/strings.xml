@@ -493,7 +493,6 @@
     <string name="preview_requires_download">Tệp này có dung lượng %1$s và chưa được tải xuống thiết bị này.</string>
     <string name="preview_share_chooser_title">Chia sẻ</string>
     <string name="preview_share_copy">Chia sẻ bản sao</string>
-    <string name="preview_open_with">Open with</string>
     <string name="preview_copy_image">Sao chép ảnh</string>
     <string name="preview_image_copied">Đã sao chép ảnh</string>
     <string name="preview_copy_image_failed">Không thể sao chép ảnh</string>
@@ -726,6 +725,10 @@
     <string name="settings_free_up_space_started">Đang giải phóng dung lượng trong nền</string>
     <string name="settings_free_up_space_title">Giải phóng %1$s?</string>
     <string name="settings_keep_folder_structure">Giữ cấu trúc thư mục</string>
+    <string name="settings_auto_download">Auto-download when opening</string>
+    <string name="settings_auto_download_off">Off</string>
+    <string name="settings_auto_download_no_limit">No limit</string>
+    <string name="settings_auto_download_wifi_only">Auto-download on Wi-Fi only</string>
     <string name="settings_keep_folder_structure_summary">Tạo lại các thư mục TeleDrive khi tải xuống. Khi tắt, tệp được lưu trực tiếp vào thư mục TeleDrive.</string>
     <string name="settings_delete_after_upload">Xóa khỏi thiết bị sau khi sao lưu</string>
     <string name="settings_delete_after_upload_summary">Xóa tệp khỏi thiết bị này khi tệp đã được lưu trong kênh và mã hash vẫn khớp. Tệp dùng khi không có mạng không bao giờ bị xóa.</string>
@@ -1067,17 +1070,6 @@
         <item>Español</item>
         <item>Bahasa Indonesia</item>
         <item>Italiano</item>
-        <item>Türkçe</item>
-        <item>Deutsch</item>
-        <item>Français</item>
-        <item>Українська</item>
-        <item>Polski</item>
-        <item>日本語</item>
-        <item>한국어</item>
-        <item>Tiếng Việt</item>
-        <item>हिन्दी</item>
-        <item>العربية</item>
-        <item>فارسی</item>
     </string-array>
     <string-array name="launcher_icon_labels">
         <item>Cổ điển</item>

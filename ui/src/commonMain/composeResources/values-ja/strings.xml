@@ -493,7 +493,6 @@
     <string name="preview_requires_download">このファイル (%1$s) はこのデバイスにダウンロードされていません。</string>
     <string name="preview_share_chooser_title">共有</string>
     <string name="preview_share_copy">コピーを共有</string>
-    <string name="preview_open_with">Open with</string>
     <string name="preview_copy_image">画像をコピー</string>
     <string name="preview_image_copied">画像をコピーしました</string>
     <string name="preview_copy_image_failed">画像をコピーできませんでした</string>
@@ -726,6 +725,10 @@
     <string name="settings_free_up_space_started">バックグラウンドで空き容量を確保しています</string>
     <string name="settings_free_up_space_title">%1$s を解放しますか？</string>
     <string name="settings_keep_folder_structure">フォルダ構成を維持</string>
+    <string name="settings_auto_download">Auto-download when opening</string>
+    <string name="settings_auto_download_off">Off</string>
+    <string name="settings_auto_download_no_limit">No limit</string>
+    <string name="settings_auto_download_wifi_only">Auto-download on Wi-Fi only</string>
     <string name="settings_keep_folder_structure_summary">ダウンロード時に TeleDrive のフォルダ構成を再現します。オフにすると、ファイルは TeleDrive フォルダに直接保存されます。</string>
     <string name="settings_delete_after_upload">バックアップ後にローカルコピーを削除</string>
     <string name="settings_delete_after_upload_summary">チャンネルに保存され、ハッシュが一致することを確認した後、このデバイスからファイルを削除します。オフラインで使用可能なファイルは削除されません。</string>
@@ -1067,17 +1070,6 @@
         <item>Español</item>
         <item>Bahasa Indonesia</item>
         <item>Italiano</item>
-        <item>Türkçe</item>
-        <item>Deutsch</item>
-        <item>Français</item>
-        <item>Українська</item>
-        <item>Polski</item>
-        <item>日本語</item>
-        <item>한국어</item>
-        <item>Tiếng Việt</item>
-        <item>हिन्दी</item>
-        <item>العربية</item>
-        <item>فارسی</item>
     </string-array>
     <string-array name="launcher_icon_labels">
         <item>クラシック</item>

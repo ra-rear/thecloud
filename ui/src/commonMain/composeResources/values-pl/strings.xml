@@ -553,7 +553,6 @@
     <string name="preview_requires_download">Ten plik ma %1$s i nie jest pobrany na to urządzenie.</string>
     <string name="preview_share_chooser_title">Udostępnij</string>
     <string name="preview_share_copy">Udostępnij kopię</string>
-    <string name="preview_open_with">Open with</string>
     <string name="preview_copy_image">Kopiuj obraz</string>
     <string name="preview_image_copied">Skopiowano obraz</string>
     <string name="preview_copy_image_failed">Nie udało się skopiować obrazu</string>
@@ -786,6 +785,10 @@
     <string name="settings_free_up_space_started">Zwalnianie miejsca w tle</string>
     <string name="settings_free_up_space_title">Zwolnić %1$s?</string>
     <string name="settings_keep_folder_structure">Zachowaj strukturę folderów</string>
+    <string name="settings_auto_download">Auto-download when opening</string>
+    <string name="settings_auto_download_off">Off</string>
+    <string name="settings_auto_download_no_limit">No limit</string>
+    <string name="settings_auto_download_wifi_only">Auto-download on Wi-Fi only</string>
     <string name="settings_keep_folder_structure_summary">Odtwarza foldery TeleDrive przy pobieraniu. Gdy wyłączone, pliki trafiają bezpośrednio do folderu TeleDrive.</string>
     <string name="settings_delete_after_upload">Usuń kopię lokalną po utworzeniu kopii zapasowej</string>
     <string name="settings_delete_after_upload_summary">Usuwa plik z tego urządzenia, gdy jest już w kanale i jego hash się zgadza. Pliki dostępne offline nigdy nie są usuwane.</string>
@@ -1127,17 +1130,6 @@
         <item>Español</item>
         <item>Bahasa Indonesia</item>
         <item>Italiano</item>
-        <item>Türkçe</item>
-        <item>Deutsch</item>
-        <item>Français</item>
-        <item>Українська</item>
-        <item>Polski</item>
-        <item>日本語</item>
-        <item>한국어</item>
-        <item>Tiếng Việt</item>
-        <item>हिन्दी</item>
-        <item>العربية</item>
-        <item>فارسی</item>
     </string-array>
     <string-array name="launcher_icon_labels">
         <item>Klasyczna</item>
