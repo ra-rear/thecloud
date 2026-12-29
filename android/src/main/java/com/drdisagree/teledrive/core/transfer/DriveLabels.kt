@@ -15,6 +15,6 @@ class DriveLabels(
         if (channels.size < 2) return null
 
         return channels.firstOrNull { it.chatId == chatId }
-            ?.let { DriveChannel.displayNameOf(it.title) }
+            ?.let { it.title.removePrefix(DriveChannel.DRIVE_PREFIX).trim().ifEmpty { DriveChannel.DRIVE_PREFIX } }
     }
 }

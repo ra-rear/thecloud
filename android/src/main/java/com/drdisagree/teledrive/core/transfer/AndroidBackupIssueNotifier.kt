@@ -12,7 +12,8 @@ class AndroidBackupIssueNotifier(
     override suspend fun foldersUnreadable(chatId: Long) {
         appNotifications.notifyBackupResult(
             title = context.getString(R.string.notification_backup_complete),
-            message = context.getString(R.string.notification_backup_unreadable)
+            message = context.getString(R.string.notification_backup_unreadable),
+            chatId = chatId
         )
     }
 

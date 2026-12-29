@@ -15,6 +15,7 @@ import com.drdisagree.teledrive.data.local.entity.BackupRecordEntity
 import com.drdisagree.teledrive.domain.model.BackupSessionStatus
 import com.drdisagree.teledrive.domain.model.BackupState
 import com.drdisagree.teledrive.domain.model.BackupTrigger
+import com.drdisagree.teledrive.domain.model.DriveChannel
 import com.drdisagree.teledrive.domain.model.Exclusion
 import com.drdisagree.teledrive.domain.model.ExclusionType
 import com.drdisagree.teledrive.domain.repository.ChannelRepository
@@ -27,6 +28,7 @@ import com.drdisagree.teledrive.testing.unused
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -118,14 +120,14 @@ class BackupScanTest {
         markBackedUp(old.id, path)
 
         assertEquals(
-            AppResult.Success(null),
+            AppResult.Success(emptyList<String>()),
             backups(exclude = null).startBackup(BackupTrigger.MANUAL)
         )
         assertEquals(old.id, database.fileDao().byLocalPath(path.absolutePath, TEST_CHAT)!!.id)
     }
 
     private suspend fun markBackedUp(fileId: String, source: File) {
-        database.backupDao().activeSession()?.let {
+        database.backupDao().activeSessions().firstOrNull()?.let {
             database.backupDao().setSessionStatus(it.id, BackupSessionStatus.COMPLETED, 1)
         }
         database.fileDao().setRemoteMapping(
@@ -208,6 +210,22 @@ class BackupScanTest {
             ) = null
         },
         channelRepository = object : ChannelRepository by unused() {
+            override fun observeChannels() = flowOf(
+                listOf(
+                    DriveChannel(
+                        chatId = TEST_CHAT,
+                        title = DriveChannel.DRIVE_PREFIX,
+                        fileCount = 0,
+                        remoteFileCount = 0,
+                        storedBytes = 0L,
+                        backupFolders = setOf(media.absolutePath),
+                        photoPath = null,
+                        isActive = true,
+                        isIndexed = true,
+                        lastOpenedAt = 0L
+                    )
+                )
+            )
             override suspend fun activeBackupFolders(chatId: Long) = setOf(media.absolutePath)
             override suspend fun backingUpFolders(chatId: Long) = activeBackupFolders(chatId)
         },

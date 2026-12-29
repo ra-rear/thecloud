@@ -74,11 +74,6 @@ class AppNotifications(
 
     private fun driveTag(chatId: Long?): String = "drive:$chatId"
 
-    @SuppressLint("MissingPermission")
-    fun notifyUpdate(title: String, message: String, version: String) {
-        if (!hasPermission()) return
-    }
-
     fun screenIntent(destination: String, requestCode: Int, chatId: Long? = null): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             action = ACTION_OPEN_DESTINATION
@@ -96,6 +91,56 @@ class AppNotifications(
             requestCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun hasPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+
+    fun createChannels() {
+        val manager = NotificationManagerCompat.from(context)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_TRANSFERS,
+                context.getString(R.string.notification_channel_transfers),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = context.getString(R.string.notification_channel_transfers_desc)
+            }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_BACKUP,
+                context.getString(R.string.notification_channel_backup),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply { description = context.getString(R.string.notification_channel_backup_desc) }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_UPDATES,
+                context.getString(R.string.notification_channel_updates),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply { description = context.getString(R.string.notification_channel_updates_desc) }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_STREAMING,
+                context.getString(R.string.notification_channel_streaming),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = context.getString(R.string.notification_channel_streaming_desc)
+            }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_FAILURES,
+                context.getString(R.string.notification_channel_failures),
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply { description = context.getString(R.string.notification_channel_failures_desc) }
         )
     }
 
