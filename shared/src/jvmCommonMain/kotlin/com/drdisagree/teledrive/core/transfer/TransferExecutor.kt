@@ -9,6 +9,7 @@ import com.drdisagree.teledrive.core.files.DownloadWriter
 import com.drdisagree.teledrive.core.files.FileImporter
 import com.drdisagree.teledrive.core.files.Hashing
 import com.drdisagree.teledrive.core.files.LocalCopyDeleter
+import com.drdisagree.teledrive.core.files.OnlineOnlyFile
 import com.drdisagree.teledrive.core.files.PartialDownload
 import com.drdisagree.teledrive.core.media.ThumbnailStore
 import com.drdisagree.teledrive.core.telegram.TelegramClient
@@ -103,9 +104,14 @@ class TransferExecutor(
     }
 
     suspend fun execute(transfer: TransferEntity): TransferOutcome = try {
-        when (transfer.type) {
+        val outcome = when (transfer.type) {
             TransferType.UPLOAD, TransferType.BACKUP -> executeUpload(transfer)
             TransferType.DOWNLOAD, TransferType.RESTORE -> executeDownload(transfer)
+        }
+        if (outcome is TransferOutcome.Failed && sourceOnlineOnly(transfer)) {
+            outcome.copy(message = messages.sourceOnlineOnly)
+        } else {
+            outcome
         }
     } catch (_: KeyUnavailableException) {
         TransferOutcome.Failed(messages.keyMissing)
@@ -114,6 +120,12 @@ class TransferExecutor(
     } catch (e: Throwable) {
         SafeLog.w(TAG, "Transfer ${transfer.id} failed unexpectedly", e)
         TransferOutcome.Failed(messages.unexpected)
+    }
+
+    private suspend fun sourceOnlineOnly(transfer: TransferEntity): Boolean {
+        if (transfer.type != TransferType.UPLOAD && transfer.type != TransferType.BACKUP) return false
+        val localPath = transfer.fileId?.let { fileDao.byId(it)?.localPath } ?: return false
+        return withContext(Dispatchers.IO) { OnlineOnlyFile.isUnreadable(File(localPath)) }
     }
 
     private suspend fun executeUpload(transfer: TransferEntity): TransferOutcome {

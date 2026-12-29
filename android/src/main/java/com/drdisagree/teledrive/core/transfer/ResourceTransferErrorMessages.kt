@@ -23,6 +23,9 @@ class ResourceTransferErrorMessages(
     override val localFileGone: String
         get() = context.getString(R.string.transfer_error_local_file_gone)
 
+    override val sourceOnlineOnly: String
+        get() = context.getString(R.string.transfer_error_source_online_only)
+
     override val uploadEnded: String
         get() = context.getString(R.string.transfer_error_upload_ended)
 

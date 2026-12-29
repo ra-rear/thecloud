@@ -23,6 +23,7 @@
     <string name="transfer_error_file_record_missing">File record missing</string>
     <string name="transfer_error_key_missing">Encryption key missing. Restore it in Settings.</string>
     <string name="transfer_error_local_file_gone">Local file is gone</string>
+    <string name="transfer_error_source_online_only">This file is stored only in the cloud and couldn\'t be read. Download it to this device, then try again.</string>
     <string name="transfer_error_no_file_reference">Transfer has no file reference</string>
     <string name="transfer_error_no_local_copy">No local copy to upload</string>
     <string name="transfer_error_no_remote_copy">File has no remote copy</string>
