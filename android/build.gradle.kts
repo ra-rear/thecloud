@@ -208,7 +208,7 @@ dependencies {
 
     implementation(libs.androidx.documentfile)
     implementation(libs.androidx.exifinterface)
-    implementation(libs.zip4j)
+
     implementation(libs.zxing.core)
     implementation(libs.tdlib)
 

@@ -25,7 +25,7 @@ kotlin {
         val jvmCommonMain = create("jvmCommonMain") {
             dependsOn(commonMain.get())
             dependencies {
-                implementation(libs.zip4j)
+                implementation(libs.archivekodec.io)
                 implementation(libs.datatable)
                 implementation(libs.markdown.renderer.m3)
             }
