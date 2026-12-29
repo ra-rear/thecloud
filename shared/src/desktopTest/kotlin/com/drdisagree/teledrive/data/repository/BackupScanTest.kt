@@ -3,6 +3,7 @@ package com.drdisagree.teledrive.data.repository
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.dispatchers.DispatcherProvider
 import com.drdisagree.teledrive.core.files.AppStoragePaths
+import com.drdisagree.teledrive.core.files.DownloadWriter
 import com.drdisagree.teledrive.core.files.Hashing
 import com.drdisagree.teledrive.core.files.StorageInspector
 import com.drdisagree.teledrive.core.media.MediaInfo
@@ -33,6 +34,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -43,6 +45,7 @@ class BackupScanTest {
     private val database = harness.database
     private val root: File = Files.createTempDirectory("storage").toFile()
     private val media = File(root, "WhatsApp/Media").apply { mkdirs() }
+    private val downloads = File(media, "TeleDrive")
     private var kicks = 0
 
     @After
@@ -182,7 +185,47 @@ class BackupScanTest {
         override val externalStorageRoot: File = root
     }
 
-    private fun backups(exclude: String?, capturedAt: Long? = null) = BackupRepositoryImpl(
+    @Test
+    fun `files saved by TeleDrive downloads are not backed up`() = runBlocking {
+        val kept = File(media, "a.jpg").apply { writeText("a") }
+        val downloaded = File(downloads, "Docs/b.pdf").apply { parentFile.mkdirs(); writeText("b") }
+        File(downloads, "c.pdf").writeText("c")
+
+        backups(exclude = null).startBackup(BackupTrigger.MANUAL)
+
+        assertNotNull(database.fileDao().byLocalPath(kept.absolutePath, TEST_CHAT))
+        assertNull(database.fileDao().byLocalPath(downloaded.absolutePath, TEST_CHAT))
+        assertNull(database.fileDao().byLocalPath(File(downloads, "c.pdf").absolutePath, TEST_CHAT))
+        assertTrue(database.folderDao().allFolders(TEST_CHAT).none { it.name == "TeleDrive" || it.name == "Docs" })
+    }
+
+    @Test
+    fun `a backup folder inside the TeleDrive downloads is skipped`() = runBlocking {
+        val music = File(downloads, "Music").apply { mkdirs() }
+        val song = File(music, "s.mp3").apply { writeText("s") }
+        File(media, "a.jpg").writeText("a")
+
+        backups(exclude = null, folders = setOf(media.absolutePath, music.absolutePath))
+            .startBackup(BackupTrigger.MANUAL)
+
+        assertNull(database.fileDao().byLocalPath(song.absolutePath, TEST_CHAT))
+        assertNotNull(database.fileDao().byLocalPath(File(media, "a.jpg").absolutePath, TEST_CHAT))
+    }
+
+    @Test
+    fun `a folder that only shares the TeleDrive downloads prefix is backed up`() = runBlocking {
+        val similar = File(media, "TeleDriveOld/a.jpg").apply { parentFile.mkdirs(); writeText("a") }
+
+        backups(exclude = null).startBackup(BackupTrigger.MANUAL)
+
+        assertNotNull(database.fileDao().byLocalPath(similar.absolutePath, TEST_CHAT))
+    }
+
+    private fun backups(
+        exclude: String?,
+        capturedAt: Long? = null,
+        folders: Set<String> = setOf(media.absolutePath)
+    ) = BackupRepositoryImpl(
         backupDao = database.backupDao(),
         fileDao = database.fileDao(),
         transferDao = database.transferDao(),
@@ -218,7 +261,7 @@ class BackupScanTest {
                         fileCount = 0,
                         remoteFileCount = 0,
                         storedBytes = 0L,
-                        backupFolders = setOf(media.absolutePath),
+                        backupFolders = folders,
                         photoPath = null,
                         isActive = true,
                         isIndexed = true,
@@ -226,7 +269,7 @@ class BackupScanTest {
                     )
                 )
             )
-            override suspend fun activeBackupFolders(chatId: Long) = setOf(media.absolutePath)
+            override suspend fun activeBackupFolders(chatId: Long) = folders
             override suspend fun backingUpFolders(chatId: Long) = activeBackupFolders(chatId)
         },
         storagePaths = paths,
@@ -234,6 +277,9 @@ class BackupScanTest {
             override val main = Dispatchers.Unconfined
             override val io = Dispatchers.IO
             override val default = Dispatchers.Default
+        },
+        downloadWriter = object : DownloadWriter by unused() {
+            override fun downloadRoot() = downloads
         }
     )
 }
