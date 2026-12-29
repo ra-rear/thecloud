@@ -171,7 +171,8 @@ class DownloadCacheCleanupTest {
             filePartDao = database.filePartDao(),
             partUploader = PartUploader(
                 unused(), unused(), database.filePartDao(), codec, StreamCrypto(), driveKeys,
-                unused(), unused<DispatcherProvider>()
+                unused(), unused<DispatcherProvider>(),
+                database.pendingDeleteDao(), CountingScheduler()
             ),
             partDownloader = PartDownloader(
                 telegram, database.filePartDao(), StreamCrypto(), driveKeys, dispatchers
