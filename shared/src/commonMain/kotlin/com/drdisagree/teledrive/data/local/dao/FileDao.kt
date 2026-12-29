@@ -229,6 +229,9 @@ interface FileDao {
     @Query("UPDATE files SET name = :name, nameKey = :nameKey, modifiedAt = :modifiedAt WHERE id = :id")
     suspend fun rename(id: String, name: String, modifiedAt: Long, nameKey: String)
 
+    @Query("UPDATE files SET sizeBytes = :sizeBytes WHERE id = :id")
+    suspend fun setSize(id: String, sizeBytes: Long)
+
     @Query("UPDATE files SET folderId = :folderId, modifiedAt = :modifiedAt WHERE id IN (:ids)")
     suspend fun move(ids: List<String>, folderId: String?, modifiedAt: Long)
 
@@ -541,6 +544,17 @@ interface FileDao {
              AND chatId IS :chatId"""
     )
     suspend fun localOnlyFileIds(chatId: Long?): List<String>
+
+    @Query(
+        """SELECT id FROM files
+           WHERE trashedAt IS NULL
+             AND localPath IS NULL
+             AND messageId IS NULL
+             AND remoteFileId IS NULL
+             AND backupState != 'BACKED_UP'
+             AND chatId = :chatId"""
+    )
+    suspend fun fileIdsWithoutCopy(chatId: Long): List<String>
 
     @Query(
         """SELECT id FROM files

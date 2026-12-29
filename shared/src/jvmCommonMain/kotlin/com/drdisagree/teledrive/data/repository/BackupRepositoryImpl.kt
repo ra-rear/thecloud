@@ -221,6 +221,7 @@ class BackupRepositoryImpl(
         chatId: Long?
     ): String? = queueLock.withLock {
         if (queueingSessionId != sessionId) return@withLock null
+        if (!source.isFile || source.length() <= 0) return@withLock null
         registerFile(source, backupFolderIdFor(source, chatId), chatId)
     }
 
