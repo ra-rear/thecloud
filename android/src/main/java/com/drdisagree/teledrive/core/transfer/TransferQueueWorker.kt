@@ -35,7 +35,6 @@ class TransferQueueWorker(
     private val settingsRepository: SettingsRepository,
     private val appNotifications: AppNotifications,
     private val transferDao: TransferDao,
-    private val driveLabels: DriveLabels,
     private val telegramSession: TelegramSession
 ) : CoroutineWorker(appContext, params) {
 
@@ -219,20 +218,16 @@ class TransferQueueWorker(
                         onTerminalFailure = { transfer ->
                             if (settingsRepository.preferences.first().failureNotifications) {
                                 appNotifications.notifyFailure(
-                                    title = driveLabels.titled(
-                                        applicationContext.getString(
-                                            when (transfer.type) {
-                                                TransferType.UPLOAD,
-                                                TransferType.BACKUP -> R.string.notification_upload_failed
+                                    title = applicationContext.getString(
+                                        when (transfer.type) {
+                                            TransferType.UPLOAD,
+                                            TransferType.BACKUP -> R.string.notification_upload_failed
 
-                                                TransferType.DOWNLOAD,
-                                                TransferType.RESTORE -> R.string.notification_download_failed
-                                            }
-                                        ),
-                                        transfer.chatId
+                                            TransferType.DOWNLOAD,
+                                            TransferType.RESTORE -> R.string.notification_download_failed
+                                        }
                                     ),
-                                    message = transfer.displayName,
-                                    chatId = transfer.chatId
+                                    message = transfer.displayName
                                 )
                             }
                         }
