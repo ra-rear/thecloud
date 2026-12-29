@@ -7,6 +7,19 @@ import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.core.files.NaturalOrder
 import com.drdisagree.teledrive.domain.model.FileCategory
 
+/** APK thumbnails are now rendered with transparency; drop stale cached icons. */
+val MIGRATION_29_30 = object : Migration(29, 30) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            """DELETE FROM `thumbnails` WHERE `fileId` IN (
+                   SELECT `id` FROM `files`
+                    WHERE `localPath` IS NOT NULL
+                      AND (`mimeType` = 'application/vnd.android.package-archive' OR `name` LIKE '%.apk')
+               )"""
+        )
+    }
+}
+
 /**
  * Backups can now run concurrently for different drives. Split an unfinished session by chat id so
  * each drive's transfers settle against its own session.
