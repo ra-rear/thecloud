@@ -220,6 +220,7 @@ import com.drdisagree.teledrive.resources.preview_remove_favorites
 import com.drdisagree.teledrive.resources.preview_requires_download
 import com.drdisagree.teledrive.resources.preview_share_chooser_title
 import com.drdisagree.teledrive.resources.preview_share_copy
+import com.drdisagree.teledrive.resources.preview_open_with
 import com.drdisagree.teledrive.resources.preview_stream_failed
 import com.drdisagree.teledrive.resources.preview_truncated_download_view
 import com.drdisagree.teledrive.resources.preview_unarchive
@@ -258,6 +259,7 @@ fun PreviewScreen(
     val noPlayerMessage = stringResource(Res.string.preview_no_player_app)
     val streamFailedMessage = stringResource(Res.string.preview_stream_failed)
     val shareChooserTitle = stringResource(Res.string.preview_share_chooser_title)
+    val openWithTitle = stringResource(Res.string.preview_open_with)
     val imageClipboard = LocalImageClipboard.current
     val imageCopiedMessage = stringResource(Res.string.preview_image_copied)
     val copyFailedMessage = stringResource(Res.string.preview_copy_image_failed)
@@ -628,6 +630,25 @@ fun PreviewScreen(
                                                                     Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
                                                                 }
                                                             }
+                                                        }
+                                                    )
+                                                }
+                                                val openablePath = viewModel.openablePath(currentFile)
+                                                if (openablePath != null &&
+                                                    currentFile.category != FileCategory.VIDEO &&
+                                                    currentFile.category != FileCategory.AUDIO
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        modifier = Modifier.colorOsSpringPress(),
+                                                        text = { Text(stringResource(Res.string.preview_open_with)) },
+                                                        onClick = {
+                                                            showOverflow = false
+                                                            openWith(
+                                                                context,
+                                                                openablePath,
+                                                                currentFile.mimeType,
+                                                                openWithTitle
+                                                            )
                                                         }
                                                     )
                                                 }
@@ -1570,6 +1591,14 @@ private suspend fun playInAnotherApp(
     } catch (_: ActivityNotFoundException) {
         PlayFailure.NO_APP
     }
+}
+
+private fun openWith(context: Context, path: String, mimeType: String, chooserTitle: String) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(path))
+    val intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, mimeType.ifBlank { "*/*" })
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(Intent.createChooser(intent, chooserTitle))
 }
 
 private fun shareFile(context: Context, file: DriveFile, chooserTitle: String) {
