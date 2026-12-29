@@ -7,6 +7,17 @@ import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.core.files.NaturalOrder
 import com.drdisagree.teledrive.domain.model.FileCategory
 
+/** Caption overrides preserve renames/moves when Telegram caption edits are unavailable. */
+val MIGRATION_30_31 = object : Migration(30, 31) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "CREATE TABLE IF NOT EXISTS `caption_overrides` (`chatId` INTEGER NOT NULL, " +
+                    "`messageId` INTEGER NOT NULL, `caption` TEXT NOT NULL, `clock` INTEGER NOT NULL, " +
+                    "`pendingPublish` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`chatId`, `messageId`))"
+        )
+    }
+}
+
 /** APK thumbnails are now rendered with transparency; drop stale cached icons. */
 val MIGRATION_29_30 = object : Migration(29, 30) {
     override fun migrate(connection: SQLiteConnection) {

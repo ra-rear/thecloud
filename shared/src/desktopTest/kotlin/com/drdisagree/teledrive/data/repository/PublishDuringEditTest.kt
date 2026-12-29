@@ -66,7 +66,7 @@ class PublishDuringEditTest {
         pendingDeleteDao = database.pendingDeleteDao(),
         telegramClient = telegram,
         manifestPublisher = FileManifestPublisher(
-            telegram, harness.codec, harness.folderPaths, database.filePartDao()
+            telegram, harness.codec, harness.folderPaths, database.filePartDao(), database.captionOverrideDao()
         ),
         folderStateSynchronizer = harness.folderState,
         tombstoneDao = database.folderTombstoneDao(),
