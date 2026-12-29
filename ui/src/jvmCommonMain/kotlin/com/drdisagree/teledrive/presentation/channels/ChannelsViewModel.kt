@@ -107,7 +107,7 @@ class ChannelsViewModel(
     fun setBackupPaused(chatId: Long, paused: Boolean) {
         viewModelScope.launch {
             channelRepository.setBackupPaused(chatId, paused)
-            if (paused) backupRepository.syncActiveSessionWithSelection()
+            if (paused) backupRepository.syncActiveSessionsWithSelection()
         }
     }
 

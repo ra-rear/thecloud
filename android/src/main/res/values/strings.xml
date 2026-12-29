@@ -39,6 +39,7 @@
     <!-- Notifications -->
     <string name="notification_backup_complete">Backup complete</string>
     <string name="notification_backup_summary">%1$d of %2$d files backed up</string>
+    <string name="notification_backup_unreadable">Backup folder not readable</string>
     <string name="notification_channel_backup">Backup</string>
     <string name="notification_channel_backup_desc">Backup progress and results</string>
     <string name="notification_channel_failures">Failures</string>

@@ -492,7 +492,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                     updateChecks = false
                                 )
                                 if (nextEnabled) {
-                                    backupRepository.syncActiveSessionWithSelection()
+                                    backupRepository.syncActiveSessionsWithSelection()
                                     backupRepository.startBackup(BackupTrigger.MANUAL)
                                 }
                                 withContext(Dispatchers.Main) {

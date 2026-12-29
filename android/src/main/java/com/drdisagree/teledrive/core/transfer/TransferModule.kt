@@ -12,6 +12,7 @@ val transferModule = module {
     single<DamagedUploadNotifier> {
         AndroidDamagedUploadNotifier(androidContext(), get(), get())
     }
+    single<BackupIssueNotifier> { AndroidBackupIssueNotifier(androidContext(), get()) }
     singleOf(::NotifyingBackupSessionTracker) bind BackupSessionTracker::class
     singleOf(::WorkMaintenanceScheduler) bind MaintenanceScheduler::class
     singleOf(::MediaTriggerScheduler)

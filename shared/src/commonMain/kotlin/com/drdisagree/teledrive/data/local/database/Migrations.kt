@@ -7,6 +7,47 @@ import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.core.files.NaturalOrder
 import com.drdisagree.teledrive.domain.model.FileCategory
 
+/**
+ * Backups can now run concurrently for different drives. Split an unfinished session by chat id so
+ * each drive's transfers settle against its own session.
+ */
+val MIGRATION_28_29 = object : Migration(28, 29) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE `backup_sessions` ADD COLUMN `chatId` INTEGER")
+
+        val unfinished = "SELECT id FROM backup_sessions WHERE chatId IS NULL AND status IN ('RUNNING', 'PAUSED')"
+
+        connection.execSQL(
+            """INSERT INTO `backup_sessions` (`id`, `trigger`, `status`, `totalFiles`, `completedFiles`,
+                   `failedFiles`, `skippedFiles`, `totalBytes`, `transferredBytes`, `startedAt`, `chatId`)
+               SELECT s.`id` || ':' || t.`chatId`, s.`trigger`, s.`status`,
+                      SUM(t.`state` != 'CANCELLED'),
+                      SUM(t.`state` = 'COMPLETED'),
+                      SUM(t.`state` = 'FAILED'),
+                      0,
+                      SUM(CASE WHEN t.`state` != 'CANCELLED' THEN t.`sizeBytes` ELSE 0 END),
+                      SUM(CASE WHEN t.`state` = 'COMPLETED' THEN t.`sizeBytes` ELSE 0 END),
+                      s.`startedAt`, t.`chatId`
+                 FROM `backup_sessions` s JOIN `transfers` t ON t.`backupSessionId` = s.`id`
+                WHERE s.`id` IN ($unfinished) AND t.`chatId` IS NOT NULL
+                GROUP BY s.`id`, t.`chatId`"""
+        )
+
+        connection.execSQL(
+            """UPDATE `transfers` SET `backupSessionId` = `backupSessionId` || ':' || `chatId`
+                WHERE `chatId` IS NOT NULL AND `backupSessionId` IN ($unfinished)"""
+        )
+
+        connection.execSQL(
+            """UPDATE `backup_sessions` SET `status` = 'CANCELLED'
+                WHERE `id` IN ($unfinished)
+                  AND `id` NOT IN (
+                      SELECT `backupSessionId` FROM `transfers` WHERE `backupSessionId` IS NOT NULL
+                  )"""
+        )
+    }
+}
+
 /** Pin state is local-only, so both tables start unpinned. */
 val MIGRATION_27_28 = object : Migration(27, 28) {
     override fun migrate(connection: SQLiteConnection) {

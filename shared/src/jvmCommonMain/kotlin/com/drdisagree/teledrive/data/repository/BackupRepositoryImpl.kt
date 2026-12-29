@@ -9,6 +9,7 @@ import com.drdisagree.teledrive.core.files.DriveFolderMapper
 import com.drdisagree.teledrive.core.files.Hashing
 import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.core.media.MediaMetadataExtractor
+import com.drdisagree.teledrive.core.transfer.BackupIssueNotifier
 import com.drdisagree.teledrive.core.transfer.BackupSessionTracker
 import com.drdisagree.teledrive.data.local.dao.BackupDao
 import com.drdisagree.teledrive.data.local.dao.FileDao
@@ -57,7 +58,8 @@ class BackupRepositoryImpl(
     private val fileRepository: FileRepository,
     private val channelRepository: ChannelRepository,
     private val storagePaths: AppStoragePaths,
-    private val dispatchers: DispatcherProvider
+    private val dispatchers: DispatcherProvider,
+    private val issueNotifier: BackupIssueNotifier = NoOpBackupIssueNotifier
 ) : BackupRepository {
 
     private val scanLock = Mutex()
@@ -66,27 +68,19 @@ class BackupRepositoryImpl(
     @Volatile
     private var queueingSessionId: String? = null
 
-    override fun observeActiveSession(): Flow<BackupSession?> =
-        backupDao.observeActiveSession().map { it?.toDomain() }
+    override fun observeActiveSessions(): Flow<List<BackupSession>> =
+        backupDao.observeActiveSessions().map { sessions -> sessions.map { it.toDomain() } }
 
     override fun observeLastBackupAt(): Flow<Long?> = backupDao.observeLastBackupAt()
 
-    override suspend fun startBackup(trigger: BackupTrigger): AppResult<String?> =
+    override suspend fun startBackup(trigger: BackupTrigger): AppResult<List<String>> =
         withContext(dispatchers.io) { scanLock.withLock { runBackup(trigger) } }
 
-    private suspend fun runBackup(trigger: BackupTrigger): AppResult<String?> {
-        if (backupDao.activeSession() != null) {
-            return AppResult.Failure(AppError.BackupAlreadyRunning)
-        }
-
+    private suspend fun runBackup(trigger: BackupTrigger): AppResult<List<String>> {
         val prefs = settingsRepository.preferences.first()
-        val activeChatId = prefs.storageChatId
-        val folders = if (activeChatId != null) {
-            channelRepository.backingUpFolders(activeChatId)
-        } else {
-            emptySet()
-        }
-        if (folders.isEmpty()) {
+        val selected = channelRepository.observeChannels().first()
+            .filter { it.backingUpFolders.isNotEmpty() }
+        if (selected.isEmpty()) {
             return AppResult.Failure(
                 AppError.UnsupportedOperation(
                     "No backup folders selected. Pick folders in Settings, " +
@@ -95,44 +89,52 @@ class BackupRepositoryImpl(
             )
         }
 
+        val busy = backupDao.activeSessions().mapTo(HashSet()) { it.chatId }
+        val channels = selected.filter { it.chatId !in busy }
+        if (channels.isEmpty()) return AppResult.Failure(AppError.BackupAlreadyRunning)
+
         backupDao.deleteOrphanedRecords()
         val exclusions = exclusionRepository.getEnabled()
         val maxSizeBytes = prefs.backupMaxFileSizeMb.toLong() * 1024 * 1024
         val skipHidden = exclusions.any { it.type == ExclusionType.HIDDEN }
-        val candidates = mutableListOf<File>()
-        var unreadable = 0
-        for (folderPath in folders) {
-            val root = File(folderPath)
-            if (!root.exists()) continue
-            if (root.listFiles() == null) {
-                unreadable++
-                SafeLog.w(TAG, "Backup folder cannot be read: $folderPath")
-                continue
+        val candidates = mutableListOf<Pair<File, Long>>()
+        val unreadable = mutableSetOf<Long>()
+        for (channel in channels) {
+            for (folderPath in channel.backingUpFolders) {
+                val root = File(folderPath)
+                if (!root.exists()) continue
+                if (root.listFiles() == null) {
+                    unreadable.add(channel.chatId)
+                    issueNotifier.foldersUnreadable(channel.chatId)
+                    SafeLog.w(TAG, "Backup folder cannot be read: $folderPath")
+                    continue
+                }
+                issueNotifier.foldersReadable(channel.chatId)
+                root.walkTopDown()
+                    .onEnter { dir -> dir == root || !skipHidden || !isHiddenName(dir) }
+                    .filter { it.isFile && it.length() > 0 }
+                    .forEach { candidates.add(it to channel.chatId) }
             }
-            root.walkTopDown()
-                .onEnter { dir -> dir == root || !skipHidden || !isHiddenName(dir) }
-                .filter { it.isFile && it.length() > 0 }
-                .forEach { candidates.add(it) }
         }
 
-        if (candidates.isEmpty() && (unreadable > 0 || storageUnreadable())) {
+        if (candidates.isEmpty() && (unreadable.isNotEmpty() || storageUnreadable())) {
             return AppResult.Failure(AppError.BackupFoldersUnreadable)
         }
 
-        var totalBytes = 0L
-        var skipped = 0
+        val skipped = mutableMapOf<Long, Int>()
         val reasons = mutableMapOf<BackupDecision, Int>()
-        val toBackup = mutableListOf<File>()
-        for (candidate in candidates) {
-            if (backupDao.recordByPath(candidate.absolutePath, activeChatId) == null &&
-                (adoptLinkedUpload(candidate, activeChatId) ||
-                        reviveTrashedUpload(candidate, activeChatId) ||
-                        adoptUploadedCopy(candidate, activeChatId))
+        val toBackup = mutableListOf<Pair<File, Long>>()
+        for (entry in candidates) {
+            val (candidate, chatId) = entry
+            if (backupDao.recordByPath(candidate.absolutePath, chatId) == null &&
+                (adoptLinkedUpload(candidate, chatId) ||
+                        reviveTrashedUpload(candidate, chatId) ||
+                        adoptUploadedCopy(candidate, chatId))
             ) {
-                skipped++
+                skipped[chatId] = (skipped[chatId] ?: 0) + 1
                 continue
             }
-            val record = backupDao.recordByPath(candidate.absolutePath, activeChatId)
+            val record = backupDao.recordByPath(candidate.absolutePath, chatId)
             val mime = MimeTypes.fromFileName(candidate.name)
             val decision = decideBackupAction(
                 candidate = ExclusionCandidate(
@@ -152,10 +154,9 @@ class BackupRepositoryImpl(
                 contentHashProvider = { Hashing.sha256(candidate) }
             )
             if (decision == BackupDecision.BACKUP) {
-                toBackup.add(candidate)
-                totalBytes += candidate.length()
+                toBackup.add(entry)
             } else {
-                skipped++
+                skipped[chatId] = (skipped[chatId] ?: 0) + 1
                 reasons[decision] = (reasons[decision] ?: 0) + 1
             }
         }
@@ -163,36 +164,50 @@ class BackupRepositoryImpl(
         if (toBackup.isEmpty()) {
             SafeLog.d(
                 TAG,
-                "Backup scan: nothing to do, $skipped of ${candidates.size} skipped, " +
+                "Backup scan: nothing to do, ${skipped.values.sum()} of ${candidates.size} skipped, " +
                         "reasons=$reasons"
             )
-            return AppResult.Success(null)
+            return AppResult.Success(emptyList())
         }
 
+        val sessionIds = toBackup.groupBy { (_, chatId) -> chatId }
+            .mapNotNull { (chatId, entries) ->
+                startSession(trigger, chatId, entries, skipped[chatId] ?: 0)
+            }
+        return AppResult.Success(sessionIds)
+    }
+
+    private suspend fun startSession(
+        trigger: BackupTrigger,
+        chatId: Long,
+        entries: List<Pair<File, Long>>,
+        skippedFiles: Int
+    ): String? {
         val session = BackupSessionEntity(
             id = UUID.randomUUID().toString(),
             trigger = trigger,
             status = BackupSessionStatus.RUNNING,
-            totalFiles = toBackup.size,
-            skippedFiles = skipped,
-            totalBytes = totalBytes,
-            startedAt = System.currentTimeMillis()
+            totalFiles = entries.size,
+            skippedFiles = skippedFiles,
+            totalBytes = entries.sumOf { (source, _) -> source.length() },
+            startedAt = System.currentTimeMillis(),
+            chatId = chatId
         )
         queueingSessionId = session.id
         backupDao.upsertSession(session)
 
-        for (batch in toBackup.chunked(ENQUEUE_BATCH)) {
-            val fileIds = batch.mapNotNull { source ->
-                registerUnlessCancelled(session.id, source, activeChatId)
+        for (batch in entries.chunked(ENQUEUE_BATCH)) {
+            val fileIds = batch.mapNotNull { (source, driveId) ->
+                registerUnlessCancelled(session.id, source, driveId)
             }
-            if (!queueUnlessCancelled(session, fileIds)) return AppResult.Success(null)
+            if (!queueUnlessCancelled(session, fileIds)) return null
         }
         queueingSessionId = null
         backupSessionTracker.refresh(session.id)
-        if (backupDao.sessionById(session.id)?.status == BackupSessionStatus.CANCELLED) {
-            return AppResult.Success(null)
+
+        return session.id.takeIf {
+            backupDao.sessionById(it)?.status != BackupSessionStatus.CANCELLED
         }
-        return AppResult.Success(session.id)
     }
 
     private suspend fun registerUnlessCancelled(
@@ -394,20 +409,29 @@ class BackupRepositoryImpl(
         )
     }
 
-    override suspend fun syncActiveSessionWithSelection() {
-        val session = backupDao.activeSession() ?: return
-        val folders = settingsRepository.preferences.first().storageChatId
-            ?.let { channelRepository.backingUpFolders(it) }
-            .orEmpty()
+    override suspend fun syncActiveSessionsWithSelection() {
+        val sessions = backupDao.activeSessions()
+        if (sessions.isEmpty()) return
+        val foldersByChat = channelRepository.observeChannels().first()
+            .associate { it.chatId to it.backingUpFolders }
+
+        for (session in sessions) {
+            queueLock.withLock { dropUnselected(session, foldersByChat) }
+        }
+    }
+
+    private suspend fun dropUnselected(
+        session: BackupSessionEntity,
+        foldersByChat: Map<Long, Set<String>>
+    ) {
+        val folders = foldersByChat[session.chatId].orEmpty()
         var dropped = 0
-        queueLock.withLock {
-            for (transfer in transferDao.bySession(session.id)) {
-                if (transfer.state.isTerminal) continue
-                val sourcePath = transfer.fileId?.let { fileDao.byId(it)?.localPath } ?: continue
-                if (folders.none { isInsideFolder(sourcePath, it) }) {
-                    cancelTransfer(transfer)
-                    dropped++
-                }
+        for (transfer in transferDao.bySession(session.id)) {
+            if (transfer.state.isTerminal) continue
+            val sourcePath = transfer.fileId?.let { fileDao.byId(it)?.localPath } ?: continue
+            if (folders.none { isInsideFolder(sourcePath, it) }) {
+                cancelTransfer(transfer)
+                dropped++
             }
         }
         if (dropped > 0) {
@@ -424,8 +448,8 @@ class BackupRepositoryImpl(
     private fun isInsideFolder(path: String, folder: String): Boolean =
         DriveFolderMapper.isInside(path, folder)
 
-    override suspend fun refreshActiveSession() {
-        backupDao.activeSession()?.let { backupSessionTracker.refresh(it.id) }
+    override suspend fun refreshActiveSessions() {
+        backupSessionTracker.refreshActive()
     }
 
     private suspend fun setTransfers(sessionId: String, from: TransferState, to: TransferState) {
@@ -450,5 +474,9 @@ class BackupRepositoryImpl(
     companion object {
         private const val TAG = "BackupRepository"
         private const val ENQUEUE_BATCH = 500
+        private val NoOpBackupIssueNotifier = object : BackupIssueNotifier {
+            override suspend fun foldersUnreadable(chatId: Long) = Unit
+            override fun foldersReadable(chatId: Long) = Unit
+        }
     }
 }
