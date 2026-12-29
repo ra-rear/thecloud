@@ -122,6 +122,7 @@ class HomeViewModel(
                     pending = aggregates.queued,
                     failed = aggregates.failed,
                     localOnly = aggregates.localOnly,
+                    unavailable = transferRepository.unavailablePendingCount(chatId),
                     offlineBytes = aggregates.offlineBytes
                 )
             }
@@ -192,6 +193,7 @@ class HomeViewModel(
             backedUpCount = counts.backedUp,
             pendingCount = counts.pending,
             localOnlyCount = counts.localOnly,
+            notBackedUpCount = counts.notBackedUp,
             failedCount = counts.failed,
             recentFiles = recents,
             favoriteFolders = favorites,

@@ -534,6 +534,18 @@ interface FileDao {
     )
     suspend fun reclaimableLocalCopies(): List<LocalCopyRef>
 
+    @Query(
+        """SELECT id, localPath FROM files
+           WHERE messageId IS NULL
+             AND remoteFileId IS NULL
+             AND localPath IS NOT NULL
+             AND id NOT IN (
+                 SELECT fileId FROM transfers
+                  WHERE fileId IS NOT NULL AND state = 'RUNNING'
+             )"""
+    )
+    suspend fun unsentLocalCopies(): List<LocalCopyRef>
+
     /** A backup scan only walks device folders, so these need queueing by id. */
     @Query(
         """SELECT id FROM files
