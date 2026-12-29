@@ -1042,6 +1042,18 @@ private fun PreviewPage(
             onAction = onDownload
         )
 
+        is PreviewContent.OpenExternally -> {
+            val openContext = LocalContext.current
+            val chooserTitle = stringResource(Res.string.preview_open_with)
+            EmptyState(
+                icon = Icons.Outlined.Description,
+                title = stringResource(Res.string.preview_no_preview),
+                description = Formatters.bytes(file.sizeBytes),
+                actionLabel = chooserTitle,
+                onAction = { openWith(openContext, content.path, file.mimeType, chooserTitle) }
+            )
+        }
+
         is PreviewContent.Unsupported -> EmptyState(
             icon = Icons.Outlined.Description,
             title = stringResource(Res.string.preview_no_preview),
