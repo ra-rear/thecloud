@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.seanproctor.datatable.DataTableScrollState
 
 @Composable
 actual fun BoxScope.VerticalScrollbar(state: ScrollState, padding: PaddingValues) = Unit
@@ -22,3 +23,9 @@ actual fun HorizontalScrollbar(state: ScrollState, modifier: Modifier) = Unit
 
 @Composable
 actual fun HorizontalScrollbar(state: LazyListState, modifier: Modifier) = Unit
+
+@Composable
+actual fun BoxScope.VerticalScrollbar(state: DataTableScrollState) = Unit
+
+@Composable
+actual fun HorizontalScrollbar(state: DataTableScrollState, modifier: Modifier) = Unit

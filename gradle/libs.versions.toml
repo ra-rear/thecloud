@@ -29,6 +29,7 @@ paging = "3.5.1"
 media3 = "1.11.1"
 coil = "3.6.3"
 markdownRenderer = "0.46.0"
+datatable = "0.14.0"
 materialKolor = "5.0.1"
 telephoto = "0.19.0"
 biometric = "1.1.0"
@@ -127,6 +128,7 @@ coil-gif = { group = "io.coil-kt.coil3", name = "coil-gif", version.ref = "coil"
 material-kolor = { group = "com.materialkolor", name = "material-kolor", version.ref = "materialKolor" }
 coil-video = { group = "io.coil-kt.coil3", name = "coil-video", version.ref = "coil" }
 markdown-renderer-m3 = { group = "com.mikepenz", name = "multiplatform-markdown-renderer-m3", version.ref = "markdownRenderer" }
+datatable = { group = "com.seanproctor", name = "datatable", version.ref = "datatable" }
 telephoto-zoomable-coil = { group = "me.saket.telephoto", name = "zoomable-image-coil3", version.ref = "telephoto" }
 telephoto-zoomable = { group = "me.saket.telephoto", name = "zoomable", version.ref = "telephoto" }
 
