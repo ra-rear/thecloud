@@ -63,6 +63,7 @@ val osName = System.getProperty("os.name").lowercase()
 val protocClassifier = when {
     osName.contains("win") -> "windows-x86_64"
     osName.contains("mac") -> "osx-aarch_64"
+    System.getProperty("os.arch").lowercase() in setOf("aarch64", "arm64") -> "linux-aarch_64"
     else -> "linux-x86_64"
 }
 
@@ -94,8 +95,12 @@ android {
     }
 }
 
+val localProtoc = listOfNotNull(System.getenv("PREFIX"), System.getenv("TERMUX_PREFIX"))
+    .map { File(it, "bin/protoc") }
+    .firstOrNull { it.isFile && it.canExecute() }
+
 val generateProtoTask = tasks.register<GenerateProtoLiteTask>("generateLumenProto") {
-    protocBinary.from(protocExe)
+    protocBinary.from(if (localProtoc != null) localProtoc else protocExe)
     protoSourceDir.set(layout.projectDirectory.dir("src/main/proto"))
     outputDir.set(layout.buildDirectory.dir("generated/source/proto/main/java"))
 }
