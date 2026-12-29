@@ -7,6 +7,7 @@ import com.drdisagree.teledrive.core.media.ThumbnailMemoryCache
 import com.drdisagree.teledrive.core.telegram.TelegramClient
 import com.drdisagree.teledrive.data.local.dao.CacheDao
 import com.drdisagree.teledrive.data.local.dao.ThumbnailDao
+import com.drdisagree.teledrive.data.local.dao.TransferDao
 import com.drdisagree.teledrive.data.local.entity.CacheEntryType
 import com.drdisagree.teledrive.domain.repository.CacheRepository
 import com.drdisagree.teledrive.domain.repository.CacheStats
@@ -18,6 +19,7 @@ class CacheRepositoryImpl(
     private val storagePaths: AppStoragePaths,
     private val telegramClient: TelegramClient,
     private val cacheDao: CacheDao,
+    private val transferDao: TransferDao,
     private val thumbnailDao: ThumbnailDao,
     private val storageInspector: StorageInspector,
     private val thumbnailMemoryCache: ThumbnailMemoryCache
@@ -48,7 +50,7 @@ class CacheRepositoryImpl(
 
     override suspend fun clearLinkThumbnails() {
         for (thumbnail in thumbnailDao.textFileThumbnails()) {
-            File(thumbnail.path).delete()
+            if (!removeFile(thumbnail.path)) continue
             thumbnailDao.delete(thumbnail.fileId)
             thumbnailMemoryCache.remove(thumbnail.fileId)
         }
@@ -57,9 +59,11 @@ class CacheRepositoryImpl(
 
     override suspend fun clearTemp() {
         clearType(CacheEntryType.TEMP)
-        stagingDir().deleteRecursively()
-        assemblyDir().deleteRecursively()
-        uploadThumbsDir().deleteRecursively()
+        if (!transferDao.hasRunning()) {
+            stagingDir().deleteRecursively()
+            assemblyDir().deleteRecursively()
+            uploadThumbsDir().deleteRecursively()
+        }
         runCatching { storagePaths.clearWorkspaceExtraCaches() }
             .onFailure { SafeLog.w(TAG, "Clearing shared workspace temp caches failed", it) }
         refreshStats()
@@ -80,25 +84,39 @@ class CacheRepositoryImpl(
         var total = stats.value.totalBytes
         if (total <= maxBytes) return
 
+        var batch = 32
         while (total > maxBytes) {
-            val victims = cacheDao.leastRecentlyUsed(32)
+            val victims = cacheDao.leastRecentlyUsed(batch)
             if (victims.isEmpty()) break
+            var removed = 0
             for (victim in victims) {
-                File(victim.path).delete()
+                if (!removeFile(victim.path)) continue
                 cacheDao.delete(victim.path)
+                removed++
                 total -= victim.sizeBytes
                 if (total <= maxBytes) break
             }
+            if (removed == 0) {
+                if (victims.size < batch) break
+                batch *= 2
+            }
         }
 
+        batch = 64
         while (total > maxBytes) {
-            val victims = thumbnailDao.leastRecentlyUsed(64)
+            val victims = thumbnailDao.leastRecentlyUsed(batch)
             if (victims.isEmpty()) break
+            var removed = 0
             for (victim in victims) {
-                File(victim.path).delete()
+                if (!removeFile(victim.path)) continue
                 thumbnailDao.delete(victim.fileId)
+                removed++
                 total -= victim.sizeBytes
                 if (total <= maxBytes) break
+            }
+            if (removed == 0) {
+                if (victims.size < batch) break
+                batch *= 2
             }
         }
         if (total > maxBytes) {
@@ -109,10 +127,11 @@ class CacheRepositoryImpl(
 
     private suspend fun clearType(type: CacheEntryType) {
         for (entry in cacheDao.byType(type)) {
-            File(entry.path).delete()
-            cacheDao.delete(entry.path)
+            if (removeFile(entry.path)) cacheDao.delete(entry.path)
         }
     }
+
+    private fun removeFile(path: String): Boolean = File(path).let { it.delete() || !it.exists() }
 
     private fun thumbnailDir(): File = File(storagePaths.cacheDir, "thumbnails")
 
