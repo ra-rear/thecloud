@@ -84,6 +84,9 @@ import com.drdisagree.teledrive.presentation.common.add
 import com.drdisagree.teledrive.presentation.common.resolve
 import com.drdisagree.teledrive.presentation.components.BlockingProgressDialog
 import com.drdisagree.teledrive.presentation.components.ChannelAvatar
+import com.drdisagree.teledrive.presentation.components.ManagementAddRow
+import com.drdisagree.teledrive.presentation.components.ManagementListRow
+import com.drdisagree.teledrive.presentation.components.ManagementMenuAction
 import com.drdisagree.teledrive.presentation.components.CollectionShortcuts
 import com.drdisagree.teledrive.presentation.components.EmptyState
 import com.drdisagree.teledrive.presentation.components.FocusRingHost
@@ -284,200 +287,65 @@ fun ChannelsScreen(
                     }
                 }
                 itemsIndexed(channels, key = { _, it -> it.chatId }) { index, channel ->
-                    ChannelRow(
-                        channel = channel,
+                    ManagementListRow(
+                        title = channel.displayName,
+                        subtitle = channelSubtitle(
+                            channel,
+                            encrypted = channel.lockedFiles.takeIf { it > 0 && channel.fileCount == 0 }
+                                ?.let { pluralStringResource(Res.plurals.channels_encrypted_files, it, it) }
+                        ),
+                        isActive = channel.isActive,
+                        pausedLabel = if (channel.backupPaused) stringResource(Res.string.channels_backup_paused) else null,
+                        activeContentDescription = stringResource(Res.string.channels_open_drive),
+                        menuContentDescription = stringResource(Res.string.channels_drive_actions),
                         onOpen = { viewModel.switchTo(channel.chatId) },
-                        onRename = { renameTarget = channel },
-                        onChangePicture = { pictureTarget = channel },
-                        onDelete = { deleteTarget = channel },
-                        onBackupPaused = { paused ->
-                            viewModel.setBackupPaused(channel.chatId, paused)
-                        },
-                        canDelete = channels.size > 1,
+                        avatar = { ChannelAvatar(channel = channel) },
                         actionsFocusable = keyboard.current == index,
+                        actions = listOf(
+                            ManagementMenuAction(
+                                text = stringResource(Res.string.common_rename),
+                                icon = Icons.Filled.DriveFileRenameOutline,
+                                onClick = { renameTarget = channel }
+                            ),
+                            ManagementMenuAction(
+                                text = stringResource(
+                                    if (channel.backupPaused) Res.string.channels_resume_backup else Res.string.channels_pause_backup
+                                ),
+                                icon = if (channel.backupPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                onClick = { viewModel.setBackupPaused(channel.chatId, !channel.backupPaused) }
+                            ),
+                            ManagementMenuAction(
+                                text = stringResource(Res.string.channels_change_picture),
+                                icon = Icons.Filled.AddAPhoto,
+                                onClick = { pictureTarget = channel }
+                            ),
+                            ManagementMenuAction(
+                                text = stringResource(Res.string.channels_delete_telegram),
+                                icon = Icons.Filled.Delete,
+                                enabled = channels.size > 1,
+                                onClick = { deleteTarget = channel }
+                            )
+                        ),
                         modifier = Modifier
                             .keyboardCollectionItem(keyboard, index)
                             .animateItem(
-                            fadeInSpec = tween(ROW_FADE_MS),
-                            fadeOutSpec = tween(ROW_FADE_MS),
-                            placementSpec = spring(
-                                stiffness = Spring.StiffnessMediumLow,
-                                visibilityThreshold = IntOffset.VisibilityThreshold
+                                fadeInSpec = tween(ROW_FADE_MS),
+                                fadeOutSpec = tween(ROW_FADE_MS),
+                                placementSpec = spring(
+                                    stiffness = Spring.StiffnessMediumLow,
+                                    visibilityThreshold = IntOffset.VisibilityThreshold
+                                )
                             )
-                        )
                     )
                 }
                 item(key = "add_drive") {
-                    AddDriveRow(onClick = { showCreate = true })
+                    ManagementAddRow(
+                        label = stringResource(Res.string.channels_new_drive),
+                        onClick = { showCreate = true }
+                    )
                 }
             }
             VerticalScrollbar(listState, PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()))
-        }
-    }
-}
-
-@Composable
-private fun ChannelRow(
-    channel: DriveChannel,
-    onOpen: () -> Unit,
-    onRename: () -> Unit,
-    onChangePicture: () -> Unit,
-    onDelete: () -> Unit,
-    onBackupPaused: (Boolean) -> Unit,
-    canDelete: Boolean,
-    actionsFocusable: Boolean,
-    modifier: Modifier = Modifier
-) {
-    var showMenu by remember { mutableStateOf(false) }
-    val container by animateColorAsState(
-        targetValue = if (channel.isActive) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            ColorOsStyle.subtleCardColor()
-        },
-        animationSpec = tween(CONTAINER_FADE_MS),
-        label = stringResource(Res.string.channels_channel_container)
-    )
-    val rowShape = MaterialTheme.shapes.extraLarge
-    val rowBorder = ColorOsStyle.glassBorder(emphasized = channel.isActive)
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .colorOsSpringPress(0.985f, enabled = !channel.isActive)
-            .clip(rowShape)
-            .background(container)
-            .then(if (rowBorder != null) Modifier.border(rowBorder, rowShape) else Modifier)
-            .clickable(enabled = !channel.isActive, role = Role.Button, onClick = onOpen)
-            .focusable(enabled = channel.isActive)
-            .semantics { selected = channel.isActive }
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-    ) {
-        ChannelAvatar(channel = channel)
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 14.dp)
-        ) {
-            Text(
-                text = channel.displayName,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (channel.backupPaused) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.PauseCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(Res.string.channels_backup_paused),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-            Text(
-                text = channelSubtitle(
-                    channel,
-                    encrypted = channel.lockedFiles.takeIf { it > 0 && channel.fileCount == 0 }
-                        ?.let { pluralStringResource(Res.plurals.channels_encrypted_files, it, it) }
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        AnimatedVisibility(
-            visible = channel.isActive,
-            enter = scaleIn() + fadeIn(),
-            exit = scaleOut() + fadeOut()
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Check,
-                contentDescription = stringResource(Res.string.channels_open_drive),
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.padding(end = 4.dp)
-            )
-        }
-        Box {
-            IconButton(
-                onClick = { showMenu = true },
-                modifier = Modifier.focusProperties { canFocus = actionsFocusable }
-            ) {
-                Icon(
-                    Icons.Filled.MoreVert,
-                    contentDescription = stringResource(Res.string.channels_drive_actions)
-                )
-            }
-            GlassDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                FocusRingHost {
-                    DropdownMenuItem(
-                        modifier = Modifier.colorOsSpringPress(),
-                        text = { Text(stringResource(Res.string.common_rename)) },
-                        leadingIcon = {
-                            Icon(Icons.Filled.DriveFileRenameOutline, contentDescription = null)
-                        },
-                        onClick = {
-                            showMenu = false
-                            onRename()
-                        }
-                    )
-                    DropdownMenuItem(
-                        modifier = Modifier.colorOsSpringPress(),
-                        text = {
-                            Text(
-                                stringResource(
-                                    if (channel.backupPaused) {
-                                        Res.string.channels_resume_backup
-                                    } else {
-                                        Res.string.channels_pause_backup
-                                    }
-                                )
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                if (channel.backupPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                                contentDescription = null
-                            )
-                        },
-                        onClick = {
-                            showMenu = false
-                            onBackupPaused(!channel.backupPaused)
-                        }
-                    )
-                    DropdownMenuItem(
-                        modifier = Modifier.colorOsSpringPress(),
-                        text = { Text(stringResource(Res.string.channels_change_picture)) },
-                        leadingIcon = { Icon(Icons.Filled.AddAPhoto, contentDescription = null) },
-                        onClick = {
-                            showMenu = false
-                            onChangePicture()
-                        }
-                    )
-                    DropdownMenuItem(
-                        modifier = Modifier.colorOsSpringPress(),
-                        text = { Text(stringResource(Res.string.channels_delete_telegram)) },
-                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
-                        enabled = canDelete,
-                        onClick = {
-                            showMenu = false
-                            onDelete()
-                        }
-                    )
-                }
-            }
         }
     }
 }
@@ -633,45 +501,6 @@ private fun ChannelNameDialog(
             }
         }
     )
-}
-
-@Composable
-private fun AddDriveRow(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val glass = LocalLiquidGlass.current
-    val shape = MaterialTheme.shapes.extraLarge
-    val container = if (glass) {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    }
-    val border = ColorOsStyle.glassBorder(emphasized = false)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-        modifier = modifier
-            .fillMaxWidth()
-            .colorOsSpringPress(0.985f)
-            .clip(shape)
-            .background(container)
-            .then(if (border != null) Modifier.border(border, shape) else Modifier)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 16.dp)
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Add,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = stringResource(Res.string.channels_new_drive),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-    }
 }
 
 private const val ROW_FADE_MS = 180

@@ -5,102 +5,81 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PersonRemove
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.filled.PauseCircle
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.toShape
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.reiux.lumen.R
 import coil3.compose.AsyncImage
+import com.drdisagree.teledrive.presentation.common.add
+import com.drdisagree.teledrive.presentation.components.ManagementAddRow
+import com.drdisagree.teledrive.presentation.components.ManagementListRow
+import com.drdisagree.teledrive.presentation.components.ManagementMenuAction
+import com.drdisagree.teledrive.presentation.components.VerticalScrollbar
+import com.drdisagree.teledrive.presentation.components.glass.GlassScaffold
+import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarItem
+import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarTitle
+import com.drdisagree.teledrive.presentation.components.liftedTopAppBarColors
+import com.drdisagree.teledrive.presentation.components.rememberToolbarLift
+import com.reiux.lumen.R
 import com.reiux.lumen.data.model.GoogleAccount
 import com.reiux.lumen.ui.components.AddAccountDialog
 import com.reiux.lumen.ui.components.EditDisplayNameDialog
 import com.reiux.lumen.ui.components.ExpressiveAlertDialog
-import com.reiux.lumen.ui.components.ExpressiveButton
 import com.reiux.lumen.ui.components.ExpressiveDialogCallout
 import com.reiux.lumen.ui.components.ExpressiveDialogTone
-import com.reiux.lumen.ui.components.ExpressiveIconButton
-import com.reiux.lumen.ui.components.ExpressiveTonalButton
-import com.reiux.lumen.ui.components.LocalFoldPosture
-import com.reiux.lumen.ui.components.TabletopSplitLayout
-import com.reiux.lumen.ui.components.groupPositionOf
-import com.reiux.lumen.ui.components.animatedGroupedCardShape
-import com.reiux.lumen.ui.components.rememberExpressivePressed
-import com.reiux.lumen.ui.components.rememberHapticClick
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.math.absoluteValue
 
-
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountsScreen(
     accounts: List<GoogleAccount>,
@@ -285,224 +264,120 @@ fun AccountsScreen(
     }
 
     val listState = rememberLazyListState()
-    LazyColumn(
-        state = listState,
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        item(key = "header") {
-            AccountsHeaderBlock(onBack = onBack, modifier = Modifier.padding(bottom = 8.dp))
-        }
-        if (accounts.isEmpty()) {
-            item(key = "empty") { NoAccountEmptyCard() }
-        }
-        itemsIndexed(accounts, key = { _, acc -> acc.email }) { _, account ->
-            val isActive = selectedAccount?.email.equals(account.email, ignoreCase = true)
-            AccountRow(
-                account = account,
-                isActive = isActive,
-                onSelect = { handleSelectAccount(account.email) },
-                onRename = { accountToRenameEmail = account.email },
-                onChangePicture = {
-                    targetAvatarAccountEmail = account.email
-                    avatarPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    val lifted by rememberToolbarLift(listState)
+
+    GlassScaffold(
+        backdropScrollActive = { listState.isScrollInProgress },
+        topBar = {
+            TopAppBar(
+                colors = liftedTopAppBarColors(lifted),
+                title = {
+                    GlassToolbarTitle { Text(stringResource(R.string.accounts_title)) }
                 },
-                onLogout = { handleRemoveAccount(account) },
-                onBackupPaused = { paused -> onSetBackupPaused(account.email, paused) }
+                navigationIcon = {
+                    GlassToolbarItem {
+                        IconButton(onClick = { onBack?.invoke() }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.nav_back)
+                            )
+                        }
+                    }
+                }
             )
         }
-        item(key = "add_account") {
-            Spacer(modifier = Modifier.height(8.dp))
-            AddAccountRow(onClick = { showAddDialog = true })
-        }
-    }
-}
-
-@Composable
-private fun AccountsHeaderBlock(
-    onBack: (() -> Unit)?,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        if (onBack != null) {
-            ExpressiveIconButton(
-                onClick = onBack,
-                colors = IconButtonDefaults.iconButtonColors()
+    ) { padding ->
+        Box(modifier = modifier) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = padding.add(horizontal = 16.dp, top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(R.string.nav_back)
-                )
-            }
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.accounts_title),
-                style = MaterialTheme.typography.headlineMediumEmphasized,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = stringResource(R.string.accounts_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun NoAccountEmptyCard() {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Surface(
-                modifier = Modifier.size(68.dp),
-                shape = MaterialShapes.Flower.toShape(),
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.AccountCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(32.dp)
+                if (accounts.isEmpty()) {
+                    item(key = "empty") {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(top = 48.dp, bottom = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(56.dp)
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = stringResource(R.string.account_no_selected),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.subtitle_no_account),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                itemsIndexed(accounts, key = { _, acc -> acc.email }) { _, account ->
+                    val isActive = selectedAccount?.email.equals(account.email, ignoreCase = true)
+                    ManagementListRow(
+                        title = account.displayName?.takeIf { it.isNotBlank() } ?: account.email.substringBefore("@"),
+                        subtitle = account.email,
+                        isActive = isActive,
+                        pausedLabel = if (account.backupPaused) stringResource(R.string.accounts_backup_paused) else null,
+                        activeContentDescription = stringResource(R.string.accounts_active_badge),
+                        menuContentDescription = stringResource(R.string.accounts_manage),
+                        onOpen = { handleSelectAccount(account.email) },
+                        avatar = { GoogleAccountAvatar(account = account, size = 48.dp) },
+                        actions = listOf(
+                            ManagementMenuAction(
+                                text = stringResource(R.string.accounts_rename),
+                                icon = Icons.Filled.DriveFileRenameOutline,
+                                onClick = { accountToRenameEmail = account.email }
+                            ),
+                            ManagementMenuAction(
+                                text = stringResource(if (account.backupPaused) R.string.accounts_resume_backup else R.string.accounts_pause_backup),
+                                icon = if (account.backupPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                onClick = { onSetBackupPaused(account.email, !account.backupPaused) }
+                            ),
+                            ManagementMenuAction(
+                                text = stringResource(R.string.accounts_change_picture),
+                                icon = Icons.Filled.AddAPhoto,
+                                onClick = {
+                                    targetAvatarAccountEmail = account.email
+                                    avatarPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                }
+                            ),
+                            ManagementMenuAction(
+                                text = stringResource(R.string.accounts_logout),
+                                icon = Icons.AutoMirrored.Filled.Logout,
+                                onClick = { handleRemoveAccount(account) }
+                            )
+                        )
+                    )
+                }
+                item(key = "add_account") {
+                    ManagementAddRow(
+                        label = stringResource(R.string.accounts_btn_add),
+                        onClick = { showAddDialog = true }
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = stringResource(R.string.account_no_selected),
-                style = MaterialTheme.typography.titleMediumEmphasized,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.subtitle_no_account),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}
-
-@Composable
-private fun AccountRow(
-    account: GoogleAccount,
-    isActive: Boolean,
-    onSelect: () -> Unit,
-    onRename: () -> Unit,
-    onChangePicture: () -> Unit,
-    onLogout: () -> Unit,
-    onBackupPaused: (Boolean) -> Unit
-) {
-    var showMenu by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(24.dp)
-    val container = if (isActive) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
-    val contentColor = if (isActive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = shape,
-        color = container,
-        onClick = onSelect,
-        enabled = !isActive
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AccountAvatarThumb(account = account, isActive = isActive)
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = account.displayName?.takeIf { it.isNotBlank() } ?: account.email.substringBefore("@"),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (account.backupPaused) {
-                    Text(
-                        text = stringResource(R.string.accounts_backup_paused),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        maxLines = 1
-                    )
-                }
-                Text(
-                    text = account.email,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (isActive) contentColor.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (isActive) {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.padding(end = 4.dp)
-                )
-            }
-            Box {
-                androidx.compose.material3.IconButton(onClick = { showMenu = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = stringResource(R.string.accounts_manage),
-                        tint = contentColor
-                    )
-                }
-                androidx.compose.material3.DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Text(stringResource(R.string.accounts_rename)) },
-                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                        onClick = { showMenu = false; onRename() }
-                    )
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Text(stringResource(if (account.backupPaused) R.string.accounts_resume_backup else R.string.accounts_pause_backup)) },
-                        leadingIcon = { Icon(if (account.backupPaused) Icons.Rounded.CloudSync else Icons.Filled.PauseCircle, contentDescription = null) },
-                        onClick = { showMenu = false; onBackupPaused(!account.backupPaused) }
-                    )
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Text(stringResource(R.string.accounts_change_picture)) },
-                        leadingIcon = { Icon(Icons.Rounded.PhotoCamera, contentDescription = null) },
-                        onClick = { showMenu = false; onChangePicture() }
-                    )
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Text(stringResource(R.string.accounts_logout)) },
-                        leadingIcon = { Icon(Icons.Rounded.PersonRemove, contentDescription = null) },
-                        onClick = { showMenu = false; onLogout() }
-                    )
-                }
-            }
+            VerticalScrollbar(listState, PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()))
         }
     }
 }
 
 @Composable
-private fun AccountAvatarThumb(account: GoogleAccount, isActive: Boolean) {
-    val shape = MaterialShapes.Cookie9Sided.toShape()
-    Surface(
-        modifier = Modifier.size(52.dp).clip(shape),
-        shape = shape,
-        color = if (isActive) MaterialTheme.colorScheme.surface.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surfaceContainerHighest
+private fun GoogleAccountAvatar(account: GoogleAccount, size: Dp) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
     ) {
         val avatarFile = account.avatarPath?.let { File(it) }
         if (avatarFile != null && avatarFile.exists()) {
@@ -513,42 +388,33 @@ private fun AccountAvatarThumb(account: GoogleAccount, isActive: Boolean) {
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val gradient = ACCOUNT_GRADIENTS[(account.email.hashCode().absoluteValue % ACCOUNT_GRADIENTS.size)]
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(gradient))
+            ) {
                 Text(
                     text = (account.displayName?.takeIf { it.isNotBlank() } ?: account.email).take(1).uppercase(),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = if (isActive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium
                 )
             }
         }
     }
 }
 
-@Composable
-private fun AddAccountRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(24.dp)
-    Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(Icons.Rounded.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = stringResource(R.string.accounts_btn_add),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-    }
-}
+private val ACCOUNT_GRADIENTS = listOf(
+    listOf(Color(0xFFFF845E), Color(0xFFD45246)),
+    listOf(Color(0xFFFEBB5B), Color(0xFFF68136)),
+    listOf(Color(0xFFB694F9), Color(0xFF6C61DF)),
+    listOf(Color(0xFF9AD164), Color(0xFF46BA43)),
+    listOf(Color(0xFF5BCBE3), Color(0xFF359AD4)),
+    listOf(Color(0xFF5CAFFA), Color(0xFF408ACF)),
+    listOf(Color(0xFFFF8AAC), Color(0xFFD95574))
+)
 
 @Composable
 fun LumenTimeCapsuleDialog(
@@ -556,7 +422,7 @@ fun LumenTimeCapsuleDialog(
 ) {
     ExpressiveAlertDialog(
         onDismissRequest = onDismiss,
-        icon = Icons.Rounded.CameraAlt,
+        icon = Icons.Rounded.CloudSync,
         title = "G-photos Memory Capsule",
         tone = ExpressiveDialogTone.PRIMARY,
         confirmText = "Close Capsule",
