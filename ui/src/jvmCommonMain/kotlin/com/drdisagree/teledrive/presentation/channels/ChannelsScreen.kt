@@ -84,6 +84,7 @@ import com.drdisagree.teledrive.presentation.common.add
 import com.drdisagree.teledrive.presentation.common.resolve
 import com.drdisagree.teledrive.presentation.components.BlockingProgressDialog
 import com.drdisagree.teledrive.presentation.components.ChannelAvatar
+import com.drdisagree.teledrive.presentation.components.TypeToConfirmDialog
 import com.drdisagree.teledrive.presentation.components.ManagementAddRow
 import com.drdisagree.teledrive.presentation.components.ManagementListRow
 import com.drdisagree.teledrive.presentation.components.ManagementMenuAction
