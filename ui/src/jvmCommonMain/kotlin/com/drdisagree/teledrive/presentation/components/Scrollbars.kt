@@ -7,7 +7,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import com.seanproctor.datatable.DataTableScrollState
 
 @Composable
 expect fun BoxScope.VerticalScrollbar(state: ScrollState, padding: PaddingValues = PaddingValues())
@@ -23,9 +22,3 @@ expect fun HorizontalScrollbar(state: ScrollState, modifier: Modifier = Modifier
 
 @Composable
 expect fun HorizontalScrollbar(state: LazyListState, modifier: Modifier = Modifier)
-
-@Composable
-expect fun BoxScope.VerticalScrollbar(state: DataTableScrollState)
-
-@Composable
-expect fun HorizontalScrollbar(state: DataTableScrollState, modifier: Modifier = Modifier)

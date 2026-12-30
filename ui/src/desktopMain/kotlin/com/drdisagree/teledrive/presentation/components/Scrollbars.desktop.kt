@@ -19,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.seanproctor.datatable.DataTableScrollState
 import androidx.compose.foundation.HorizontalScrollbar as FoundationHorizontalScrollbar
 import androidx.compose.foundation.VerticalScrollbar as FoundationVerticalScrollbar
 
@@ -47,15 +46,6 @@ actual fun HorizontalScrollbar(state: LazyListState, modifier: Modifier) {
     if (state.canScrollForward || state.canScrollBackward) {
         HorizontalBar(rememberScrollbarAdapter(state), modifier)
     }
-}
-
-@Composable
-actual fun BoxScope.VerticalScrollbar(state: DataTableScrollState) =
-    VerticalOverlay(remember(state) { DataTableScrollbarAdapter(state) }, PaddingValues())
-
-@Composable
-actual fun HorizontalScrollbar(state: DataTableScrollState, modifier: Modifier) {
-    HorizontalBar(remember(state) { DataTableScrollbarAdapter(state) }, modifier)
 }
 
 @Composable

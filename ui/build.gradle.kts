@@ -30,7 +30,6 @@ kotlin {
             dependsOn(commonMain.get())
             dependencies {
                 implementation(libs.archivekodec.io)
-                implementation(libs.datatable)
                 implementation(libs.markdown.renderer.m3)
             }
         }

@@ -1,19 +1,31 @@
 package com.drdisagree.teledrive.presentation.preview
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -32,10 +44,6 @@ import com.drdisagree.teledrive.presentation.components.VerticalScrollbar
 import com.drdisagree.teledrive.presentation.preview.document.SheetContent
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.preview_document_truncated
-import com.seanproctor.datatable.BasicLazyDataTable
-import com.seanproctor.datatable.LazyDataColumn
-import com.seanproctor.datatable.LazyTableColumnWidth
-import com.seanproctor.datatable.rememberDataTableState
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -84,42 +92,43 @@ private fun SheetGrid(sheet: SheetContent, bottomPadding: Dp, modifier: Modifier
     val columnCount = remember(sheet) { sheet.rows.maxOfOrNull { it.size } ?: 0 }
     val widths = remember(sheet) { sheetColumnWidths(sheet, columnCount) }
     val rowHeaderWidth = remember(sheet) { (sheet.rows.size.toString().length * 9 + 16).coerceAtLeast(36).dp }
-    val state = rememberDataTableState()
+    val vState = rememberLazyListState()
+    val hState = rememberScrollState()
     val headerStyle = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
     val headerColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val columns = remember(sheet, headerStyle, headerColor) {
-        listOf(
-            LazyDataColumn(
-                alignment = Alignment.Center,
-                width = LazyTableColumnWidth.Fixed(rowHeaderWidth),
-                header = {}
-            )
-        ) + widths.mapIndexed { index, width ->
-            LazyDataColumn(
-                alignment = Alignment.CenterStart,
-                width = LazyTableColumnWidth.Fixed(width),
-                header = { Text(columnName(index), style = headerStyle, color = headerColor) }
-            )
-        }
-    }
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = bottomPadding)
-            .keepHorizontalScroll()
-    ) {
+
+    Column(modifier = modifier.fillMaxWidth().padding(bottom = bottomPadding)) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             SelectionContainer {
-                BasicLazyDataTable(
-                    columns = columns,
-                    state = state,
-                    separator = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
-                    headerHeight = 32.dp,
-                    rowHeight = Dp.Unspecified,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    headerBackgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    footer = if (sheet.truncated) {
-                        {
+                LazyColumn(state = vState, modifier = Modifier.fillMaxSize()) {
+                    item {
+                        Row(modifier = Modifier.height(IntrinsicSize.Min).horizontalScroll(hState).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                            CellText(text = "", width = rowHeaderWidth, style = headerStyle, color = headerColor, maxLines = 1)
+                            for (c in 0 until columnCount) {
+                                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                CellText(text = columnName(c), width = widths[c], style = headerStyle, color = headerColor, maxLines = 1)
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    itemsIndexed(sheet.rows) { index, row ->
+                        Row(modifier = Modifier.height(IntrinsicSize.Min).horizontalScroll(hState)) {
+                            CellText(text = (index + 1).toString(), width = rowHeaderWidth, style = headerStyle, color = headerColor, maxLines = 1)
+                            for (c in 0 until columnCount) {
+                                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                CellText(
+                                    text = row.getOrNull(c).orEmpty(),
+                                    width = widths[c],
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 4
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    if (sheet.truncated) {
+                        item {
                             Text(
                                 text = stringResource(Res.string.preview_document_truncated),
                                 style = MaterialTheme.typography.bodySmall,
@@ -127,37 +136,25 @@ private fun SheetGrid(sheet: SheetContent, bottomPadding: Dp, modifier: Modifier
                                 modifier = Modifier.padding(16.dp)
                             )
                         }
-                    } else {
-                        null
-                    },
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    rows(sheet.rows.size) { index ->
-                        val row = sheet.rows[index]
-                        cell {
-                            Text(
-                                text = (index + 1).toString(),
-                                style = headerStyle,
-                                color = headerColor
-                            )
-                        }
-                        for (column in 0 until columnCount) {
-                            cell {
-                                Text(
-                                    text = row.getOrNull(column).orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 4,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
                     }
                 }
             }
-            VerticalScrollbar(state.verticalScrollState)
+            VerticalScrollbar(vState)
         }
-        HorizontalScrollbar(state.horizontalScrollState)
+        HorizontalScrollbar(hState)
+    }
+}
+
+@Composable
+private fun CellText(
+    text: String,
+    width: Dp,
+    style: androidx.compose.ui.text.TextStyle,
+    color: androidx.compose.ui.graphics.Color,
+    maxLines: Int
+) {
+    Box(modifier = Modifier.width(width).fillMaxHeight().padding(horizontal = 6.dp, vertical = 4.dp), contentAlignment = Alignment.CenterStart) {
+        Text(text = text, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -172,12 +169,12 @@ private fun sheetColumnWidths(sheet: SheetContent, columns: Int): List<Dp> {
 }
 
 private fun columnName(index: Int): String {
-    val name = StringBuilder()
-    var value = index + 1
-    while (value > 0) {
-        val remainder = (value - 1) % 26
-        name.insert(0, 'A' + remainder)
-        value = (value - 1) / 26
+    var n = index + 1
+    val sb = StringBuilder()
+    while (n > 0) {
+        val rem = (n - 1) % 26
+        sb.insert(0, ('A'.code + rem).toChar())
+        n = (n - 1) / 26
     }
-    return name.toString()
+    return sb.toString()
 }
