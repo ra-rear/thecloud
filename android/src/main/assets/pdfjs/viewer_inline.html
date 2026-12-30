@@ -18,6 +18,7 @@
 <body>
 <div id="wrap"></div>
 <div id="status">Loading PDF viewer...</div>
+<div id="debug" style="padding:48px 12px 12px;color:#fff;font-size:13px;white-space:pre-wrap"></div>
 <script>
 /**
  * @licstart The following is the entire license notice for the
@@ -62,8 +63,11 @@ function report() {
 }
 
 async function render() {
+  const dbg=document.getElementById('debug');
   try {
-    if (typeof pdfjsLib === 'undefined') { status.textContent = 'PDF engine not loaded'; return; }
+    if (typeof pdfjsLib === 'undefined') { status.textContent = 'PDF engine not loaded'; dbg.textContent='pdfjsLib missing'; return; }
+    status.textContent = 'Loading PDF...';
+    dbg.textContent = 'URL: ' + file;
     pdfDoc = await pdfjsLib.getDocument({url: file, disableWorker: true}).promise;
     status.textContent = pdfDoc.numPages + ' pages';
     const containerWidth = Math.max(window.innerWidth || document.documentElement.clientWidth || 360, 320) - 16;
@@ -107,6 +111,7 @@ async function render() {
     report();
   } catch(e) {
     status.textContent = 'Failed to open PDF: ' + (e && e.message ? e.message : e);
+    const dbg=document.getElementById('debug'); if(dbg) dbg.textContent = String(e && e.stack ? e.stack : e);
     console.error(e);
   }
 }
