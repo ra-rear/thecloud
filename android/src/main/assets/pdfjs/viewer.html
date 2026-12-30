@@ -12,12 +12,12 @@
     .textLayer span{position:absolute;white-space:pre;color:transparent;transform-origin:0 0;}
     .textLayer .hl{background:rgba(255,235,59,.55);border-radius:2px;}
     .textLayer .hl.current{background:rgba(255,152,0,.75);outline:1px solid rgba(255,152,0,.9);}
-    #status{position:fixed;left:0;right:0;bottom:0;padding:8px 12px;background:rgba(0,0,0,.55);font-size:12px;z-index:10;}
+    #status{position:fixed;left:0;right:0;top:0;padding:10px 12px;background:#ffeb3b;color:#111;font-size:14px;z-index:10;font-weight:600;}
   </style>
 </head>
 <body>
 <div id="wrap"></div>
-<div id="status">Loading...</div>
+<div id="status">Loading PDF viewer...</div>
 <script src="pdf.min.js"></script>
 <script>
 window.onerror = function(msg){ var s=document.getElementById('status'); if(s) s.textContent='Error: '+msg; };
