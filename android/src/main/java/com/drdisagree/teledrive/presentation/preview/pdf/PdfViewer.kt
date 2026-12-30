@@ -154,15 +154,12 @@ private fun PdfJsViewer(
                     }
                     try {
                         val html = context.assets.open("pdfjs/viewer.html").bufferedReader().readText()
-                        val pdfJs = context.assets.open("pdfjs/pdf.min.js").bufferedReader().readText()
                         val encodedPath = android.net.Uri.encode(file.absolutePath)
                         val docUrl = "https://localfile/file?path=$encodedPath"
-                        val finalHtml = html
-                            .replace("""<script src="pdf.min.js"></script>""", "<script>\n$pdfJs\n</script>")
-                            .replace(
-                                "const file = params.get('file');",
-                                "const file = ${org.json.JSONObject.quote(docUrl)};"
-                            )
+                        val finalHtml = html.replace(
+                            "const file = params.get('file');",
+                            "const file = ${org.json.JSONObject.quote(docUrl)};"
+                        )
                         loadDataWithBaseURL("https://localfile/pdfjs/viewer.html", finalHtml, "text/html", "utf-8", null)
                     } catch (e: Throwable) {
                         loadData("<html><body style='color:#fff;background:#222;padding:16px'>Failed to load PDF viewer: ${e.message}</body></html>", "text/html", "utf-8")
