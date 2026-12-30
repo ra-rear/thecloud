@@ -76,6 +76,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
@@ -86,6 +87,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
@@ -95,6 +97,9 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -140,6 +145,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -182,8 +190,12 @@ import com.drdisagree.teledrive.presentation.platform.LocalImageClipboard
 import com.drdisagree.teledrive.presentation.platform.rememberIsTv
 import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.common_actions
+import com.drdisagree.teledrive.resources.search_action
+import com.drdisagree.teledrive.resources.search_hint
 import com.drdisagree.teledrive.resources.info_details
 import com.drdisagree.teledrive.resources.common_back
+import com.drdisagree.teledrive.resources.common_clear
+import com.drdisagree.teledrive.resources.common_done
 import com.drdisagree.teledrive.resources.common_collapse
 import com.drdisagree.teledrive.resources.common_download
 import com.drdisagree.teledrive.resources.common_expand
@@ -269,6 +281,8 @@ fun PreviewScreen(
     var renameTarget by remember { mutableStateOf<DriveFile?>(null) }
     var deleteTarget by remember { mutableStateOf<DriveFile?>(null) }
     var showOverflow by remember { mutableStateOf(false) }
+    var showSearchBar by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
 
     val deleteConsentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -450,7 +464,8 @@ fun PreviewScreen(
                     onSavePosition = { positionMs, durationMs ->
                         viewModel.savePlaybackPosition(file.id, positionMs, durationMs)
                     },
-                    playerSession = playerSession
+                    playerSession = playerSession,
+                    searchQuery = searchQuery
                 )
             }
 
@@ -543,6 +558,17 @@ fun PreviewScreen(
                                             Icon(
                                                 Icons.Outlined.Info,
                                                 contentDescription = stringResource(Res.string.info_details)
+                                            )
+                                        }
+                                    }
+                                    if (isSearchablePreview(currentFile)) {
+                                        IconButton(
+                                            onClick = { showSearchBar = !showSearchBar },
+                                            modifier = Modifier.colorOsSpringPress(0.90f)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Search,
+                                                contentDescription = stringResource(Res.string.search_action)
                                             )
                                         }
                                     }
@@ -725,14 +751,7 @@ fun PreviewScreen(
                                                         )
                                                     }
                                                 )
-                                                DropdownMenuItem(
-                                                    modifier = Modifier.colorOsSpringPress(),
-                                                    text = { Text(stringResource(Res.string.common_rename)) },
-                                                    onClick = {
-                                                        showOverflow = false
-                                                        renameTarget = currentFile
-                                                    }
-                                                )
+
                                                 if (currentFile.category != FileCategory.IMAGE) {
                                                     DropdownMenuItem(
                                                         modifier = Modifier.colorOsSpringPress(),
@@ -839,6 +858,32 @@ fun PreviewScreen(
     infoTarget?.let { file ->
         FileInfoSheet(file = file, onDismiss = viewModel::dismissInfo)
     }
+    if (showSearchBar) {
+        AlertDialog(
+            onDismissRequest = { showSearchBar = false },
+            title = { Text(stringResource(Res.string.search_action)) },
+            text = {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    placeholder = { Text(stringResource(Res.string.search_hint)) }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showSearchBar = false }) {
+                    Text(stringResource(Res.string.common_done))
+                }
+            },
+            dismissButton = {
+                if (searchQuery.isNotEmpty()) {
+                    TextButton(onClick = { searchQuery = "" }) {
+                        Text(stringResource(Res.string.common_clear))
+                    }
+                }
+            }
+        )
+    }
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -866,7 +911,8 @@ private fun PreviewPage(
     loadLinkMetadata: suspend (String) -> LinkMetadata?,
     playerSession: PlayerSession,
     storedTextScale: Float,
-    onTextScaleChange: (Float) -> Unit
+    onTextScaleChange: (Float) -> Unit,
+    searchQuery: String = ""
 ) {
     // One state for the screen's life: re-creating it on save would leave the gesture writing to a
     // state nothing renders.
@@ -1000,7 +1046,17 @@ private fun PreviewPage(
                 .padding(previewContentPadding())
         ) {
             val linkContext = LocalContext.current
-            if (MimeTypes.isMarkdown(file.mimeType)) {
+            if (searchQuery.isNotBlank()) {
+                SelectionContainer {
+                    Text(
+                        text = highlightMatches(content.text, searchQuery),
+                        style = MaterialTheme.typography.bodySmall
+                            .copy(fontFamily = FontFamily.Monospace)
+                            .copy(color = MaterialTheme.colorScheme.onSurface)
+                            .scaledBy(textScale)
+                    )
+                }
+            } else if (MimeTypes.isMarkdown(file.mimeType)) {
                 MarkdownText(
                     text = content.text,
                     textScale = textScale,
@@ -1066,6 +1122,35 @@ private fun PreviewPage(
 
         is PreviewContent.Failed -> ErrorState(message = stringResource(content.messageRes))
     }
+}
+
+
+private fun highlightMatches(text: String, query: String): androidx.compose.ui.text.AnnotatedString {
+    return buildAnnotatedString {
+        if (query.isBlank()) {
+            append(text)
+            return@buildAnnotatedString
+        }
+        val lower = text.lowercase()
+        val needle = query.lowercase()
+        var i = 0
+        while (i < text.length) {
+            val idx = lower.indexOf(needle, i)
+            if (idx < 0) {
+                append(text.substring(i))
+                break
+            }
+            if (idx > i) append(text.substring(i, idx))
+            withStyle(SpanStyle(background = Color(0xFFFFEB3B), color = Color.Black)) {
+                append(text.substring(idx, idx + needle.length))
+            }
+            i = idx + needle.length
+        }
+    }
+}
+private fun isSearchablePreview(file: DriveFile): Boolean {
+    val mime = file.mimeType
+    return MimeTypes.isPdf(mime) || MimeTypes.isText(mime)
 }
 
 @Composable
