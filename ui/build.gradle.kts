@@ -30,7 +30,6 @@ kotlin {
             dependsOn(commonMain.get())
             dependencies {
                 implementation(libs.archivekodec.io)
-                implementation(libs.markdown.renderer.m3)
             }
         }
         named("androidMain") {
