@@ -63,6 +63,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -78,6 +79,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
@@ -283,6 +286,8 @@ fun PreviewScreen(
     var showOverflow by remember { mutableStateOf(false) }
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var searchMatchCount by remember { mutableStateOf(0) }
+    var searchMatchIndex by remember { mutableStateOf(0) }
 
     val deleteConsentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -465,7 +470,9 @@ fun PreviewScreen(
                         viewModel.savePlaybackPosition(file.id, positionMs, durationMs)
                     },
                     playerSession = playerSession,
-                    searchQuery = searchQuery
+                    searchQuery = searchQuery,
+                    searchMatchIndex = searchMatchIndex,
+                    onSearchMatchCount = { searchMatchCount = it }
                 )
             }
 
@@ -779,6 +786,56 @@ fun PreviewScreen(
                 }
             }
 
+            AnimatedVisibility(
+                visible = showSearchBar && chromeShown,
+                enter = slideInVertically { -it } + fadeIn(),
+                exit = slideOutVertically { -it } + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 72.dp)
+                    .padding(horizontal = 12.dp)
+            ) {
+                Surface(
+                    tonalElevation = 6.dp,
+                    shadowElevation = 4.dp,
+                    shape = MaterialTheme.shapes.large
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = {
+                                searchQuery = it
+                                searchMatchIndex = 0
+                            },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            placeholder = { Text(stringResource(Res.string.search_hint)) }
+                        )
+                        Text(
+                            text = if (searchQuery.isBlank()) "" else if (searchMatchCount == 0) "0" else "${searchMatchIndex + 1}/$searchMatchCount",
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                        IconButton(onClick = {
+                            if (searchMatchCount > 0) searchMatchIndex = (searchMatchIndex - 1 + searchMatchCount) % searchMatchCount
+                        }) { Icon(Icons.Filled.ExpandLess, contentDescription = "Previous") }
+                        IconButton(onClick = {
+                            if (searchMatchCount > 0) searchMatchIndex = (searchMatchIndex + 1) % searchMatchCount
+                        }) { Icon(Icons.Filled.ExpandMore, contentDescription = "Next") }
+                        IconButton(onClick = {
+                            showSearchBar = false
+                            searchQuery = ""
+                            searchMatchCount = 0
+                            searchMatchIndex = 0
+                        }) { Icon(Icons.Outlined.Close, contentDescription = stringResource(Res.string.common_clear)) }
+                    }
+                }
+            }
+
             val showPhotoDock = chromeShown && infoInBottomDock
             AnimatedVisibility(
                 visible = showPhotoDock,
@@ -858,32 +915,7 @@ fun PreviewScreen(
     infoTarget?.let { file ->
         FileInfoSheet(file = file, onDismiss = viewModel::dismissInfo)
     }
-    if (showSearchBar) {
-        AlertDialog(
-            onDismissRequest = { showSearchBar = false },
-            title = { Text(stringResource(Res.string.search_action)) },
-            text = {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    singleLine = true,
-                    placeholder = { Text(stringResource(Res.string.search_hint)) }
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showSearchBar = false }) {
-                    Text(stringResource(Res.string.common_done))
-                }
-            },
-            dismissButton = {
-                if (searchQuery.isNotEmpty()) {
-                    TextButton(onClick = { searchQuery = "" }) {
-                        Text(stringResource(Res.string.common_clear))
-                    }
-                }
-            }
-        )
-    }
+
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -912,7 +944,9 @@ private fun PreviewPage(
     playerSession: PlayerSession,
     storedTextScale: Float,
     onTextScaleChange: (Float) -> Unit,
-    searchQuery: String = ""
+    searchQuery: String = "",
+    searchMatchIndex: Int = 0,
+    onSearchMatchCount: (Int) -> Unit = {}
 ) {
     // One state for the screen's life: re-creating it on save would leave the gesture writing to a
     // state nothing renders.
@@ -1017,6 +1051,9 @@ private fun PreviewPage(
             contentPadding = previewContentPadding(),
             controlsVisible = chromeVisible,
             onTap = { onChromeRequested(!chromeVisible) },
+            searchQuery = searchQuery,
+            searchMatchIndex = searchMatchIndex,
+            onSearchMatchCount = onSearchMatchCount,
             failure = {
                 ErrorState(message = "Couldn't read this document")
             }
@@ -1047,9 +1084,11 @@ private fun PreviewPage(
         ) {
             val linkContext = LocalContext.current
             if (searchQuery.isNotBlank()) {
+                val matchCount = remember(content.text, searchQuery) { countMatches(content.text, searchQuery) }
+                LaunchedEffect(matchCount, searchQuery, file.id) { onSearchMatchCount(matchCount) }
                 SelectionContainer {
                     Text(
-                        text = highlightMatches(content.text, searchQuery),
+                        text = highlightMatches(content.text, searchQuery, searchMatchIndex),
                         style = MaterialTheme.typography.bodySmall
                             .copy(fontFamily = FontFamily.Monospace)
                             .copy(color = MaterialTheme.colorScheme.onSurface)
@@ -1125,7 +1164,22 @@ private fun PreviewPage(
 }
 
 
-private fun highlightMatches(text: String, query: String): androidx.compose.ui.text.AnnotatedString {
+private fun countMatches(text: String, query: String): Int {
+    if (query.isBlank()) return 0
+    val lower = text.lowercase()
+    val needle = query.lowercase()
+    var count = 0
+    var i = 0
+    while (true) {
+        val idx = lower.indexOf(needle, i)
+        if (idx < 0) break
+        count++
+        i = idx + needle.length
+    }
+    return count
+}
+
+private fun highlightMatches(text: String, query: String, currentIndex: Int = 0): androidx.compose.ui.text.AnnotatedString {
     return buildAnnotatedString {
         if (query.isBlank()) {
             append(text)
@@ -1134,6 +1188,7 @@ private fun highlightMatches(text: String, query: String): androidx.compose.ui.t
         val lower = text.lowercase()
         val needle = query.lowercase()
         var i = 0
+        var match = 0
         while (i < text.length) {
             val idx = lower.indexOf(needle, i)
             if (idx < 0) {
@@ -1141,10 +1196,12 @@ private fun highlightMatches(text: String, query: String): androidx.compose.ui.t
                 break
             }
             if (idx > i) append(text.substring(i, idx))
-            withStyle(SpanStyle(background = Color(0xFFFFEB3B), color = Color.Black)) {
+            val bg = if (match == currentIndex) Color(0xFFFF9800) else Color(0xFFFFEB3B)
+            withStyle(SpanStyle(background = bg, color = Color.Black)) {
                 append(text.substring(idx, idx + needle.length))
             }
             i = idx + needle.length
+            match++
         }
     }
 }

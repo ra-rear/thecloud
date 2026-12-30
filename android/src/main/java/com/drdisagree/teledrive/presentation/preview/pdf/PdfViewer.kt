@@ -1,8 +1,11 @@
 package com.drdisagree.teledrive.presentation.preview.pdf
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
@@ -17,29 +20,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.drdisagree.teledrive.presentation.components.LoadingState
 import java.io.File
-import java.io.FileOutputStream
+import java.net.URLEncoder
 import java.util.zip.ZipFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 @Composable
 fun PdfViewer(
@@ -50,6 +50,9 @@ fun PdfViewer(
     onTap: (() -> Unit)? = null,
     fullscreen: Boolean? = null,
     onToggleFullscreen: () -> Unit = {},
+    searchQuery: String = "",
+    searchMatchIndex: Int = 0,
+    onSearchMatchCount: (Int) -> Unit = {},
     failure: @Composable () -> Unit
 ) {
     val file = remember(path) { File(path) }
@@ -57,70 +60,98 @@ fun PdfViewer(
     if (isEpub) {
         EpubViewer(file = file, modifier = modifier, contentPadding = contentPadding, onTap = onTap, failure = failure)
     } else {
-        AndroidPdfViewer(file = file, modifier = modifier, contentPadding = contentPadding, onTap = onTap, failure = failure)
+        PdfJsViewer(
+            file = file,
+            modifier = modifier,
+            contentPadding = contentPadding,
+            onTap = onTap,
+            searchQuery = searchQuery,
+            searchMatchIndex = searchMatchIndex,
+            onSearchMatchCount = onSearchMatchCount,
+            failure = failure
+        )
     }
 }
 
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun AndroidPdfViewer(
+private fun PdfJsViewer(
     file: File,
     modifier: Modifier,
     contentPadding: PaddingValues,
     onTap: (() -> Unit)?,
+    searchQuery: String,
+    searchMatchIndex: Int,
+    onSearchMatchCount: (Int) -> Unit,
     failure: @Composable () -> Unit
 ) {
-    val pages by produceState<List<Bitmap>?>(initialValue = null, file.path) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { renderPdfPages(file) }.getOrNull()
-        }
-    }
-    val current = pages
-    when {
-        current == null -> LoadingState(modifier)
-        current.isEmpty() -> failure()
-        else -> {
-            LazyColumn(
-                modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
-                contentPadding = contentPadding,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                itemsIndexed(current) { index, bitmap ->
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = "Page ${index + 1}",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pointerInput(onTap) {
-                                detectTapGestures(onTap = { onTap?.invoke() })
-                            },
-                        contentScale = ContentScale.FillWidth
-                    )
-                }
-            }
-        }
-    }
-}
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var loaded by remember(file.path) { mutableStateOf(false) }
+    var lastQuery by remember(file.path) { mutableStateOf<String?>(null) }
+    var lastIndex by remember(file.path) { mutableStateOf(-1) }
 
-private fun renderPdfPages(file: File, maxPages: Int = 60): List<Bitmap> {
-    val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-    fd.use {
-        val renderer = PdfRenderer(it)
-        renderer.use { r ->
-            val count = minOf(r.pageCount, maxPages)
-            val out = ArrayList<Bitmap>(count)
-            for (i in 0 until count) {
-                val page = r.openPage(i)
-                page.use { p ->
-                    val width = (p.width * 2).coerceAtLeast(800)
-                    val height = (p.height * width / p.width.coerceAtLeast(1)).coerceAtLeast(1)
-                    val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                    bmp.eraseColor(android.graphics.Color.WHITE)
-                    p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    out.add(bmp)
+    Box(modifier = modifier.fillMaxSize().padding(contentPadding)) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { context ->
+                WebView(context).apply {
+                    settings.javaScriptEnabled = true
+                    settings.allowFileAccess = true
+                    @Suppress("DEPRECATION")
+                    settings.allowFileAccessFromFileURLs = true
+                    @Suppress("DEPRECATION")
+                    settings.allowUniversalAccessFromFileURLs = true
+                    settings.domStorageEnabled = false
+                    webChromeClient = WebChromeClient()
+                    addJavascriptInterface(object {
+                        @JavascriptInterface
+                        fun onSearchResult(payload: String) {
+                            runCatching {
+                                val obj = JSONObject(payload)
+                                val count = obj.optInt("count", 0)
+                                post { onSearchMatchCount(count) }
+                            }
+                        }
+                    }, "Android")
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            loaded = true
+                        }
+                    }
+                    val encoded = URLEncoder.encode(file.absolutePath, "UTF-8")
+                    loadUrl("file:///android_asset/pdfjs/viewer.html?file=file://$encoded")
+                    webView = this
                 }
+            },
+            update = { wv ->
+                webView = wv
             }
-            return out
+        )
+    }
+
+    LaunchedEffect(webView, loaded, searchQuery) {
+        val wv = webView ?: return@LaunchedEffect
+        if (!loaded) return@LaunchedEffect
+        if (searchQuery != lastQuery) {
+            lastQuery = searchQuery
+            lastIndex = -1
+            val q = JSONObject.quote(searchQuery)
+            wv.evaluateJavascript("window.findText($q)", null)
         }
+    }
+
+    LaunchedEffect(webView, loaded, searchMatchIndex, searchQuery) {
+        val wv = webView ?: return@LaunchedEffect
+        if (!loaded || searchQuery.isBlank()) return@LaunchedEffect
+        if (lastIndex == -1) {
+            lastIndex = searchMatchIndex
+            return@LaunchedEffect
+        }
+        if (searchMatchIndex == lastIndex) return@LaunchedEffect
+        val forward = searchMatchIndex > lastIndex
+        lastIndex = searchMatchIndex
+        val fn = if (forward) "window.findNext()" else "window.findPrev()"
+        wv.evaluateJavascript(fn, null)
     }
 }
 
@@ -148,7 +179,6 @@ private fun EpubViewer(
                         settings.allowFileAccess = false
                         webViewClient = WebViewClient()
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        setOnClickListener { onTap?.invoke() }
                     }
                 },
                 update = { webView ->
