@@ -102,6 +102,11 @@ private fun PdfJsViewer(
                     @Suppress("DEPRECATION")
                     settings.allowUniversalAccessFromFileURLs = true
                     settings.domStorageEnabled = false
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    settings.setSupportZoom(true)
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = false
                     webChromeClient = WebChromeClient()
                     addJavascriptInterface(object {
                         @JavascriptInterface
