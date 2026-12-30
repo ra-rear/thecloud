@@ -123,8 +123,9 @@ private fun PdfJsViewer(
                             loaded = true
                         }
                     }
-                    val encoded = URLEncoder.encode(file.absolutePath, "UTF-8")
-                    loadUrl("file:///android_asset/pdfjs/viewer.html?file=file://$encoded")
+                    val fileUrl = android.net.Uri.fromFile(file).toString()
+                    val encoded = android.net.Uri.encode(fileUrl, ":/?#[]@!$&\'()*+,;=-._~%")
+                    loadUrl("file:///android_asset/pdfjs/viewer.html?file=$encoded")
                     webView = this
                 }
             },
