@@ -20,11 +20,13 @@
 <div id="status">Loading...</div>
 <script src="pdf.min.js"></script>
 <script>
+window.onerror = function(msg){ var s=document.getElementById('status'); if(s) s.textContent='Error: '+msg; };
 const params = new URLSearchParams(location.search);
 const file = params.get('file');
 const wrap = document.getElementById('wrap');
 const status = document.getElementById('status');
-pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
+pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+// disable worker for WebView compatibility
 let pdfDoc = null;
 let matches = [];
 let current = -1;
@@ -38,7 +40,8 @@ function report() {
 
 async function render() {
   try {
-    pdfDoc = await pdfjsLib.getDocument(file).promise;
+    if (typeof pdfjsLib === 'undefined') { status.textContent = 'PDF engine not loaded'; return; }
+    pdfDoc = await pdfjsLib.getDocument({url: file, disableWorker: true}).promise;
     status.textContent = pdfDoc.numPages + ' pages';
     const containerWidth = Math.max(window.innerWidth || document.documentElement.clientWidth || 360, 320) - 16;
     for (let i=1;i<=pdfDoc.numPages;i++) {
@@ -80,7 +83,7 @@ async function render() {
     }
     report();
   } catch(e) {
-    status.textContent = 'Failed to open PDF';
+    status.textContent = 'Failed to open PDF: ' + (e && e.message ? e.message : e);
     console.error(e);
   }
 }
