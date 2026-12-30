@@ -122,10 +122,44 @@ private fun PdfJsViewer(
                         override fun onPageFinished(view: WebView?, url: String?) {
                             loaded = true
                         }
+                        override fun shouldInterceptRequest(
+                            view: WebView?,
+                            request: android.webkit.WebResourceRequest?
+                        ): android.webkit.WebResourceResponse? {
+                            val uri = request?.url ?: return super.shouldInterceptRequest(view, request)
+                            val url = uri.toString()
+                            return runCatching {
+                                when {
+                                    url.startsWith("https://localfile/pdfjs/") -> {
+                                        val name = url.removePrefix("https://localfile/pdfjs/")
+                                        val stream = context.assets.open("pdfjs/$name")
+                                        val mime = when {
+                                            name.endsWith(".js") -> "application/javascript"
+                                            name.endsWith(".html") -> "text/html"
+                                            name.endsWith(".txt") -> "text/plain"
+                                            else -> "application/octet-stream"
+                                        }
+                                        android.webkit.WebResourceResponse(mime, "utf-8", stream)
+                                    }
+                                    url.startsWith("https://localfile/file?path=") -> {
+                                        val path = uri.getQueryParameter("path") ?: return@runCatching null
+                                        val f = File(path)
+                                        if (!f.exists()) return@runCatching null
+                                        android.webkit.WebResourceResponse("application/pdf", null, f.inputStream())
+                                    }
+                                    else -> null
+                                }
+                            }.getOrNull() ?: super.shouldInterceptRequest(view, request)
+                        }
                     }
-                    val fileUrl = android.net.Uri.fromFile(file).toString()
-                    val encoded = android.net.Uri.encode(fileUrl, ":/?#[]@!$&\'()*+,;=-._~%")
-                    loadUrl("file:///android_asset/pdfjs/viewer.html?file=$encoded")
+                    val html = context.assets.open("pdfjs/viewer.html").bufferedReader().readText()
+                    val encodedPath = android.net.Uri.encode(file.absolutePath)
+                    val docUrl = "https://localfile/file?path=$encodedPath"
+                    val finalHtml = html.replace(
+                        "const file = params.get('file');",
+                        "const file = ${org.json.JSONObject.quote(docUrl)};"
+                    )
+                    loadDataWithBaseURL("https://localfile/pdfjs/viewer.html", finalHtml, "text/html", "utf-8", null)
                     webView = this
                 }
             },
