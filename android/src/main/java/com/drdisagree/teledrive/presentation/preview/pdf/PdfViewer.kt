@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,7 +56,7 @@ fun PdfViewer(
     if (isEpub) {
         EpubViewer(file = file, modifier = modifier, contentPadding = contentPadding, onTap = onTap, failure = failure)
     } else {
-        AndroidPdfViewer(file = file, modifier = modifier, contentPadding = contentPadding, onTap = onTap, searchQuery = searchQuery, onSearchMatchCount = onSearchMatchCount, failure = failure)
+        AndroidPdfViewer(file = file, modifier = modifier, contentPadding = contentPadding, onTap = onTap, searchQuery = searchQuery, searchMatchIndex = searchMatchIndex, onSearchMatchCount = onSearchMatchCount, failure = failure)
     }
 }
 
@@ -65,6 +67,7 @@ private fun AndroidPdfViewer(
     contentPadding: PaddingValues,
     onTap: (() -> Unit)?,
     searchQuery: String,
+    searchMatchIndex: Int,
     onSearchMatchCount: (Int) -> Unit,
     failure: @Composable () -> Unit
 ) {
@@ -73,12 +76,46 @@ private fun AndroidPdfViewer(
             runCatching { renderPdfPages(file) }.getOrNull()
         }
     }
+    val pageTexts by produceState<List<PdfPageText>>(initialValue = emptyList(), file.path) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { extractPdfPages(file.absolutePath) }.getOrDefault(emptyList())
+        }
+    }
+    val listState = rememberLazyListState()
+    val matchPages = remember(searchQuery, pageTexts) {
+        if (searchQuery.isBlank()) emptyList() else {
+            val q = searchQuery.lowercase()
+            val out = mutableListOf<Int>()
+            pageTexts.forEachIndexed { idx, p ->
+                var from = 0
+                val lower = p.text.lowercase()
+                while (true) {
+                    val found = lower.indexOf(q, from)
+                    if (found < 0) break
+                    out.add(idx)
+                    from = found + q.length
+                }
+            }
+            out
+        }
+    }
+    LaunchedEffect(searchQuery, matchPages.size) {
+        onSearchMatchCount(matchPages.size)
+    }
+    LaunchedEffect(searchQuery, searchMatchIndex, matchPages) {
+        if (matchPages.isNotEmpty()) {
+            val idx = ((searchMatchIndex % matchPages.size) + matchPages.size) % matchPages.size
+            runCatching { listState.animateScrollToItem(matchPages[idx].coerceAtLeast(0)) }
+        }
+    }
+
     val current = pages
     when {
         current == null -> LoadingState(modifier)
         current.isEmpty() -> failure()
         else -> {
             LazyColumn(
+                state = listState,
                 modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
                 contentPadding = contentPadding,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
