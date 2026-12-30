@@ -1,41 +1,32 @@
 package com.drdisagree.teledrive.presentation.preview.pdf
 
-import android.graphics.Bitmap
-import android.graphics.pdf.PdfRenderer
-import android.os.ParcelFileDescriptor
+import android.annotation.SuppressLint
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.drdisagree.teledrive.presentation.components.LoadingState
 import java.io.File
+import java.io.FileInputStream
 import java.util.zip.ZipFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 @Composable
 fun PdfViewer(
@@ -54,109 +45,135 @@ fun PdfViewer(
     val file = remember(path) { File(path) }
     val isEpub = remember(path) { path.lowercase().endsWith(".epub") }
     if (isEpub) {
-        EpubViewer(file = file, modifier = modifier, contentPadding = contentPadding, onTap = onTap, failure = failure)
+        EpubViewer(file = file, modifier = modifier, contentPadding = contentPadding, failure = failure)
     } else {
-        AndroidPdfViewer(file = file, modifier = modifier, contentPadding = contentPadding, onTap = onTap, searchQuery = searchQuery, searchMatchIndex = searchMatchIndex, onSearchMatchCount = onSearchMatchCount, failure = failure)
+        PdfJsViewer(
+            file = file,
+            modifier = modifier,
+            contentPadding = contentPadding,
+            searchQuery = searchQuery,
+            searchMatchIndex = searchMatchIndex,
+            onSearchMatchCount = onSearchMatchCount
+        )
     }
 }
 
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun AndroidPdfViewer(
+private fun PdfJsViewer(
     file: File,
     modifier: Modifier,
     contentPadding: PaddingValues,
-    onTap: (() -> Unit)?,
     searchQuery: String,
     searchMatchIndex: Int,
-    onSearchMatchCount: (Int) -> Unit,
-    failure: @Composable () -> Unit
+    onSearchMatchCount: (Int) -> Unit
 ) {
-    val pages by produceState<List<Bitmap>?>(initialValue = null, file.path) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { renderPdfPages(file) }.getOrNull()
-        }
-    }
-    val pageTexts by produceState<List<PdfPageText>>(initialValue = emptyList(), file.path) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { extractPdfPages(file.absolutePath) }.getOrDefault(emptyList())
-        }
-    }
-    val listState = rememberLazyListState()
-    val matchPages = remember(searchQuery, pageTexts) {
-        if (searchQuery.isBlank()) emptyList() else {
-            val q = searchQuery.lowercase()
-            val out = mutableListOf<Int>()
-            pageTexts.forEachIndexed { idx, p ->
-                var from = 0
-                val lower = p.text.lowercase()
-                while (true) {
-                    val found = lower.indexOf(q, from)
-                    if (found < 0) break
-                    out.add(idx)
-                    from = found + q.length
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var loaded by remember(file.path) { mutableStateOf(false) }
+    var lastQuery by remember(file.path) { mutableStateOf<String?>(null) }
+    var lastIndex by remember(file.path) { mutableStateOf(-1) }
+
+    Box(modifier = modifier.fillMaxSize().padding(contentPadding)) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { context ->
+                WebView(context).apply {
+                    settings.javaScriptEnabled = true
+                    settings.allowFileAccess = false
+                    settings.domStorageEnabled = false
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    settings.setSupportZoom(true)
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = false
+                    webChromeClient = WebChromeClient()
+                    addJavascriptInterface(object {
+                        @JavascriptInterface
+                        fun onSearchResult(payload: String) {
+                            runCatching {
+                                val obj = JSONObject(payload)
+                                val count = obj.optInt("count", 0)
+                                post { onSearchMatchCount(count) }
+                            }
+                        }
+                    }, "Android")
+
+                    val docUrl = "https://localfile/file?path=" + android.net.Uri.encode(file.absolutePath)
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            if (url?.contains("viewer.html") == true) loaded = true
+                        }
+
+                        override fun shouldInterceptRequest(
+                            view: WebView?,
+                            request: WebResourceRequest?
+                        ): WebResourceResponse? {
+                            val uri = request?.url ?: return super.shouldInterceptRequest(view, request)
+                            val url = uri.toString()
+                            return runCatching {
+                                when {
+                                    url.startsWith("https://localfile/pdfjs/viewer.html") -> {
+                                        val html = context.assets.open("pdfjs/viewer.html").bufferedReader().readText()
+                                        val finalHtml = html.replace(
+                                            "const file = params.get('file');",
+                                            "const file = ${JSONObject.quote(docUrl)};"
+                                        )
+                                        WebResourceResponse("text/html", "utf-8", finalHtml.byteInputStream())
+                                    }
+                                    url.startsWith("https://localfile/pdfjs/") -> {
+                                        val name = url.substringAfter("https://localfile/pdfjs/").substringBefore("?")
+                                        val stream = context.assets.open("pdfjs/$name")
+                                        val mime = when {
+                                            name.endsWith(".js") -> "application/javascript"
+                                            name.endsWith(".css") -> "text/css"
+                                            name.endsWith(".map") -> "application/json"
+                                            name.endsWith(".txt") -> "text/plain"
+                                            else -> "application/octet-stream"
+                                        }
+                                        WebResourceResponse(mime, "utf-8", stream)
+                                    }
+                                    url.startsWith("https://localfile/file") -> {
+                                        val p = uri.getQueryParameter("path") ?: return@runCatching null
+                                        val f = File(p)
+                                        if (!f.exists()) return@runCatching null
+                                        WebResourceResponse("application/pdf", null, FileInputStream(f))
+                                    }
+                                    else -> null
+                                }
+                            }.getOrNull() ?: super.shouldInterceptRequest(view, request)
+                        }
+                    }
+                    loadUrl("https://localfile/pdfjs/viewer.html")
+                    webView = this
                 }
-            }
-            out
-        }
+            },
+            update = { wv -> webView = wv }
+        )
     }
-    LaunchedEffect(searchQuery, matchPages.size) {
-        onSearchMatchCount(matchPages.size)
-    }
-    LaunchedEffect(searchQuery, searchMatchIndex, matchPages) {
-        if (matchPages.isNotEmpty()) {
-            val idx = ((searchMatchIndex % matchPages.size) + matchPages.size) % matchPages.size
-            runCatching { listState.animateScrollToItem(matchPages[idx].coerceAtLeast(0)) }
+
+    LaunchedEffect(webView, loaded, searchQuery) {
+        val wv = webView ?: return@LaunchedEffect
+        if (!loaded) return@LaunchedEffect
+        if (searchQuery != lastQuery) {
+            lastQuery = searchQuery
+            lastIndex = -1
+            val q = JSONObject.quote(searchQuery)
+            wv.evaluateJavascript("window.findText($q)", null)
         }
     }
 
-    val current = pages
-    when {
-        current == null -> LoadingState(modifier)
-        current.isEmpty() -> failure()
-        else -> {
-            LazyColumn(
-                state = listState,
-                modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
-                contentPadding = contentPadding,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                itemsIndexed(current) { index, bitmap ->
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = "Page ${index + 1}",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pointerInput(onTap) {
-                                detectTapGestures(onTap = { onTap?.invoke() })
-                            },
-                        contentScale = ContentScale.FillWidth
-                    )
-                }
-            }
+    LaunchedEffect(webView, loaded, searchMatchIndex, searchQuery) {
+        val wv = webView ?: return@LaunchedEffect
+        if (!loaded || searchQuery.isBlank()) return@LaunchedEffect
+        if (lastIndex == -1) {
+            lastIndex = searchMatchIndex
+            return@LaunchedEffect
         }
-    }
-}
-
-private fun renderPdfPages(file: File, maxPages: Int = 60): List<Bitmap> {
-    val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-    fd.use {
-        val renderer = PdfRenderer(it)
-        renderer.use { r ->
-            val count = minOf(r.pageCount, maxPages)
-            val out = ArrayList<Bitmap>(count)
-            for (i in 0 until count) {
-                val page = r.openPage(i)
-                page.use { p ->
-                    val width = (p.width * 2).coerceAtLeast(800)
-                    val height = (p.height * width / p.width.coerceAtLeast(1)).coerceAtLeast(1)
-                    val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                    bmp.eraseColor(android.graphics.Color.WHITE)
-                    p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    out.add(bmp)
-                }
-            }
-            return out
-        }
+        if (searchMatchIndex == lastIndex) return@LaunchedEffect
+        val forward = searchMatchIndex > lastIndex
+        lastIndex = searchMatchIndex
+        val fn = if (forward) "window.findNext()" else "window.findPrev()"
+        wv.evaluateJavascript(fn, null)
     }
 }
 
@@ -165,7 +182,6 @@ private fun EpubViewer(
     file: File,
     modifier: Modifier,
     contentPadding: PaddingValues,
-    onTap: (() -> Unit)?,
     failure: @Composable () -> Unit
 ) {
     val html by produceState<String?>(initialValue = null, file.path) {
