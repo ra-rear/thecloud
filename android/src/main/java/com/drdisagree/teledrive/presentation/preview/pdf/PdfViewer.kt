@@ -113,7 +113,7 @@ private fun PdfJsViewer(
                             return runCatching {
                                 when {
                                     url.startsWith("https://localfile/pdfjs/viewer.html") -> {
-                                        val html = context.assets.open("pdfjs/viewer.html").bufferedReader().readText()
+                                        val html = context.assets.open("pdfjs/viewer_inline.html").bufferedReader().readText()
                                         val finalHtml = html.replace(
                                             "const file = params.get('file');",
                                             "const file = ${JSONObject.quote(docUrl)};"
