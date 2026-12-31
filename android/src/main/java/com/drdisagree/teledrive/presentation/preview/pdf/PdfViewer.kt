@@ -8,7 +8,10 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,10 +22,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
@@ -69,20 +75,47 @@ private fun AndroidPdfViewer(
         current == null -> LoadingState(modifier)
         current.isEmpty() -> failure()
         else -> {
-            LazyColumn(
-                modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
-                contentPadding = contentPadding,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            var scale by remember { mutableFloatStateOf(1f) }
+            var offsetX by remember { mutableFloatStateOf(0f) }
+            var offsetY by remember { mutableFloatStateOf(0f) }
+            val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+                scale = (scale * zoomChange).coerceIn(1f, 4f)
+                if (scale > 1f) {
+                    offsetX += panChange.x
+                    offsetY += panChange.y
+                } else {
+                    offsetX = 0f
+                    offsetY = 0f
+                }
+            }
+            Box(
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .transformable(state = transformState)
             ) {
-                itemsIndexed(current) { index, bitmap ->
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = "Page ${index + 1}",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pointerInput(onTap) { detectTapGestures(onTap = { onTap?.invoke() }) },
-                        contentScale = ContentScale.FillWidth
-                    )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offsetX
+                            translationY = offsetY
+                        },
+                    contentPadding = contentPadding,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(current) { index, bitmap ->
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = "Page ${index + 1}",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .pointerInput(onTap) { detectTapGestures(onTap = { onTap?.invoke() }) },
+                            contentScale = ContentScale.FillWidth
+                        )
+                    }
                 }
             }
         }
