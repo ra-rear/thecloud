@@ -7,7 +7,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,23 +16,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.drdisagree.teledrive.presentation.components.LoadingState
@@ -51,9 +42,6 @@ fun PdfViewer(
     onTap: (() -> Unit)? = null,
     fullscreen: Boolean? = null,
     onToggleFullscreen: () -> Unit = {},
-    searchQuery: String = "",
-    searchMatchIndex: Int = 0,
-    onSearchMatchCount: (Int) -> Unit = {},
     failure: @Composable () -> Unit
 ) {
     val file = remember(path) { File(path) }
@@ -61,7 +49,7 @@ fun PdfViewer(
     if (isEpub) {
         EpubViewer(file = file, modifier = modifier, contentPadding = contentPadding, onTap = onTap, failure = failure)
     } else {
-        AndroidPdfViewer(file = file, modifier = modifier, contentPadding = contentPadding, onTap = onTap, searchQuery = searchQuery, searchMatchIndex = searchMatchIndex, onSearchMatchCount = onSearchMatchCount, failure = failure)
+        AndroidPdfViewer(file = file, modifier = modifier, contentPadding = contentPadding, onTap = onTap, failure = failure)
     }
 }
 
@@ -71,112 +59,32 @@ private fun AndroidPdfViewer(
     modifier: Modifier,
     contentPadding: PaddingValues,
     onTap: (() -> Unit)?,
-    searchQuery: String,
-    searchMatchIndex: Int,
-    onSearchMatchCount: (Int) -> Unit,
     failure: @Composable () -> Unit
 ) {
     val pages by produceState<List<Bitmap>?>(initialValue = null, file.path) {
         value = withContext(Dispatchers.IO) { runCatching { renderPdfPages(file) }.getOrNull() }
     }
-    val pageTexts by produceState<List<PdfPageText>>(initialValue = emptyList(), file.path) {
-        value = withContext(Dispatchers.IO) { runCatching { extractPdfPages(file.absolutePath) }.getOrDefault(emptyList()) }
-    }
-    val listState = rememberLazyListState()
-    val matchPages = remember(searchQuery, pageTexts) {
-        if (searchQuery.isBlank()) emptyList() else {
-            val q = searchQuery.lowercase()
-            val out = mutableListOf<Int>()
-            pageTexts.forEachIndexed { idx, p ->
-                var from = 0
-                val lower = p.text.lowercase()
-                while (true) {
-                    val found = lower.indexOf(q, from)
-                    if (found < 0) break
-                    out.add(idx)
-                    from = found + q.length
-                }
-            }
-            out
-        }
-    }
-    val currentMatchPage = if (matchPages.isNotEmpty()) matchPages[((searchMatchIndex % matchPages.size) + matchPages.size) % matchPages.size] else -1
-
-    LaunchedEffect(searchQuery, matchPages.size) { onSearchMatchCount(matchPages.size) }
-    LaunchedEffect(searchQuery, searchMatchIndex, matchPages) {
-        if (matchPages.isNotEmpty()) {
-            val idx = ((searchMatchIndex % matchPages.size) + matchPages.size) % matchPages.size
-            runCatching { listState.animateScrollToItem(matchPages[idx].coerceAtLeast(0)) }
-        }
-    }
-
     val current = pages
     when {
         current == null -> LoadingState(modifier)
         current.isEmpty() -> failure()
         else -> {
             LazyColumn(
-                state = listState,
                 modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
                 contentPadding = contentPadding,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 itemsIndexed(current) { index, bitmap ->
-                    val pageText = pageTexts.getOrNull(index)?.text.orEmpty()
-                    val hasMatch = searchQuery.isNotBlank() && pageText.contains(searchQuery, ignoreCase = true)
-                    val isCurrent = index == currentMatchPage
-                    Column(
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "Page ${index + 1}",
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(
-                                if (isCurrent) Modifier.border(2.dp, Color(0xFFFF9800))
-                                else if (hasMatch) Modifier.border(1.dp, Color(0xFFFFEB3B))
-                                else Modifier
-                            )
-                    ) {
-                        Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = "Page ${index + 1}",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .pointerInput(onTap) { detectTapGestures(onTap = { onTap?.invoke() }) },
-                            contentScale = ContentScale.FillWidth
-                        )
-                        if (searchQuery.isNotBlank() && hasMatch) {
-                            Text(
-                                text = snippetAnnotated(pageText, searchQuery),
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(Color(0xFFFFFDE7))
-                                    .padding(8.dp)
-                            )
-                        }
-                    }
+                            .pointerInput(onTap) { detectTapGestures(onTap = { onTap?.invoke() }) },
+                        contentScale = ContentScale.FillWidth
+                    )
                 }
             }
-        }
-    }
-}
-
-private fun snippetAnnotated(text: String, query: String): androidx.compose.ui.text.AnnotatedString {
-    val lower = text.lowercase()
-    val q = query.lowercase()
-    val pos = lower.indexOf(q).takeIf { it >= 0 } ?: 0
-    val start = (pos - 60).coerceAtLeast(0)
-    val end = (pos + q.length + 120).coerceAtMost(text.length)
-    val snippet = (if (start > 0) "…" else "") + text.substring(start, end) + (if (end < text.length) "…" else "")
-    return buildAnnotatedString {
-        val sLower = snippet.lowercase()
-        var i = 0
-        while (i < snippet.length) {
-            val idx = sLower.indexOf(q, i)
-            if (idx < 0) { append(snippet.substring(i)); break }
-            if (idx > i) append(snippet.substring(i, idx))
-            withStyle(SpanStyle(background = Color(0xFFFFEB3B), color = Color.Black, fontWeight = FontWeight.SemiBold)) {
-                append(snippet.substring(idx, idx + q.length))
-            }
-            i = idx + q.length
         }
     }
 }
