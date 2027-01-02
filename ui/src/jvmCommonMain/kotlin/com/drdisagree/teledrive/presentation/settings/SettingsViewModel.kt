@@ -136,14 +136,14 @@ class SettingsViewModel(
             ) {
                 transferScheduler.rekick(current.allowMeteredTransfers)
             }
-            backupRepository.syncActiveSessionWithSelection()
+            backupRepository.syncActiveSessionsWithSelection()
             rescheduleWork()
         }
     }
 
     private suspend fun scanForNewBackupWork() {
         when (val result = backupRepository.startBackup(BackupTrigger.MANUAL)) {
-            is AppResult.Success -> result.value?.let {
+            is AppResult.Success -> if (result.value.isNotEmpty()) {
                 _messages.tryEmit(UiText.Resource(Res.string.message_backing_up_new_folder))
             }
 
@@ -192,7 +192,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             val chatId = settingsRepository.preferences.first().storageChatId ?: return@launch
             channelRepository.setBackupFolderPaused(chatId, path, paused)
-            backupRepository.syncActiveSessionWithSelection()
+            backupRepository.syncActiveSessionsWithSelection()
             rescheduleWork()
             if (!paused) scanForNewBackupWork()
         }
@@ -205,7 +205,7 @@ class SettingsViewModel(
             val after = transform(before)
             if (after == before) return@launch
             channelRepository.setBackupFolders(chatId, after)
-            backupRepository.syncActiveSessionWithSelection()
+            backupRepository.syncActiveSessionsWithSelection()
             rescheduleWork()
             if ((after - before).isNotEmpty()) scanForNewBackupWork()
         }

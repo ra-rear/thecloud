@@ -68,7 +68,8 @@ class AccountRepository(
                                 displayName = displayName,
                                 avatarPath = avatarPath,
                                 androidId = obj.optString("androidId", ""),
-                                masterToken = obj.optString("masterToken", "")
+                                masterToken = obj.optString("masterToken", ""),
+                                backupPaused = obj.optBoolean("backupPaused", false)
                             )
                         )
                     } catch (itemErr: Exception) {
@@ -202,7 +203,8 @@ class AccountRepository(
             val existing = current[index]
             current[index] = account.copy(
                 displayName = existing.displayName ?: account.displayName,
-                avatarPath = existing.avatarPath ?: account.avatarPath
+                avatarPath = existing.avatarPath ?: account.avatarPath,
+                backupPaused = existing.backupPaused
             )
         } else {
             current.add(account)
@@ -236,6 +238,15 @@ class AccountRepository(
         persist(current, _selectedAccount.value?.email)
     }
 
+    fun setBackupPaused(email: String, paused: Boolean) = synchronized(stateLock) {
+        val current = _accounts.value.map {
+            if (it.email.equals(email, ignoreCase = true)) {
+                it.copy(backupPaused = paused)
+            } else it
+        }
+        persist(current, _selectedAccount.value?.email)
+    }
+
     fun removeAccount(email: String) {
         authClient.invalidateCache(email)
         synchronized(stateLock) {
@@ -259,6 +270,7 @@ class AccountRepository(
             obj.put("avatarPath", acc.avatarPath ?: JSONObject.NULL)
             obj.put("androidId", acc.androidId)
             obj.put("masterToken", acc.masterToken)
+            obj.put("backupPaused", acc.backupPaused)
             array.put(obj)
         }
         prefs.edit()

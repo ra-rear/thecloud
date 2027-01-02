@@ -89,7 +89,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drdisagree.teledrive.core.telegram.TelegramConnectionState
-import com.drdisagree.teledrive.domain.model.AppLanguage
+import com.drdisagree.teledrive.domain.model.AutoDownload
 import com.drdisagree.teledrive.domain.model.AppTheme
 import com.drdisagree.teledrive.domain.model.LauncherIcon
 import com.drdisagree.teledrive.domain.model.LayoutDensity
@@ -133,15 +133,6 @@ import com.drdisagree.teledrive.resources.common_back
 import com.drdisagree.teledrive.resources.common_clear
 import com.drdisagree.teledrive.resources.common_free_space
 import com.drdisagree.teledrive.resources.common_storage_channels
-import com.drdisagree.teledrive.resources.language_chinese
-import com.drdisagree.teledrive.resources.language_english
-import com.drdisagree.teledrive.resources.language_indonesian
-import com.drdisagree.teledrive.resources.language_italian
-import com.drdisagree.teledrive.resources.language_labels
-import com.drdisagree.teledrive.resources.language_portuguese_br
-import com.drdisagree.teledrive.resources.language_russian
-import com.drdisagree.teledrive.resources.language_spanish
-import com.drdisagree.teledrive.resources.language_system
 import com.drdisagree.teledrive.resources.launcher_icon_labels
 import com.drdisagree.teledrive.resources.lock_timeout_labels
 import com.drdisagree.teledrive.resources.rebuild_indexed_files
@@ -153,6 +144,10 @@ import com.drdisagree.teledrive.resources.settings_color_style_system
 import com.drdisagree.teledrive.resources.settings_app_lock
 import com.drdisagree.teledrive.resources.settings_archived_shortcut
 import com.drdisagree.teledrive.resources.settings_auto_clear_trash
+import com.drdisagree.teledrive.resources.settings_auto_download
+import com.drdisagree.teledrive.resources.settings_auto_download_no_limit
+import com.drdisagree.teledrive.resources.settings_auto_download_off
+import com.drdisagree.teledrive.resources.settings_auto_download_wifi_only
 import com.drdisagree.teledrive.resources.settings_auto_lock
 import com.drdisagree.teledrive.resources.settings_automatic_backup
 import com.drdisagree.teledrive.resources.settings_back_new_files_instantly
@@ -216,7 +211,6 @@ import com.drdisagree.teledrive.resources.settings_keep_folder_structure_summary
 import com.drdisagree.teledrive.resources.settings_key_backup_check_failed
 import com.drdisagree.teledrive.resources.settings_key_backup_stored
 import com.drdisagree.teledrive.resources.settings_key_on_device
-import com.drdisagree.teledrive.resources.settings_language
 import com.drdisagree.teledrive.resources.settings_liquid_glass
 import com.drdisagree.teledrive.resources.settings_liquid_glass_summary
 import com.drdisagree.teledrive.resources.settings_link_previews
@@ -793,6 +787,7 @@ private fun StorageSection(
     val prefs = state.preferences
     val reclaimable by viewModel.reclaimableBytes.collectAsStateWithLifecycle()
     var showTrashDialog by remember { mutableStateOf(false) }
+    var showAutoDownloadDialog by remember { mutableStateOf(false) }
     var confirmFreeUpSpace by remember { mutableStateOf(false) }
     var confirmClearThumbnails by remember { mutableStateOf(false) }
 
@@ -823,6 +818,19 @@ private fun StorageSection(
                 viewModel.freeUpSpace()
             },
             onDismiss = { confirmFreeUpSpace = false }
+        )
+    }
+
+    if (showAutoDownloadDialog) {
+        ChoiceDialog(
+            title = stringResource(Res.string.settings_auto_download),
+            options = autoDownloadOptions.map { it to autoDownloadLabel(it) },
+            selected = prefs.autoDownloadLimitMb,
+            onSelect = { limit ->
+                showAutoDownloadDialog = false
+                viewModel.update { it.copy(autoDownloadLimitMb = limit) }
+            },
+            onDismiss = { showAutoDownloadDialog = false }
         )
     }
 
@@ -873,6 +881,24 @@ private fun StorageSection(
                 checked = prefs.keepFolderStructure,
                 onChange = { value ->
                     viewModel.update { it.copy(keepFolderStructure = value) }
+                }
+            )
+        }
+        add {
+            SettingsClickRow(
+                icon = Icons.Outlined.Download,
+                title = stringResource(Res.string.settings_auto_download),
+                subtitle = autoDownloadLabel(prefs.autoDownloadLimitMb),
+                onClick = { showAutoDownloadDialog = true }
+            )
+        }
+        add(visible = prefs.autoDownloadLimitMb != AutoDownload.OFF) {
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Wifi,
+                title = stringResource(Res.string.settings_auto_download_wifi_only),
+                checked = prefs.autoDownloadWifiOnly,
+                onChange = { value ->
+                    viewModel.update { it.copy(autoDownloadWifiOnly = value) }
                 }
             )
         }
@@ -1416,6 +1442,17 @@ private val lockTimeoutOptions = listOf(0, 1, 5, 10, 15, 30)
 @Composable
 private fun lockTimeoutLabel(minutes: Int): String =
     labelFor(Res.array.lock_timeout_labels, lockTimeoutOptions, minutes) { "$it min" }
+
+private val autoDownloadOptions = listOf(
+    AutoDownload.OFF, 5, 10, 25, 50, 100, AutoDownload.NO_LIMIT
+)
+
+@Composable
+private fun autoDownloadLabel(mb: Int): String = when (mb) {
+    AutoDownload.OFF -> stringResource(Res.string.settings_auto_download_off)
+    AutoDownload.NO_LIMIT -> stringResource(Res.string.settings_auto_download_no_limit)
+    else -> "$mb MB"
+}
 
 private val trashDayOptions = listOf(0, 1, 7, 30, 90, 365)
 

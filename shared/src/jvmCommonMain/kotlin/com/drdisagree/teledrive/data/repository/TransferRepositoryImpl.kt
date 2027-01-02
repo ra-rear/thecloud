@@ -10,12 +10,14 @@ import com.drdisagree.teledrive.core.telegram.TelegramException
 import com.drdisagree.teledrive.core.telegram.TelegramLimits
 import com.drdisagree.teledrive.core.transfer.BackupSessionTracker
 import com.drdisagree.teledrive.core.transfer.FileParts
+import com.drdisagree.teledrive.core.transfer.MissingSourceCleaner
 import com.drdisagree.teledrive.core.transfer.TransferScheduler
 import com.drdisagree.teledrive.data.local.dao.FileDao
 import com.drdisagree.teledrive.data.local.dao.TransferDao
 import com.drdisagree.teledrive.data.local.entity.TransferEntity
 import com.drdisagree.teledrive.data.mapper.toDomain
 import com.drdisagree.teledrive.domain.model.BackupState
+import com.drdisagree.teledrive.domain.model.PendingUploads
 import com.drdisagree.teledrive.domain.model.TransferProgress
 import com.drdisagree.teledrive.domain.model.TransferSection
 import com.drdisagree.teledrive.domain.model.TransferState
@@ -30,6 +32,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
@@ -42,7 +46,8 @@ class TransferRepositoryImpl(
     private val validateUpload: ValidateUploadUseCase,
     private val storageInspector: StorageInspector,
     private val backupSessionTracker: BackupSessionTracker,
-    private val driveKeys: DriveKeys
+    private val driveKeys: DriveKeys,
+    private val missingSourceCleaner: MissingSourceCleaner
 ) : TransferRepository {
 
     private val enqueueLock = Mutex()
@@ -87,8 +92,9 @@ class TransferRepositoryImpl(
      * Orphans whose bytes exist are queued again; ones with nothing on disk or in Telegram are
      * dropped.
      */
-    override suspend fun enqueuePendingUploads(): AppResult<Int> {
+    override suspend fun enqueuePendingUploads(): AppResult<PendingUploads> {
         val chatId = settingsRepository.preferences.first().storageChatId
+        var removed = missingSourceCleaner.sweepDrive(chatId)
         val pending = fileDao.localOnlyFileIds(chatId)
         val orphaned = fileDao.queuedWithoutTransferFileIds(chatId)
         val requeue = mutableListOf<String>()
@@ -106,11 +112,54 @@ class TransferRepositoryImpl(
             if (phantoms.isNotEmpty()) {
                 SafeLog.w(TAG, "Dropping ${phantoms.size} queued records with no bytes left")
                 phantoms.chunked(SQL_BATCH).forEach { fileDao.deleteByIds(it) }
+                removed += phantoms.size
             }
         }
-        return AppResult.Success(
-            enqueueBatch(pending + requeue, TransferType.UPLOAD, sessionId = null)
-        )
+        val empty = mutableListOf<String>()
+        var unavailable = 0
+        val uploadable = (pending + requeue).chunked(SQL_BATCH).flatMap { chunk ->
+            fileDao.byIds(chunk).mapNotNull { entity ->
+                val source = entity.localPath?.let(::File) ?: return@mapNotNull null
+                val size = source.length()
+                when {
+                    source.isFile && size > 0 -> {
+                        if (entity.sizeBytes != size) fileDao.setSize(entity.id, size)
+                        entity.id
+                    }
+                    source.isFile -> {
+                        if (entity.remoteFileId == null) empty.add(entity.id)
+                        null
+                    }
+                    entity.remoteFileId == null -> {
+                        unavailable++
+                        null
+                    }
+                    else -> entity.id
+                }
+            }
+        }
+        if (empty.isNotEmpty()) {
+            SafeLog.w(TAG, "Removing ${empty.size} empty files that cannot be uploaded")
+            missingSourceCleaner.purge(empty)
+            removed += empty.size
+        }
+        var rejection: AppError? = null
+        val queued = enqueueBatch(uploadable, TransferType.UPLOAD, sessionId = null) {
+            if (rejection == null) rejection = it
+        }
+        return AppResult.Success(PendingUploads(queued, removed, unavailable, rejection))
+    }
+
+    override suspend fun unavailablePendingCount(chatId: Long?): Int = withContext(Dispatchers.IO) {
+        fileDao.localOnlyFileIds(chatId).chunked(SQL_BATCH).sumOf { chunk ->
+            fileDao.byIds(chunk).count { entity ->
+                entity.remoteFileId == null && entity.localPath?.let { File(it).isFile } == false
+            }
+        }
+    }
+
+    override suspend fun removeMissingFiles(chatId: Long?): Int = withContext(Dispatchers.IO) {
+        missingSourceCleaner.sweepDrive(chatId)
     }
 
     override suspend fun enqueueDownload(fileId: String, priority: Int): AppResult<String> {
@@ -155,7 +204,8 @@ class TransferRepositoryImpl(
     private suspend fun enqueueBatch(
         fileIds: List<String>,
         type: TransferType,
-        sessionId: String?
+        sessionId: String?,
+        rejected: (AppError) -> Unit = {}
     ): Int {
         if (fileIds.isEmpty()) return 0
 
@@ -182,14 +232,17 @@ class TransferRepositoryImpl(
                 } else {
                     0
                 }
-                val rejected = validateUpload(
+                val rejection = validateUpload(
                     fileSizeBytes = entity.sizeBytes,
                     limits = limits,
                     availableLocalBytes = availableBytes,
                     requiredScratchBytes = scratch,
                     splitsIfTooLarge = true
                 )
-                if (rejected != null) continue
+                if (rejection != null) {
+                    rejected(rejection)
+                    continue
+                }
                 fileDao.setBackupStateIfLocalOnly(entity.id, BackupState.QUEUED)
                 transfers += TransferEntity(
                     id = UUID.randomUUID().toString(),

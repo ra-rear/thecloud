@@ -84,6 +84,10 @@ import com.drdisagree.teledrive.presentation.common.add
 import com.drdisagree.teledrive.presentation.common.resolve
 import com.drdisagree.teledrive.presentation.components.BlockingProgressDialog
 import com.drdisagree.teledrive.presentation.components.ChannelAvatar
+import com.drdisagree.teledrive.presentation.components.TypeToConfirmDialog
+import com.drdisagree.teledrive.presentation.components.ManagementAddRow
+import com.drdisagree.teledrive.presentation.components.ManagementListRow
+import com.drdisagree.teledrive.presentation.components.ManagementMenuAction
 import com.drdisagree.teledrive.presentation.components.CollectionShortcuts
 import com.drdisagree.teledrive.presentation.components.EmptyState
 import com.drdisagree.teledrive.presentation.components.FocusRingHost
@@ -92,6 +96,7 @@ import com.drdisagree.teledrive.presentation.components.colorOsSpringPress
 import com.drdisagree.teledrive.presentation.theme.ColorOsStyle
 import com.drdisagree.teledrive.presentation.components.dpadExit
 import com.drdisagree.teledrive.presentation.components.glass.GlassScaffold
+import com.drdisagree.teledrive.presentation.components.glass.LocalLiquidGlass
 import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarItem
 import com.drdisagree.teledrive.presentation.components.glass.GlassToolbarTitle
 import com.drdisagree.teledrive.presentation.components.keyboardCollection
@@ -208,8 +213,17 @@ fun ChannelsScreen(
     }
 
     deleteTarget?.let { channel ->
-        DeleteChannelDialog(
-            channel = channel,
+        TypeToConfirmDialog(
+            title = stringResource(Res.string.channels_delete_title, channel.displayName),
+            message = stringResource(
+                Res.string.channels_delete_message,
+                channel.fileCount,
+                Formatters.bytes(channel.storedBytes)
+            ),
+            confirmHint = stringResource(Res.string.channels_delete_confirm_hint, channel.displayName),
+            requiredText = channel.displayName,
+            confirmLabel = stringResource(Res.string.common_delete_forever),
+            dismissLabel = stringResource(Res.string.common_cancel),
             onConfirm = {
                 deleteTarget = null
                 viewModel.deleteRemotely(channel.chatId)
@@ -253,30 +267,8 @@ fun ChannelsScreen(
                     }
                 }
             )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { showCreate = true },
-                icon = {
-                    Icon(
-                        Icons.Filled.Add,
-                        contentDescription = stringResource(Res.string.channels_new_drive)
-                    )
-                },
-                text = { Text(stringResource(Res.string.channels_new_drive)) }
-            )
         }
     ) { padding ->
-        if (channels.isEmpty()) {
-            EmptyState(
-                icon = Icons.Filled.CloudQueue,
-                title = stringResource(Res.string.channels_no_drives_yet),
-                description = stringResource(Res.string.channels_create_one_teledrive_store),
-                modifier = Modifier.padding(padding)
-            )
-            return@GlassScaffold
-        }
-
         val keyboard = rememberKeyboardCollection(listState)
         val shortcuts = CollectionShortcuts(
             onDelete = { index ->
@@ -291,201 +283,79 @@ fun ChannelsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .keyboardCollection(keyboard, channels.size, shortcuts),
-                contentPadding = padding.add(horizontal = 16.dp, top = 8.dp, bottom = 96.dp),
+                contentPadding = padding.add(horizontal = 16.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (channels.isEmpty()) {
+                    item(key = "empty") {
+                        EmptyState(
+                            icon = Icons.Filled.CloudQueue,
+                            title = stringResource(Res.string.channels_no_drives_yet),
+                            description = stringResource(Res.string.channels_create_one_teledrive_store),
+                            modifier = Modifier.padding(top = 48.dp, bottom = 8.dp)
+                        )
+                    }
+                }
                 itemsIndexed(channels, key = { _, it -> it.chatId }) { index, channel ->
-                    ChannelRow(
-                        channel = channel,
+                    ManagementListRow(
+                        title = channel.displayName,
+                        subtitle = channelSubtitle(
+                            channel,
+                            encrypted = channel.lockedFiles.takeIf { it > 0 && channel.fileCount == 0 }
+                                ?.let { pluralStringResource(Res.plurals.channels_encrypted_files, it, it) }
+                        ),
+                        isActive = channel.isActive,
+                        pausedLabel = if (channel.backupPaused) stringResource(Res.string.channels_backup_paused) else null,
+                        activeContentDescription = stringResource(Res.string.channels_open_drive),
+                        menuContentDescription = stringResource(Res.string.channels_drive_actions),
                         onOpen = { viewModel.switchTo(channel.chatId) },
-                        onRename = { renameTarget = channel },
-                        onChangePicture = { pictureTarget = channel },
-                        onDelete = { deleteTarget = channel },
-                        onBackupPaused = { paused ->
-                            viewModel.setBackupPaused(channel.chatId, paused)
-                        },
-                        canDelete = channels.size > 1,
+                        avatar = { ChannelAvatar(channel = channel) },
                         actionsFocusable = keyboard.current == index,
+                        actions = listOf(
+                            ManagementMenuAction(
+                                text = stringResource(Res.string.common_rename),
+                                icon = Icons.Filled.DriveFileRenameOutline,
+                                onClick = { renameTarget = channel }
+                            ),
+                            ManagementMenuAction(
+                                text = stringResource(
+                                    if (channel.backupPaused) Res.string.channels_resume_backup else Res.string.channels_pause_backup
+                                ),
+                                icon = if (channel.backupPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                onClick = { viewModel.setBackupPaused(channel.chatId, !channel.backupPaused) }
+                            ),
+                            ManagementMenuAction(
+                                text = stringResource(Res.string.channels_change_picture),
+                                icon = Icons.Filled.AddAPhoto,
+                                onClick = { pictureTarget = channel }
+                            ),
+                            ManagementMenuAction(
+                                text = stringResource(Res.string.channels_delete_telegram),
+                                icon = Icons.Filled.Delete,
+                                enabled = channels.size > 1,
+                                onClick = { deleteTarget = channel }
+                            )
+                        ),
                         modifier = Modifier
                             .keyboardCollectionItem(keyboard, index)
                             .animateItem(
-                            fadeInSpec = tween(ROW_FADE_MS),
-                            fadeOutSpec = tween(ROW_FADE_MS),
-                            placementSpec = spring(
-                                stiffness = Spring.StiffnessMediumLow,
-                                visibilityThreshold = IntOffset.VisibilityThreshold
+                                fadeInSpec = tween(ROW_FADE_MS),
+                                fadeOutSpec = tween(ROW_FADE_MS),
+                                placementSpec = spring(
+                                    stiffness = Spring.StiffnessMediumLow,
+                                    visibilityThreshold = IntOffset.VisibilityThreshold
+                                )
                             )
-                        )
+                    )
+                }
+                item(key = "add_drive") {
+                    ManagementAddRow(
+                        label = stringResource(Res.string.channels_new_drive),
+                        onClick = { showCreate = true }
                     )
                 }
             }
             VerticalScrollbar(listState, PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()))
-        }
-    }
-}
-
-@Composable
-private fun ChannelRow(
-    channel: DriveChannel,
-    onOpen: () -> Unit,
-    onRename: () -> Unit,
-    onChangePicture: () -> Unit,
-    onDelete: () -> Unit,
-    onBackupPaused: (Boolean) -> Unit,
-    canDelete: Boolean,
-    actionsFocusable: Boolean,
-    modifier: Modifier = Modifier
-) {
-    var showMenu by remember { mutableStateOf(false) }
-    val container by animateColorAsState(
-        targetValue = if (channel.isActive) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            ColorOsStyle.subtleCardColor()
-        },
-        animationSpec = tween(CONTAINER_FADE_MS),
-        label = stringResource(Res.string.channels_channel_container)
-    )
-    val rowShape = MaterialTheme.shapes.extraLarge
-    val rowBorder = ColorOsStyle.glassBorder(emphasized = channel.isActive)
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .colorOsSpringPress(0.985f, enabled = !channel.isActive)
-            .clip(rowShape)
-            .background(container)
-            .then(if (rowBorder != null) Modifier.border(rowBorder, rowShape) else Modifier)
-            .clickable(enabled = !channel.isActive, role = Role.Button, onClick = onOpen)
-            .focusable(enabled = channel.isActive)
-            .semantics { selected = channel.isActive }
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-    ) {
-        ChannelAvatar(channel = channel)
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 14.dp)
-        ) {
-            Text(
-                text = channel.displayName,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (channel.backupPaused) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.PauseCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(Res.string.channels_backup_paused),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-            Text(
-                text = channelSubtitle(
-                    channel,
-                    encrypted = channel.lockedFiles.takeIf { it > 0 && channel.fileCount == 0 }
-                        ?.let { pluralStringResource(Res.plurals.channels_encrypted_files, it, it) }
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        AnimatedVisibility(
-            visible = channel.isActive,
-            enter = scaleIn() + fadeIn(),
-            exit = scaleOut() + fadeOut()
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Check,
-                contentDescription = stringResource(Res.string.channels_open_drive),
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.padding(end = 4.dp)
-            )
-        }
-        Box {
-            IconButton(
-                onClick = { showMenu = true },
-                modifier = Modifier.focusProperties { canFocus = actionsFocusable }
-            ) {
-                Icon(
-                    Icons.Filled.MoreVert,
-                    contentDescription = stringResource(Res.string.channels_drive_actions)
-                )
-            }
-            GlassDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                FocusRingHost {
-                    DropdownMenuItem(
-                        modifier = Modifier.colorOsSpringPress(),
-                        text = { Text(stringResource(Res.string.common_rename)) },
-                        leadingIcon = {
-                            Icon(Icons.Filled.DriveFileRenameOutline, contentDescription = null)
-                        },
-                        onClick = {
-                            showMenu = false
-                            onRename()
-                        }
-                    )
-                    DropdownMenuItem(
-                        modifier = Modifier.colorOsSpringPress(),
-                        text = {
-                            Text(
-                                stringResource(
-                                    if (channel.backupPaused) {
-                                        Res.string.channels_resume_backup
-                                    } else {
-                                        Res.string.channels_pause_backup
-                                    }
-                                )
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                if (channel.backupPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                                contentDescription = null
-                            )
-                        },
-                        onClick = {
-                            showMenu = false
-                            onBackupPaused(!channel.backupPaused)
-                        }
-                    )
-                    DropdownMenuItem(
-                        modifier = Modifier.colorOsSpringPress(),
-                        text = { Text(stringResource(Res.string.channels_change_picture)) },
-                        leadingIcon = { Icon(Icons.Filled.AddAPhoto, contentDescription = null) },
-                        onClick = {
-                            showMenu = false
-                            onChangePicture()
-                        }
-                    )
-                    DropdownMenuItem(
-                        modifier = Modifier.colorOsSpringPress(),
-                        text = { Text(stringResource(Res.string.channels_delete_telegram)) },
-                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
-                        enabled = canDelete,
-                        onClick = {
-                            showMenu = false
-                            onDelete()
-                        }
-                    )
-                }
-            }
         }
     }
 }
@@ -514,78 +384,6 @@ private fun channelSubtitle(channel: DriveChannel, encrypted: String?): String =
             }
         )
     }
-}
-
-/**
- * Deleting destroys every file in the drive, so the name has to be typed; a tap is too easy by
- * accident.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun DeleteChannelDialog(
-    channel: DriveChannel,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    var typed by remember { mutableStateOf("") }
-    val matches = typed.trim().equals(channel.displayName, ignoreCase = true)
-
-    GlassAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.channels_delete_title, channel.displayName)) },
-        text = {
-            FocusRingHost {
-                Column {
-                    Text(
-                        text = stringResource(
-                            Res.string.channels_delete_message,
-                            channel.fileCount,
-                            Formatters.bytes(channel.storedBytes)
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    OutlinedTextField(
-                        value = typed,
-                        onValueChange = { typed = it },
-                        label = {
-                            Text(
-                                stringResource(
-                                    Res.string.channels_delete_confirm_hint,
-                                    channel.displayName
-                                )
-                            )
-                        },
-                        singleLine = true,
-                        isError = typed.isNotEmpty() && !matches,
-                        modifier = Modifier.fillMaxWidth().dpadExit()
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            FocusRingHost {
-                Button(
-                    onClick = onConfirm,
-                    shapes = ButtonDefaults.shapes(),
-                    enabled = matches,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    )
-                ) { Text(stringResource(Res.string.common_delete_forever)) }
-            }
-        },
-        dismissButton = {
-            FocusRingHost {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    shapes = ButtonDefaults.shapes()
-                ) { Text(stringResource(Res.string.common_cancel)) }
-            }
-        }
-    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

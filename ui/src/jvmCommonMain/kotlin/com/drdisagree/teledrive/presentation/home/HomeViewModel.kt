@@ -13,6 +13,7 @@ import com.drdisagree.teledrive.core.transfer.BackupGate
 import com.drdisagree.teledrive.data.local.dao.FileDao
 import com.drdisagree.teledrive.data.local.dao.FolderDao
 import com.drdisagree.teledrive.data.repository.ActiveChannel
+import com.drdisagree.teledrive.domain.model.BackupSession
 import com.drdisagree.teledrive.domain.model.BackupTrigger
 import com.drdisagree.teledrive.domain.model.DriveChannel
 import com.drdisagree.teledrive.domain.model.StorageSlice
@@ -121,6 +122,7 @@ class HomeViewModel(
                     pending = aggregates.queued,
                     failed = aggregates.failed,
                     localOnly = aggregates.localOnly,
+                    unavailable = transferRepository.unavailablePendingCount(chatId),
                     offlineBytes = aggregates.offlineBytes
                 )
             }
@@ -137,13 +139,19 @@ class HomeViewModel(
         transferRepository.observeSectionCount(TransferSection.FAILED)
     ) { progress, failed -> progress to failed }
 
+    private val openDriveSession: Flow<BackupSession?> = combine(
+        backupRepository.observeActiveSessions(),
+        activeChannel.observe()
+    ) { sessions, chatId -> sessions.ofDrive(chatId) }
+        .distinctUntilChanged()
+
     val uiState: StateFlow<HomeUiState> = combine(
         countsAndStorage,
         fileRepository.observeRecent(12),
         fileRepository.observeFavoriteFolders(),
         transfers,
         combine(
-            backupRepository.observeActiveSession(),
+            openDriveSession,
             telegramAuthRepository.connectionState,
             networkMonitor.status,
             missingPermissions,
@@ -185,6 +193,7 @@ class HomeViewModel(
             backedUpCount = counts.backedUp,
             pendingCount = counts.pending,
             localOnlyCount = counts.localOnly,
+            notBackedUpCount = counts.notBackedUp,
             failedCount = counts.failed,
             recentFiles = recents,
             favoriteFolders = favorites,
@@ -323,7 +332,7 @@ class HomeViewModel(
             _scanning.value = true
             val message = when (val result = backupRepository.startBackup(BackupTrigger.MANUAL)) {
                 is AppResult.Success ->
-                    if (result.value == null) {
+                    if (result.value.isEmpty()) {
                         UiText.Resource(Res.string.home_nothing_new_to_back_up)
                     } else {
                         UiText.Resource(Res.string.home_backing_up_new_files)

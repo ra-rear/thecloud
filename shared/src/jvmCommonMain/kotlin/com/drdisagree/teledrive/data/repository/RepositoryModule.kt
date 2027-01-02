@@ -17,6 +17,7 @@ import com.drdisagree.teledrive.domain.repository.TelegramAuthRepository
 import com.drdisagree.teledrive.domain.repository.TransferRepository
 import com.drdisagree.teledrive.domain.repository.TrashRepository
 import com.drdisagree.teledrive.core.files.MergedFolders
+import com.drdisagree.teledrive.core.transfer.MissingSourceCleaner
 import com.drdisagree.teledrive.core.security.AppLockManager
 import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.bind
@@ -28,6 +29,7 @@ val repositoryModule = module {
     singleOf(::ActiveChannel)
     singleOf(::ChannelOwnership)
     singleOf(::FolderOwnershipRepair)
+    singleOf(::MissingSourceCleaner)
     singleOf(::FileManifestPublisher)
     singleOf(::FolderPathResolver)
     singleOf(::MergedFolders)

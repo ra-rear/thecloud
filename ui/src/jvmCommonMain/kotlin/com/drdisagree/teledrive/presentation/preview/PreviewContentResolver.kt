@@ -9,21 +9,11 @@ import com.drdisagree.teledrive.resources.preview_archive_failed
 import com.drdisagree.teledrive.resources.preview_document_empty
 import com.drdisagree.teledrive.resources.preview_document_failed
 import com.drdisagree.teledrive.presentation.preview.document.CsvReader
-import com.drdisagree.teledrive.presentation.preview.document.DocumentContent
 import com.drdisagree.teledrive.presentation.preview.document.DocumentFormat
-import com.drdisagree.teledrive.presentation.preview.document.DocxReader
-import com.drdisagree.teledrive.presentation.preview.document.EpubReader
-import com.drdisagree.teledrive.presentation.preview.document.OdpReader
-import com.drdisagree.teledrive.presentation.preview.document.OdsReader
-import com.drdisagree.teledrive.presentation.preview.document.OdtReader
-import com.drdisagree.teledrive.presentation.preview.document.PptxReader
-import com.drdisagree.teledrive.presentation.preview.document.RtfReader
 import com.drdisagree.teledrive.presentation.preview.document.SheetContent
-import com.drdisagree.teledrive.presentation.preview.document.XlsxReader
 import com.drdisagree.teledrive.resources.preview_fetch_failed
 import com.drdisagree.teledrive.resources.preview_no_copy_available
 import com.drdisagree.teledrive.resources.preview_no_preview_for_type
-import com.drdisagree.teledrive.resources.preview_only_zip
 import com.drdisagree.teledrive.resources.preview_read_failed
 import com.drdisagree.teledrive.core.common.SafeLog
 import com.drdisagree.teledrive.core.files.AppStoragePaths
@@ -34,12 +24,14 @@ import com.drdisagree.teledrive.core.dispatchers.DispatcherProvider
 import com.drdisagree.teledrive.core.files.MimeTypes
 import com.drdisagree.teledrive.core.media.ApkIconExtractor
 import com.drdisagree.teledrive.core.media.MediaPart
+import com.drdisagree.teledrive.core.network.NetworkMonitor
 import com.drdisagree.teledrive.core.telegram.TelegramClient
 import com.drdisagree.teledrive.core.telegram.TelegramDownloadEvent
 import com.drdisagree.teledrive.data.local.dao.CacheDao
 import com.drdisagree.teledrive.data.local.dao.FilePartDao
 import com.drdisagree.teledrive.data.local.entity.CacheEntryEntity
 import com.drdisagree.teledrive.data.local.entity.CacheEntryType
+import com.drdisagree.teledrive.domain.model.AutoDownload
 import com.drdisagree.teledrive.domain.model.DriveFile
 import com.drdisagree.teledrive.domain.model.FileCategory
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
@@ -48,8 +40,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import net.lingala.zip4j.ZipFile
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /** Original local files are always plaintext; only remote copies and caches are ever encrypted. */
 class PreviewContentResolver(
@@ -61,10 +53,14 @@ class PreviewContentResolver(
     private val filePartDao: FilePartDao,
     private val settingsRepository: SettingsRepository,
     private val thumbnailStore: ThumbnailStore,
+    private val networkMonitor: NetworkMonitor,
     private val dispatchers: DispatcherProvider
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
+    private val cachedPaths = ConcurrentHashMap<String, String>()
+
+    fun cachedPathOf(fileId: String): String? = cachedPaths[fileId]?.takeIf { File(it).isFile }
 
     fun resolve(file: DriveFile): Flow<PreviewContent> = flow {
         emit(PreviewContent.Loading)
@@ -132,9 +128,13 @@ class PreviewContentResolver(
             }
         }
 
-        // Only small files are fetched on open, so browsing stays instant and a large transfer
-        // never starts unasked.
-        val autoFetchable = file.sizeBytes <= AUTO_PREVIEW_LIMIT &&
+        // Only files allowed by the user's auto-download policy are fetched on open, so
+        // browsing stays instant and a large transfer never starts unasked.
+        val autoFetchable = AutoDownload.allows(
+            prefs,
+            file.sizeBytes,
+            networkMonitor.currentStatus()
+        ) &&
                 (MimeTypes.isImage(file.mimeType) ||
                         isTextFile(file) ||
                         MimeTypes.isPdf(file.mimeType) ||
@@ -151,6 +151,7 @@ class PreviewContentResolver(
         if (cached == null) {
             emit(PreviewContent.Failed(Res.string.preview_fetch_failed))
         } else {
+            cachedPaths[file.id] = cached.absolutePath
             emit(fromLocal(file, cached.absolutePath))
             if (file.isEncrypted && MimeTypes.isImage(file.mimeType)) {
                 runCatching { thumbnailStore.storeFromDecrypted(file.id, cached) }
@@ -181,7 +182,7 @@ class PreviewContentResolver(
             MimeTypes.isPdf(file.mimeType) -> PreviewContent.Pdf(path)
             format != null -> readDocument(format, path, file.name)
             isTextFile(file) -> readText(path)
-            MimeTypes.isArchive(file.mimeType) -> readArchive(file, path)
+            MimeTypes.isArchive(file.mimeType) -> readArchive(path)
             MimeTypes.isApk(file.mimeType, file.name) -> readApk(path)
             else -> PreviewContent.Unsupported(Res.string.preview_no_preview_for_type)
         }
@@ -193,14 +194,14 @@ class PreviewContentResolver(
     private fun readDocument(format: DocumentFormat, path: String, name: String): PreviewContent = runCatching {
         val source = File(path)
         when (format) {
-            DocumentFormat.DOCX -> document(DocxReader.read(source))
-            DocumentFormat.ODT -> document(OdtReader.read(source))
-            DocumentFormat.PPTX -> document(PptxReader.read(source))
-            DocumentFormat.ODP -> document(OdpReader.read(source))
-            DocumentFormat.EPUB -> document(EpubReader.read(source))
-            DocumentFormat.RTF -> document(RtfReader.read(source))
-            DocumentFormat.XLSX -> spreadsheet(XlsxReader.read(source))
-            DocumentFormat.ODS -> spreadsheet(OdsReader.read(source))
+            DocumentFormat.DOCX,
+            DocumentFormat.ODT,
+            DocumentFormat.PPTX,
+            DocumentFormat.ODP,
+            DocumentFormat.RTF,
+            DocumentFormat.XLSX,
+            DocumentFormat.ODS -> PreviewContent.OpenExternally(path)
+            DocumentFormat.EPUB -> PreviewContent.Pdf(path)
             DocumentFormat.CSV -> spreadsheet(CsvReader.read(source, ',', name))
             DocumentFormat.TSV -> spreadsheet(CsvReader.read(source, '\t', name))
         }
@@ -209,12 +210,6 @@ class PreviewContentResolver(
         PreviewContent.Failed(Res.string.preview_document_failed)
     }
 
-    private fun document(content: DocumentContent): PreviewContent =
-        if (content.blocks.isEmpty()) {
-            PreviewContent.Unsupported(Res.string.preview_document_empty)
-        } else {
-            PreviewContent.Document(content)
-        }
 
     private fun spreadsheet(sheets: List<SheetContent>): PreviewContent =
         if (sheets.all { sheet -> sheet.rows.all { row -> row.all(String::isBlank) } }) {
@@ -249,21 +244,11 @@ class PreviewContentResolver(
         PreviewContent.PlainText(String(bytes, Charsets.UTF_8), truncated)
     }.getOrElse { PreviewContent.Failed(Res.string.preview_read_failed) }
 
-    private fun readArchive(file: DriveFile, path: String): PreviewContent {
-        if (file.mimeType != "application/zip") {
-            return PreviewContent.Unsupported(Res.string.preview_only_zip)
-        }
-        return runCatching {
-            val entries = ZipFile(path).fileHeaders.map { header ->
-                ArchiveEntry(
-                    name = header.fileName,
-                    sizeBytes = header.uncompressedSize,
-                    compressedBytes = header.compressedSize,
-                    isDirectory = header.isDirectory
-                )
-            }
-            PreviewContent.Archive(entries, "ZIP")
-        }.getOrElse { PreviewContent.Failed(Res.string.preview_archive_failed) }
+    private fun readArchive(path: String): PreviewContent = runCatching {
+        ArchiveListing.read(path)
+    }.getOrElse { failure ->
+        SafeLog.w(TAG, "Archive preview failed", failure)
+        PreviewContent.Failed(Res.string.preview_archive_failed)
     }
 
     private suspend fun fetchToCache(
@@ -356,7 +341,6 @@ class PreviewContentResolver(
     companion object {
         private const val TAG = "PreviewContent"
         private const val MAX_FILE_NAME_BYTES = 255
-        private const val AUTO_PREVIEW_LIMIT = 10L * 1024 * 1024
         private const val TEXT_LIMIT = 256 * 1024
     }
 }

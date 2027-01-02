@@ -1,34 +1,40 @@
 package com.drdisagree.teledrive.presentation.common
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.ClickableText
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.unit.dp
-import com.drdisagree.teledrive.core.files.Urls
+import androidx.compose.ui.unit.sp
 
-/** Anything it does not recognize stays as written, so no text is lost to the parser. */
 @Composable
 fun MarkdownText(
     text: String,
@@ -36,243 +42,209 @@ fun MarkdownText(
     modifier: Modifier = Modifier,
     textScale: Float = 1f
 ) {
+    val blocks = remember(text) { parseMarkdownBlocks(text) }
+    SelectionContainer {
+        Column(modifier = modifier.fillMaxWidth()) {
+            for (block in blocks) {
+                when (block) {
+                    is MdBlock.Heading -> {
+                        val style = when (block.level) {
+                            1 -> MaterialTheme.typography.headlineSmall
+                            2 -> MaterialTheme.typography.titleLarge
+                            3 -> MaterialTheme.typography.titleMedium
+                            else -> MaterialTheme.typography.titleSmall
+                        }
+                        Text(
+                            text = inlineMarkdown(block.text, onOpenUrl),
+                            style = style.copy(fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                        )
+                    }
+                    is MdBlock.Paragraph -> Text(
+                        text = inlineMarkdown(block.text, onOpenUrl),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = (MaterialTheme.typography.bodyMedium.fontSize.value * textScale).sp),
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    )
+                    is MdBlock.ListItem -> Text(
+                        text = buildAnnotatedString {
+                            append("• ")
+                            append(inlineMarkdown(block.text, onOpenUrl))
+                        },
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = (MaterialTheme.typography.bodyMedium.fontSize.value * textScale).sp),
+                        modifier = Modifier.padding(start = 12.dp, top = 1.dp, bottom = 1.dp)
+                    )
+                    is MdBlock.Code -> Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = block.text,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
+                    }
+                    is MdBlock.Quote -> {
+                        val barColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                        Text(
+                            text = inlineMarkdown(block.text, onOpenUrl),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(vertical = 3.dp)
+                                .drawBehind {
+                                    drawRect(
+                                        color = barColor,
+                                        topLeft = Offset.Zero,
+                                        size = Size(3.dp.toPx(), size.height)
+                                    )
+                                }
+                                .padding(start = 12.dp, top = 2.dp, bottom = 2.dp)
+                        )
+                    }
+                    MdBlock.Spacer -> Spacer(Modifier.height(6.dp))
+                }
+            }
+        }
+    }
+}
+
+private sealed interface MdBlock {
+    data class Heading(val level: Int, val text: String) : MdBlock
+    data class Paragraph(val text: String) : MdBlock
+    data class ListItem(val text: String) : MdBlock
+    data class Code(val text: String) : MdBlock
+    data class Quote(val text: String) : MdBlock
+    data object Spacer : MdBlock
+}
+
+private val MD_HEADING_REGEX = Regex("^(#{1,6})\\s+(.*)$")
+private val MD_NUMBERED_REGEX = Regex("^\\d+\\.\\s+(.*)$")
+
+private fun parseMarkdownBlocks(text: String): List<MdBlock> {
+    val out = mutableListOf<MdBlock>()
+    val lines = text.replace("\r\n", "\n").split('\n')
+    var i = 0
+    val para = StringBuilder()
+    fun flushPara() {
+        val p = para.toString().trim()
+        if (p.isNotEmpty()) out.add(MdBlock.Paragraph(p))
+        para.clear()
+    }
+    while (i < lines.size) {
+        val line = lines[i]
+        val trimmed = line.trim()
+        if (trimmed.startsWith("```")) {
+            flushPara()
+            i++
+            val code = StringBuilder()
+            while (i < lines.size && !lines[i].trim().startsWith("```")) {
+                if (code.isNotEmpty()) code.append('\n')
+                code.append(lines[i])
+                i++
+            }
+            if (i < lines.size) i++
+            out.add(MdBlock.Code(code.toString()))
+            continue
+        }
+        val heading = MD_HEADING_REGEX.find(trimmed)
+        if (heading != null) {
+            flushPara()
+            out.add(MdBlock.Heading(heading.groupValues[1].length, heading.groupValues[2].trim()))
+            i++; continue
+        }
+        if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+            flushPara()
+            out.add(MdBlock.ListItem(trimmed.drop(2).trim()))
+            i++; continue
+        }
+        val numbered = MD_NUMBERED_REGEX.find(trimmed)
+        if (numbered != null) {
+            flushPara()
+            out.add(MdBlock.ListItem(numbered.groupValues[1].trim()))
+            i++; continue
+        }
+        if (trimmed.startsWith("> ")) {
+            flushPara()
+            out.add(MdBlock.Quote(trimmed.drop(2).trim()))
+            i++; continue
+        }
+        if (trimmed.isEmpty()) {
+            flushPara()
+            if (out.isNotEmpty() && out.last() !is MdBlock.Spacer) out.add(MdBlock.Spacer)
+            i++; continue
+        }
+        if (para.isNotEmpty()) para.append(' ')
+        para.append(trimmed)
+        i++
+    }
+    flushPara()
+    return out
+}
+
+@Composable
+private fun inlineMarkdown(text: String, onOpenUrl: (String) -> Unit): AnnotatedString {
     val linkColor = MaterialTheme.colorScheme.primary
-    val quoteColor = MaterialTheme.colorScheme.onSurfaceVariant
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        text.lines().forEach { line ->
-            if (line.isBlank()) {
-                Spacer(Modifier.height(8.dp))
-            } else {
-                MarkdownBlock(line, textScale, linkColor, quoteColor, onOpenUrl)
+    val currentOnOpenUrl by rememberUpdatedState(onOpenUrl)
+    return remember(text, linkColor) {
+        buildAnnotatedString {
+            var i = 0
+            while (i < text.length) {
+                // link [label](url)
+                if (text[i] == '[') {
+                    val close = text.indexOf(']', i + 1)
+                    val openParen = if (close >= 0 && close + 1 < text.length && text[close + 1] == '(') close + 1 else -1
+                    val closeParen = if (openParen >= 0) text.indexOf(')', openParen + 1) else -1
+                    if (close >= 0 && openParen >= 0 && closeParen >= 0) {
+                        val label = text.substring(i + 1, close)
+                        val url = text.substring(openParen + 1, closeParen)
+                        withLink(LinkAnnotation.Url(url, TextLinkStyles(style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))) { currentOnOpenUrl((it as LinkAnnotation.Url).url) }) {
+                            append(label)
+                        }
+                        i = closeParen + 1
+                        continue
+                    }
+                }
+                // inline code
+                if (text[i] == '`') {
+                    val end = text.indexOf('`', i + 1)
+                    if (end > i + 1) {
+                        pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = Color(0x1A888888)))
+                        append(text.substring(i + 1, end))
+                        pop()
+                        i = end + 1
+                        continue
+                    }
+                }
+                // bold **text**
+                if (text.startsWith("**", i)) {
+                    val end = text.indexOf("**", i + 2)
+                    if (end > i + 2) {
+                        pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
+                        append(text.substring(i + 2, end))
+                        pop()
+                        i = end + 2
+                        continue
+                    }
+                }
+                // italic *text*
+                if (text[i] == '*') {
+                    val end = text.indexOf('*', i + 1)
+                    if (end > i + 1) {
+                        pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
+                        append(text.substring(i + 1, end))
+                        pop()
+                        i = end + 1
+                        continue
+                    }
+                }
+                append(text[i])
+                i++
             }
         }
     }
 }
-
-/** Block markers nest, so what follows an outer marker is rendered by recursion. */
-@Composable
-private fun MarkdownBlock(
-    line: String,
-    textScale: Float,
-    linkColor: Color,
-    quoteColor: Color,
-    onOpenUrl: (String) -> Unit,
-    quoted: Boolean = false,
-    depth: Int = 0
-) {
-    val trimmed = line.trimStart()
-    val body = MaterialTheme.typography.bodyMedium.let {
-        if (quoted) it.copy(fontStyle = FontStyle.Italic, color = quoteColor) else it
-    }
-
-    when {
-        depth >= MAX_BLOCK_DEPTH ->
-            MarkdownLine(line, body.scaledBy(textScale), linkColor, onOpenUrl)
-
-        trimmed.startsWith("> ") -> Row(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .padding(vertical = 2.dp)
-                    .width(QUOTE_BAR_WIDTH)
-                    .heightIn(min = QUOTE_BAR_MIN_HEIGHT)
-                    .clip(MaterialTheme.shapes.small)
-                    .background(MaterialTheme.colorScheme.primary)
-            )
-            Spacer(Modifier.width(10.dp))
-            MarkdownBlock(
-                line = trimmed.removePrefix("> "),
-                textScale = textScale,
-                linkColor = linkColor,
-                quoteColor = quoteColor,
-                onOpenUrl = onOpenUrl,
-                quoted = true,
-                depth = depth + 1
-            )
-        }
-
-        trimmed.isBullet() -> Row(
-            modifier = Modifier.padding(start = 8.dp + NESTED_INDENT * line.indentDepth())
-        ) {
-            Text(
-                text = bulletFor(line.indentDepth()),
-                style = body.scaledBy(textScale),
-                color = if (quoted) quoteColor else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(vertical = 2.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            MarkdownBlock(
-                line = trimmed.drop(2),
-                textScale = textScale,
-                linkColor = linkColor,
-                quoteColor = quoteColor,
-                onOpenUrl = onOpenUrl,
-                quoted = quoted,
-                depth = depth + 1
-            )
-        }
-
-        else -> {
-            val heading = HEADING_PATTERN.find(trimmed)
-            if (heading != null) {
-                val level = heading.groupValues[1].length
-                val style = when (level) {
-                    1 -> MaterialTheme.typography.titleLarge
-                    2 -> MaterialTheme.typography.titleMedium
-                    else -> MaterialTheme.typography.titleSmall
-                }
-                MarkdownLine(
-                    trimmed.removeRange(heading.range),
-                    style.scaledBy(textScale),
-                    linkColor,
-                    onOpenUrl
-                )
-            } else {
-                MarkdownLine(trimmed, body.scaledBy(textScale), linkColor, onOpenUrl)
-            }
-        }
-    }
-}
-
-private val HEADING_PATTERN = Regex("""^(#{1,6})\s+""")
-
-private fun String.isBullet(): Boolean =
-    trimStart().let { it.startsWith("- ") || it.startsWith("* ") }
-
-/** Leading spaces decide how deep a list item sits, two spaces per level. */
-private fun String.indentDepth(): Int =
-    (takeWhile { it == ' ' }.length / INDENT_UNIT).coerceAtMost(MAX_NESTING)
-
-private fun bulletFor(depth: Int): String = when (depth % 3) {
-    0 -> "•"
-    1 -> "◦"
-    else -> "▪"
-}
-
-@Composable
-private fun MarkdownLine(
-    line: String,
-    style: TextStyle,
-    linkColor: Color,
-    onOpenUrl: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val annotated = inlineMarkdown(line, linkColor)
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    @Suppress("DEPRECATION")
-    ClickableText(
-        text = annotated,
-        style = style.copy(color = style.color.takeOrElse { onSurface }),
-        modifier = modifier.padding(vertical = 2.dp),
-        onClick = { offset ->
-            annotated.getStringAnnotations(URL_TAG, offset, offset)
-                .firstOrNull()
-                ?.let { onOpenUrl(it.item) }
-        }
-    )
-}
-
-private fun Color.takeOrElse(fallback: () -> Color): Color =
-    if (this == Color.Unspecified) fallback() else this
-
-private val INLINE_PATTERN = Regex(
-    """\[([^\]]+)\]\(([^)]+)\)|\*\*(.+?)\*\*|~~(.+?)~~|`([^`]+)`|_(.+?)_|\*([^*]+)\*"""
-)
-
-private fun inlineMarkdown(line: String, linkColor: Color): AnnotatedString =
-    buildAnnotatedString { appendMarkdown(line, linkColor, 0) }
-
-/**
- * Styles nest, so wrapped text is parsed again; code is the exception, since Markdown inside it
- * stays as written.
- */
-private fun AnnotatedString.Builder.appendMarkdown(
-    line: String,
-    linkColor: Color,
-    depth: Int
-) {
-    if (depth >= MAX_NESTING) {
-        appendPlain(line, linkColor)
-        return
-    }
-    var cursor = 0
-    INLINE_PATTERN.findAll(line).forEach { match ->
-        appendPlain(line.substring(cursor, match.range.first), linkColor)
-        val (label, url, bold, strike, code, italic) = match.destructured
-        val starred = match.groupValues[7]
-        when {
-            url.isNotEmpty() -> {
-                pushStringAnnotation(URL_TAG, Urls.normalize(url))
-                withLinkStyle(linkColor) { appendMarkdown(label, linkColor, depth + 1) }
-                pop()
-            }
-
-            bold.isNotEmpty() ->
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                    appendMarkdown(bold, linkColor, depth + 1)
-                }
-
-            strike.isNotEmpty() ->
-                withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) {
-                    appendMarkdown(strike, linkColor, depth + 1)
-                }
-
-            code.isNotEmpty() ->
-                withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(code) }
-
-            italic.isNotEmpty() ->
-                withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                    appendMarkdown(italic, linkColor, depth + 1)
-                }
-
-            starred.isNotEmpty() ->
-                withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                    appendMarkdown(starred, linkColor, depth + 1)
-                }
-        }
-        cursor = match.range.last + 1
-    }
-    appendPlain(line.substring(cursor), linkColor)
-}
-
-private fun AnnotatedString.Builder.appendPlain(
-    segment: String,
-    linkColor: Color
-) {
-    var cursor = 0
-    Urls.PATTERN.findAll(segment).forEach { match ->
-        append(segment.substring(cursor, match.range.first))
-        val url = match.value.trimEnd('.', ',', ';', ':')
-        pushStringAnnotation(URL_TAG, Urls.normalize(url))
-        withLinkStyle(linkColor) { append(url) }
-        pop()
-        cursor = match.range.first + url.length
-    }
-    append(segment.substring(cursor))
-}
-
-private inline fun AnnotatedString.Builder.withLinkStyle(
-    linkColor: Color,
-    block: () -> Unit
-) {
-    withStyle(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)) { block() }
-}
-
-private inline fun AnnotatedString.Builder.withStyle(
-    style: SpanStyle,
-    block: () -> Unit
-) {
-    val index = pushStyle(style)
-    block()
-    pop(index)
-}
-
-fun TextStyle.scaledBy(scale: Float): TextStyle =
-    if (scale == 1f) this else copy(fontSize = fontSize * scale, lineHeight = lineHeight * scale)
-
-private const val MAX_NESTING = 6
-private const val MAX_BLOCK_DEPTH = 6
-private const val INDENT_UNIT = 2
-private val NESTED_INDENT = 16.dp
-private val QUOTE_BAR_WIDTH = 3.dp
-private val QUOTE_BAR_MIN_HEIGHT = 20.dp

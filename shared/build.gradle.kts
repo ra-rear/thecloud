@@ -14,7 +14,11 @@ kotlin {
 
     android {
         namespace = "com.drdisagree.teledrive.shared"
-        compileSdk = 37
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 1
+            }
+        }
         minSdk = 29
     }
 

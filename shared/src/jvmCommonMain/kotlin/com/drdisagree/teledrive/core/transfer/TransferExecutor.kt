@@ -9,8 +9,10 @@ import com.drdisagree.teledrive.core.files.DownloadWriter
 import com.drdisagree.teledrive.core.files.FileImporter
 import com.drdisagree.teledrive.core.files.Hashing
 import com.drdisagree.teledrive.core.files.LocalCopyDeleter
+import com.drdisagree.teledrive.core.files.OnlineOnlyFile
 import com.drdisagree.teledrive.core.files.PartialDownload
 import com.drdisagree.teledrive.core.media.ThumbnailStore
+import com.drdisagree.teledrive.core.publish.PublishScheduler
 import com.drdisagree.teledrive.core.telegram.TelegramClient
 import com.drdisagree.teledrive.core.telegram.TelegramDownloadEvent
 import com.drdisagree.teledrive.core.telegram.TelegramException
@@ -76,7 +78,8 @@ class TransferExecutor(
     private val partDownloader: PartDownloader,
     private val previewUploader: PreviewUploader,
     private val localCopyDeleter: LocalCopyDeleter,
-    private val uploadVerifier: UploadVerifier
+    private val uploadVerifier: UploadVerifier,
+    private val publishScheduler: PublishScheduler
 ) {
 
     /**
@@ -103,9 +106,14 @@ class TransferExecutor(
     }
 
     suspend fun execute(transfer: TransferEntity): TransferOutcome = try {
-        when (transfer.type) {
+        val outcome = when (transfer.type) {
             TransferType.UPLOAD, TransferType.BACKUP -> executeUpload(transfer)
             TransferType.DOWNLOAD, TransferType.RESTORE -> executeDownload(transfer)
+        }
+        if (outcome is TransferOutcome.Failed && sourceOnlineOnly(transfer)) {
+            outcome.copy(message = messages.sourceOnlineOnly)
+        } else {
+            outcome
         }
     } catch (_: KeyUnavailableException) {
         TransferOutcome.Failed(messages.keyMissing)
@@ -114,6 +122,12 @@ class TransferExecutor(
     } catch (e: Throwable) {
         SafeLog.w(TAG, "Transfer ${transfer.id} failed unexpectedly", e)
         TransferOutcome.Failed(messages.unexpected)
+    }
+
+    private suspend fun sourceOnlineOnly(transfer: TransferEntity): Boolean {
+        if (transfer.type != TransferType.UPLOAD && transfer.type != TransferType.BACKUP) return false
+        val localPath = transfer.fileId?.let { fileDao.byId(it)?.localPath } ?: return false
+        return withContext(Dispatchers.IO) { OnlineOnlyFile.isUnreadable(File(localPath)) }
     }
 
     private suspend fun executeUpload(transfer: TransferEntity): TransferOutcome {
@@ -273,6 +287,7 @@ class TransferExecutor(
                             encrypted = encrypt
                         )
                         fileDao.setRemoteBase(entity.id, FileBase.of(manifest).toText())
+                        publishChangesMadeDuringUpload(entity.id, manifest)
                         if (transfer.type == TransferType.BACKUP) {
                             backupDao.upsertRecord(
                                 BackupRecordEntity(
@@ -316,6 +331,13 @@ class TransferExecutor(
         } finally {
             stagingFile?.delete()
         }
+    }
+
+    private suspend fun publishChangesMadeDuringUpload(id: String, uploaded: RemoteFileManifest) {
+        val current = fileDao.byId(id) ?: return
+        if (FileBase.of(current) == FileBase.of(uploaded)) return
+        fileDao.markPendingPublish(listOf(id))
+        publishScheduler.kick()
     }
 
     private suspend fun finishPreview(preview: PendingPreview, messageId: Long?) {
@@ -427,6 +449,7 @@ class TransferExecutor(
                                 encrypted = encrypt
                             )
                             fileDao.setRemoteBase(entity.id, FileBase.of(manifest).toText())
+                            publishChangesMadeDuringUpload(entity.id, manifest)
                             if (transfer.type == TransferType.BACKUP) {
                                 backupDao.upsertRecord(
                                     BackupRecordEntity(

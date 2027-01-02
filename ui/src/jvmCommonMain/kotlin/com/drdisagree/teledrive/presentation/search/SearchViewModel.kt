@@ -94,44 +94,50 @@ class SearchViewModel(
     )
     private val searching = MutableStateFlow(false)
 
-    private val results = combine(
+    private val searchSpec: StateFlow<FileQuerySpec?> = combine(
         query.debounce(250.milliseconds).distinctUntilChanged(),
         filters,
         folderScope
-    ) { text, filterValues, scopeFolder -> Triple(text, filterValues, scopeFolder) }
-        .flatMapLatest { (text, filterValues, scopeFolder) ->
-            if (text.isBlank() && filterValues.category == null &&
-                !filterValues.backedUpOnly && !filterValues.notBackedUpOnly &&
-                filterValues.minSizeMb == null
-            ) {
-                flowOf(emptyList())
-            } else {
-                searching.update { true }
-                fileRepository.observeFiles(
-                    FileQuerySpec(
-                        folderId = scopeFolder,
-                        filterByFolder = scopeFolder != null,
-                        nameQuery = text.takeIf { it.isNotBlank() },
-                        categories = filterValues.category?.let { listOf(it) } ?: emptyList(),
-                        backedUpOnly = filterValues.backedUpOnly,
-                        notBackedUpOnly = filterValues.notBackedUpOnly,
-                        minSizeBytes = filterValues.minSizeMb?.let { it.toLong() * 1024 * 1024 },
-                        showArchived = true,
-                        sortField = filterValues.sortField,
-                        sortDirection = filterValues.sortDirection
-                    )
-                ).map { list ->
-                    searching.update { false }
-                    list.take(500)
-                }
+    ) { text, filterValues, scopeFolder ->
+        if (text.isBlank() && filterValues.category == null &&
+            !filterValues.backedUpOnly && !filterValues.notBackedUpOnly &&
+            filterValues.minSizeMb == null
+        ) {
+            null
+        } else {
+            FileQuerySpec(
+                folderId = scopeFolder,
+                filterByFolder = scopeFolder != null,
+                nameQuery = text.takeIf { it.isNotBlank() },
+                categories = filterValues.category?.let { listOf(it) } ?: emptyList(),
+                backedUpOnly = filterValues.backedUpOnly,
+                notBackedUpOnly = filterValues.notBackedUpOnly,
+                minSizeBytes = filterValues.minSizeMb?.let { it.toLong() * 1024 * 1024 },
+                showArchived = true,
+                sortField = filterValues.sortField,
+                sortDirection = filterValues.sortDirection
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val results = searchSpec.flatMapLatest { spec ->
+        if (spec == null) {
+            flowOf(emptyList())
+        } else {
+            searching.update { true }
+            fileRepository.observeFiles(spec).map { list ->
+                searching.update { false }
+                list
             }
         }
+    }
 
     private val folderName: Flow<String?> = folderScope.flatMapLatest { id ->
         if (id == null) flowOf(null) else fileRepository.observeFolder(id).map { it?.name }
     }
 
     fun clearFolderScope() {
+        if (folderScope.value != null) clearSelection()
         folderScope.value = null
     }
 
@@ -169,8 +175,7 @@ class SearchViewModel(
     }.combine(folderName) { state, name -> state.copy(folderName = name) }
 
     val uiState: StateFlow<SearchUiState> = combine(base, selection) { state, selected ->
-        // Results change as the query does, so a selection cannot outlive them.
-        state.copy(selection = selected.intersect(state.results.map { it.id }.toSet()))
+        state.copy(selection = selected)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState())
 
     fun toggleSelection(id: String) {
@@ -192,7 +197,10 @@ class SearchViewModel(
 
     fun selectAll() {
         _clickSelection.update { false }
-        selection.value = uiState.value.results.map { it.id }.toSet()
+        viewModelScope.launch {
+            val spec = searchSpec.value ?: return@launch
+            selection.value = fileRepository.fileIds(spec).toSet()
+        }
     }
 
     fun downloadSelected() {
@@ -378,16 +386,25 @@ class SearchViewModel(
         }
     }
 
-    fun setQuery(value: String) = query.update { value }
+    fun setQuery(value: String) {
+        if (query.value != value) clearSelection()
+        query.update { value }
+    }
 
-    fun setCategory(category: FileCategory?) = filters.update { it.copy(category = category) }
+    fun setCategory(category: FileCategory?) = updateFilters { it.copy(category = category) }
 
-    fun setBackedUpOnly(value: Boolean) = filters.update {
+    fun setBackedUpOnly(value: Boolean) = updateFilters {
         it.copy(backedUpOnly = value, notBackedUpOnly = if (value) false else it.notBackedUpOnly)
     }
 
-    fun setNotBackedUpOnly(value: Boolean) = filters.update {
+    fun setNotBackedUpOnly(value: Boolean) = updateFilters {
         it.copy(notBackedUpOnly = value, backedUpOnly = if (value) false else it.backedUpOnly)
+    }
+
+    private fun updateFilters(transform: (SearchFilters) -> SearchFilters) {
+        val updated = transform(filters.value)
+        if (updated != filters.value) clearSelection()
+        filters.value = updated
     }
 
     fun setSort(field: FileSortField, direction: SortDirection) = filters.update {

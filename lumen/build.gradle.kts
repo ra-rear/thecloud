@@ -63,6 +63,7 @@ val osName = System.getProperty("os.name").lowercase()
 val protocClassifier = when {
     osName.contains("win") -> "windows-x86_64"
     osName.contains("mac") -> "osx-aarch_64"
+    System.getProperty("os.arch").lowercase() in setOf("aarch64", "arm64") -> "linux-aarch_64"
     else -> "linux-x86_64"
 }
 
@@ -74,7 +75,11 @@ val protocExe = configurations.create("protocExe") {
 
 android {
     namespace = "com.reiux.lumen"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         minSdk = 29
@@ -94,8 +99,18 @@ android {
     }
 }
 
+// The Maven protoc artifact is a glibc binary; on Bionic/Android aarch64 it dies with SIGSYS.
+// In that case fall back to a native protoc and match the protobuf-java runtime to its version.
+val isAndroidHost = System.getProperty("os.version").orEmpty().lowercase().contains("android")
+val localProtoc = listOfNotNull(System.getenv("PREFIX"), System.getenv("TERMUX_PREFIX"))
+    .map { File(it, "bin/protoc") }
+    .firstOrNull { it.isFile && it.canExecute() }
+
+val useLocalProtoc = isAndroidHost && localProtoc != null
+val protobufRuntimeVersion = if (useLocalProtoc) "4.36.2" else libs.versions.protobuf.get()
+
 val generateProtoTask = tasks.register<GenerateProtoLiteTask>("generateLumenProto") {
-    protocBinary.from(protocExe)
+    protocBinary.from(if (useLocalProtoc) localProtoc else protocExe)
     protoSourceDir.set(layout.projectDirectory.dir("src/main/proto"))
     outputDir.set(layout.buildDirectory.dir("generated/source/proto/main/java"))
 }
@@ -142,7 +157,7 @@ dependencies {
 
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.okhttp)
-    implementation(libs.protobuf.javalite)
+    implementation("com.google.protobuf:protobuf-javalite:$protobufRuntimeVersion")
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.coil.compose)
     implementation(libs.androidx.security.crypto)

@@ -1,6 +1,7 @@
 package com.drdisagree.teledrive.presentation.preview
 
 import com.drdisagree.teledrive.presentation.components.glass.GlassBackdrop
+import com.drdisagree.teledrive.presentation.preview.pdf.PdfViewer
 import com.drdisagree.teledrive.presentation.components.glass.GlassStyles
 import com.drdisagree.teledrive.presentation.components.glass.liquidGlass
 import com.drdisagree.teledrive.presentation.components.glass.rememberGlassBackdrop
@@ -75,9 +76,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
@@ -183,6 +195,8 @@ import com.drdisagree.teledrive.resources.Res
 import com.drdisagree.teledrive.resources.common_actions
 import com.drdisagree.teledrive.resources.info_details
 import com.drdisagree.teledrive.resources.common_back
+import com.drdisagree.teledrive.resources.common_clear
+import com.drdisagree.teledrive.resources.common_done
 import com.drdisagree.teledrive.resources.common_collapse
 import com.drdisagree.teledrive.resources.common_download
 import com.drdisagree.teledrive.resources.common_expand
@@ -220,6 +234,7 @@ import com.drdisagree.teledrive.resources.preview_remove_favorites
 import com.drdisagree.teledrive.resources.preview_requires_download
 import com.drdisagree.teledrive.resources.preview_share_chooser_title
 import com.drdisagree.teledrive.resources.preview_share_copy
+import com.drdisagree.teledrive.resources.preview_open_with
 import com.drdisagree.teledrive.resources.preview_stream_failed
 import com.drdisagree.teledrive.resources.preview_truncated_download_view
 import com.drdisagree.teledrive.resources.preview_unarchive
@@ -258,6 +273,12 @@ fun PreviewScreen(
     val noPlayerMessage = stringResource(Res.string.preview_no_player_app)
     val streamFailedMessage = stringResource(Res.string.preview_stream_failed)
     val shareChooserTitle = stringResource(Res.string.preview_share_chooser_title)
+    val openWithTitle = stringResource(Res.string.preview_open_with)
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchMatchIndex by remember { mutableIntStateOf(0) }
+    var searchCurrent by remember { mutableIntStateOf(0) }
+    var searchTotal by remember { mutableIntStateOf(0) }
     val imageClipboard = LocalImageClipboard.current
     val imageCopiedMessage = stringResource(Res.string.preview_image_copied)
     val copyFailedMessage = stringResource(Res.string.preview_copy_image_failed)
@@ -307,8 +328,23 @@ fun PreviewScreen(
     val infoInBottomDock = currentFile.category != FileCategory.VIDEO &&
             currentFile.category != FileCategory.AUDIO
 
+    val currentContent by viewModel.contentFor(currentFile).collectAsStateWithLifecycle()
+    val isSearchableDocument = currentContent is PreviewContent.Pdf ||
+        currentContent is PreviewContent.PlainText ||
+        currentContent is PreviewContent.Spreadsheet ||
+        currentContent is PreviewContent.Archive
+    LaunchedEffect(currentFile.id) {
+        searchOpen = false
+        searchQuery = ""
+        searchMatchIndex = 0
+        searchCurrent = 0
+        searchTotal = 0
+    }
     val immersive = currentFile.category == FileCategory.IMAGE ||
-            currentFile.category == FileCategory.VIDEO
+            currentFile.category == FileCategory.VIDEO ||
+            MimeTypes.isPdf(currentFile.mimeType) ||
+            com.drdisagree.teledrive.presentation.preview.document.DocumentFormat.of(currentFile.name) ==
+            com.drdisagree.teledrive.presentation.preview.document.DocumentFormat.EPUB
     var chromeVisible by remember { mutableStateOf(true) }
     val playerSession = remember { PlayerSession() }
     val inPipMode by koinInject<PipController>().inPipMode.collectAsStateWithLifecycle()
@@ -428,7 +464,15 @@ fun PreviewScreen(
                     dataSourceFactory = dataSourceFactory,
                     onDownload = { viewModel.download(file) },
                     chromeVisible = chromeVisible,
-                    chromeHeld = showOverflow,
+                    chromeHeld = showOverflow || searchOpen,
+                    searchQuery = if (searchOpen && pagerState.currentPage == page) searchQuery else "",
+                    activeSearchIndex = searchMatchIndex,
+                    onSearchStats = { cur, tot ->
+                        if (pagerState.currentPage == page) {
+                            searchCurrent = cur
+                            searchTotal = tot
+                        }
+                    },
                     allowBackgroundPlayback = backgroundPlayback,
                     preferredAudioLanguage = preferredAudioLanguage,
                     preferredSubtitleLanguage = preferredSubtitleLanguage,
@@ -529,6 +573,25 @@ fun PreviewScreen(
                         actions = {
                             GlassToolbarItem {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (isSearchableDocument) {
+                                        IconButton(
+                                            onClick = {
+                                                searchOpen = !searchOpen
+                                                if (!searchOpen) {
+                                                    searchQuery = ""
+                                                    searchMatchIndex = 0
+                                                    searchCurrent = 0
+                                                    searchTotal = 0
+                                                }
+                                            },
+                                            modifier = Modifier.colorOsSpringPress(0.90f)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
+                                                contentDescription = if (searchOpen) stringResource(Res.string.common_done) else "Search"
+                                            )
+                                        }
+                                    }
                                     if (!infoInBottomDock) {
                                         IconButton(
                                             onClick = { viewModel.showInfo(currentFile) },
@@ -631,6 +694,25 @@ fun PreviewScreen(
                                                         }
                                                     )
                                                 }
+                                                val openablePath = viewModel.openablePath(currentFile)
+                                                if (openablePath != null &&
+                                                    currentFile.category != FileCategory.VIDEO &&
+                                                    currentFile.category != FileCategory.AUDIO
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        modifier = Modifier.colorOsSpringPress(),
+                                                        text = { Text(stringResource(Res.string.preview_open_with)) },
+                                                        onClick = {
+                                                            showOverflow = false
+                                                            openWith(
+                                                                context,
+                                                                openablePath,
+                                                                currentFile.mimeType,
+                                                                openWithTitle
+                                                            )
+                                                        }
+                                                    )
+                                                }
                                                 if (currentFile.hasLocalCopy && currentFile.category != FileCategory.IMAGE) {
                                                     DropdownMenuItem(
                                                         modifier = Modifier.colorOsSpringPress(),
@@ -700,14 +782,7 @@ fun PreviewScreen(
                                                         )
                                                     }
                                                 )
-                                                DropdownMenuItem(
-                                                    modifier = Modifier.colorOsSpringPress(),
-                                                    text = { Text(stringResource(Res.string.common_rename)) },
-                                                    onClick = {
-                                                        showOverflow = false
-                                                        renameTarget = currentFile
-                                                    }
-                                                )
+
                                                 if (currentFile.category != FileCategory.IMAGE) {
                                                     DropdownMenuItem(
                                                         modifier = Modifier.colorOsSpringPress(),
@@ -732,6 +807,96 @@ fun PreviewScreen(
                             }
                         )
                     )
+                }
+            }
+
+            // Clean, minimal floating Document Search bar (PDF, Text, Markdown, Spreadsheet, Archive)
+            AnimatedVisibility(
+                visible = searchOpen && isSearchableDocument,
+                enter = slideInVertically { -it } + fadeIn(),
+                exit = slideOutVertically { -it } + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = PreviewTopBarHeight + 4.dp, start = 14.dp, end = 14.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = "Search in document…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                    maxLines = 1
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = {
+                                    searchQuery = it
+                                    searchMatchIndex = 0
+                                },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (searchQuery.isNotBlank()) {
+                            Text(
+                                text = if (searchTotal > 0) "$searchCurrent/$searchTotal" else "0",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = if (searchTotal > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 6.dp)
+                            )
+                            val canStep = (currentContent is PreviewContent.Pdf || currentContent is PreviewContent.Spreadsheet) && searchTotal > 1
+                            if (canStep) {
+                                IconButton(
+                                    onClick = { searchMatchIndex-- },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Previous", modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = { searchMatchIndex++ },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Next", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    searchQuery = ""
+                                    searchMatchIndex = 0
+                                    searchCurrent = 0
+                                    searchTotal = 0
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Filled.Close, contentDescription = stringResource(Res.string.common_clear), modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
                 }
             }
 
@@ -814,6 +979,7 @@ fun PreviewScreen(
     infoTarget?.let { file ->
         FileInfoSheet(file = file, onDismiss = viewModel::dismissInfo)
     }
+
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -827,6 +993,9 @@ private fun PreviewPage(
     onDownload: () -> Unit,
     chromeVisible: Boolean,
     chromeHeld: Boolean,
+    searchQuery: String = "",
+    activeSearchIndex: Int = 0,
+    onSearchStats: ((current: Int, total: Int) -> Unit)? = null,
     allowBackgroundPlayback: Boolean,
     preferredAudioLanguage: String,
     preferredSubtitleLanguage: String,
@@ -941,7 +1110,17 @@ private fun PreviewPage(
                 session = playerSession
             )
 
-        is PreviewContent.Pdf -> PdfPreview(path = content.path)
+        is PreviewContent.Pdf -> PdfViewer(
+            path = content.path,
+            contentPadding = previewContentPadding(),
+            onTap = { onChromeRequested(!chromeVisible) },
+            searchQuery = searchQuery,
+            activeSearchIndex = activeSearchIndex,
+            onSearchStats = onSearchStats,
+            failure = {
+                ErrorState(message = "Couldn't read this document")
+            }
+        )
         is PreviewContent.PlainText -> if (soleUrlOf(content.text) != null) {
             val url = normalizeUrl(soleUrlOf(content.text).orEmpty())
             val linkContext = LocalContext.current
@@ -968,21 +1147,58 @@ private fun PreviewPage(
         ) {
             val linkContext = LocalContext.current
             if (MimeTypes.isMarkdown(file.mimeType)) {
-                MarkdownText(
-                    text = content.text,
-                    textScale = textScale,
-                    onOpenUrl = { url -> openUrl(linkContext, url) }
-                )
+                if (searchQuery.isNotBlank()) {
+                    val hlBg = MaterialTheme.colorScheme.primaryContainer
+                    val hlFg = MaterialTheme.colorScheme.onPrimaryContainer
+                    val (annotated, total) = remember(content.text, searchQuery, hlBg, hlFg) {
+                        highlightTextMatches(content.text, searchQuery, hlBg, hlFg)
+                    }
+                    LaunchedEffect(total, searchQuery) {
+                        onSearchStats?.invoke(if (total > 0) 1 else 0, total)
+                    }
+                    Text(
+                        text = annotated,
+                        style = MaterialTheme.typography.bodyMedium
+                            .copy(color = MaterialTheme.colorScheme.onSurface)
+                            .scaledBy(textScale)
+                    )
+                } else {
+                    LaunchedEffect(Unit) { onSearchStats?.invoke(0, 0) }
+                    MarkdownText(
+                        text = content.text,
+                        textScale = textScale,
+                        onOpenUrl = { url -> openUrl(linkContext, url) }
+                    )
+                }
             } else {
-                LinkedText(
-                    text = content.text,
-                    style = MaterialTheme.typography.bodySmall
-                        .copy(fontFamily = FontFamily.Monospace)
-                        .copy(color = MaterialTheme.colorScheme.onSurface)
-                        .scaledBy(textScale),
-                    linkColor = MaterialTheme.colorScheme.primary,
-                    onOpenUrl = { url -> openUrl(linkContext, url) }
-                )
+                if (searchQuery.isNotBlank()) {
+                    val hlBg = MaterialTheme.colorScheme.primaryContainer
+                    val hlFg = MaterialTheme.colorScheme.onPrimaryContainer
+                    val (annotated, total) = remember(content.text, searchQuery, hlBg, hlFg) {
+                        highlightTextMatches(content.text, searchQuery, hlBg, hlFg)
+                    }
+                    LaunchedEffect(total, searchQuery) {
+                        onSearchStats?.invoke(if (total > 0) 1 else 0, total)
+                    }
+                    Text(
+                        text = annotated,
+                        style = MaterialTheme.typography.bodySmall
+                            .copy(fontFamily = FontFamily.Monospace)
+                            .copy(color = MaterialTheme.colorScheme.onSurface)
+                            .scaledBy(textScale)
+                    )
+                } else {
+                    LaunchedEffect(Unit) { onSearchStats?.invoke(0, 0) }
+                    LinkedText(
+                        text = content.text,
+                        style = MaterialTheme.typography.bodySmall
+                            .copy(fontFamily = FontFamily.Monospace)
+                            .copy(color = MaterialTheme.colorScheme.onSurface)
+                            .scaledBy(textScale),
+                        linkColor = MaterialTheme.colorScheme.primary,
+                        onOpenUrl = { url -> openUrl(linkContext, url) }
+                    )
+                }
             }
             if (content.truncated) {
                 Text(
@@ -993,21 +1209,18 @@ private fun PreviewPage(
             }
         }
 
-        is PreviewContent.Archive -> ArchiveList(content)
-        is PreviewContent.Document -> {
-            val linkContext = LocalContext.current
-            DocumentPreview(
-                content = content.content,
-                contentPadding = previewContentPadding(),
-                onOpenUrl = { url -> openUrl(linkContext, url) },
-                textScale = textScale,
-                modifier = pinchToScale
-            )
-        }
+        is PreviewContent.Archive -> ArchiveList(
+            archive = content,
+            searchQuery = searchQuery,
+            onSearchStats = onSearchStats
+        )
 
         is PreviewContent.Spreadsheet -> SpreadsheetPreview(
             sheets = content.sheets,
-            contentPadding = previewContentPadding()
+            contentPadding = previewContentPadding(),
+            searchQuery = searchQuery,
+            activeSearchIndex = activeSearchIndex,
+            onSearchStats = onSearchStats
         )
 
         is PreviewContent.RequiresDownload -> EmptyState(
@@ -1021,6 +1234,18 @@ private fun PreviewPage(
             onAction = onDownload
         )
 
+        is PreviewContent.OpenExternally -> {
+            val openContext = LocalContext.current
+            val chooserTitle = stringResource(Res.string.preview_open_with)
+            EmptyState(
+                icon = Icons.Outlined.Description,
+                title = stringResource(Res.string.preview_no_preview),
+                description = Formatters.bytes(file.sizeBytes),
+                actionLabel = chooserTitle,
+                onAction = { openWith(openContext, content.path, file.mimeType, chooserTitle) }
+            )
+        }
+
         is PreviewContent.Unsupported -> EmptyState(
             icon = Icons.Outlined.Description,
             title = stringResource(Res.string.preview_no_preview),
@@ -1032,6 +1257,7 @@ private fun PreviewPage(
         is PreviewContent.Failed -> ErrorState(message = stringResource(content.messageRes))
     }
 }
+
 
 @Composable
 private fun PreviewBottomDock(
@@ -1266,11 +1492,29 @@ private fun previewContentPadding(): PaddingValues =
         .add(horizontal = 16.dp, top = PreviewTopBarHeight + 8.dp, bottom = 16.dp)
 
 @Composable
-private fun ArchiveList(archive: PreviewContent.Archive) {
-    val root = remember(archive) { buildArchiveTree(archive.entries) }
+private fun ArchiveList(
+    archive: PreviewContent.Archive,
+    searchQuery: String = "",
+    onSearchStats: ((current: Int, total: Int) -> Unit)? = null
+) {
+    val qLower = remember(searchQuery) { searchQuery.trim().lowercase() }
+    val filteredEntries = remember(archive, qLower) {
+        if (qLower.isEmpty()) archive.entries
+        else archive.entries.filter { it.name.lowercase().contains(qLower) }
+    }
+    LaunchedEffect(filteredEntries.size, qLower) {
+        if (qLower.isEmpty()) onSearchStats?.invoke(0, 0)
+        else {
+            val count = filteredEntries.count { !it.isDirectory }
+            onSearchStats?.invoke(if (count > 0) 1 else 0, count)
+        }
+    }
+    val root = remember(filteredEntries) { buildArchiveTree(filteredEntries) }
     var expanded by remember(archive) { mutableStateOf(emptySet<String>()) }
-    val rows = remember(root, expanded) { flattenArchive(root, expanded) }
-    val files = remember(archive) { archive.entries.filterNot { it.isDirectory } }
+    val rows = remember(root, expanded, qLower) {
+        flattenArchive(root, if (qLower.isNotEmpty()) collectFolderPaths(root) else expanded)
+    }
+    val files = remember(filteredEntries) { filteredEntries.filterNot { it.isDirectory } }
     val folderCount = remember(root) { countFolders(root) }
     val originalBytes = remember(files) { files.sumOf { it.sizeBytes } }
     val storedBytes = remember(files) { files.sumOf { it.compressedBytes } }
@@ -1569,6 +1813,60 @@ private suspend fun playInAnotherApp(
         null
     } catch (_: ActivityNotFoundException) {
         PlayFailure.NO_APP
+    }
+}
+
+private fun collectFolderPaths(node: ArchiveNode, out: MutableSet<String> = mutableSetOf()): Set<String> {
+    node.children.values.forEach { child ->
+        if (child.isDirectory) {
+            out.add(child.path)
+            collectFolderPaths(child, out)
+        }
+    }
+    return out
+}
+
+private fun highlightTextMatches(
+    text: String,
+    query: String,
+    highlightBg: Color,
+    highlightFg: Color
+): Pair<androidx.compose.ui.text.AnnotatedString, Int> {
+    val q = query.trim()
+    if (q.isEmpty()) return buildAnnotatedString { append(text) } to 0
+    val lower = text.lowercase()
+    val qLower = q.lowercase()
+    var count = 0
+    val annotated = buildAnnotatedString {
+        var cursor = 0
+        while (cursor < text.length) {
+            val idx = lower.indexOf(qLower, cursor)
+            if (idx < 0) {
+                append(text.substring(cursor))
+                break
+            }
+            if (idx > cursor) append(text.substring(cursor, idx))
+            pushStyle(SpanStyle(background = highlightBg, color = highlightFg, fontWeight = FontWeight.SemiBold))
+            append(text.substring(idx, idx + q.length))
+            pop()
+            count++
+            cursor = idx + q.length
+        }
+    }
+    return annotated to count
+}
+
+private fun openWith(context: Context, path: String, mimeType: String, chooserTitle: String) {
+    try {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(path))
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, mimeType.ifBlank { "*/*" })
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(Intent.createChooser(intent, chooserTitle))
+    } catch (_: android.content.ActivityNotFoundException) {
+        Toast.makeText(context, "No app available to open this file", Toast.LENGTH_SHORT).show()
+    } catch (_: SecurityException) {
+        Toast.makeText(context, "Cannot share this file externally", Toast.LENGTH_SHORT).show()
     }
 }
 

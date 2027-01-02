@@ -5,6 +5,7 @@ import com.drdisagree.teledrive.R
 import com.drdisagree.teledrive.core.common.AppNotifications
 import com.drdisagree.teledrive.data.local.dao.BackupDao
 import com.drdisagree.teledrive.data.local.dao.TransferDao
+import com.drdisagree.teledrive.data.local.entity.BackupSessionEntity
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.first
 
@@ -13,18 +14,32 @@ class NotifyingBackupSessionTracker(
     backupDao: BackupDao,
     private val settingsRepository: SettingsRepository,
     private val appNotifications: AppNotifications,
-    private val context: Context
+    private val context: Context,
+    private val driveLabels: DriveLabels
 ) : CountingBackupSessionTracker(transferDao, backupDao) {
 
-    override suspend fun onSessionSettled(counts: BackupSessionCounts) {
-        if (!settingsRepository.preferences.first().backupNotifications) return
+    override suspend fun onSessionSettled(
+        session: BackupSessionEntity,
+        counts: BackupSessionCounts
+    ) {
+        val prefs = settingsRepository.preferences.first()
+        val failed = counts.failedFiles > 0
+        if (!prefs.backupNotifications && !(failed && prefs.failureNotifications)) return
+
+        val title = when {
+            !failed -> R.string.notification_backup_complete
+            counts.completedFiles == 0 -> R.string.notification_backup_failed
+            else -> R.string.notification_backup_incomplete
+        }
+
         appNotifications.notifyBackupResult(
-            title = context.getString(R.string.notification_backup_complete),
+            title = driveLabels.titled(context.getString(title), session.chatId),
             message = context.getString(
                 R.string.notification_backup_summary,
                 counts.completedFiles,
                 counts.totalFiles
-            )
+            ),
+            chatId = session.chatId
         )
     }
 }

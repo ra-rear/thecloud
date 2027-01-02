@@ -14,7 +14,11 @@ kotlin {
 
     android {
         namespace = "com.drdisagree.teledrive.ui"
-        compileSdk = 37
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 1
+            }
+        }
         minSdk = 29
         experimentalProperties["android.experimental.kmp.enableAndroidResources"] = true
     }
@@ -25,7 +29,7 @@ kotlin {
         val jvmCommonMain = create("jvmCommonMain") {
             dependsOn(commonMain.get())
             dependencies {
-                implementation(libs.zip4j)
+                implementation(libs.archivekodec.io)
             }
         }
         named("androidMain") {

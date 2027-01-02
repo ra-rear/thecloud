@@ -371,6 +371,18 @@
     <string name="onboarding_done_feat_direct_desc">All media is uploaded directly from your device to Google Photos.</string>
 
     <string name="accounts_no_other_connected">No other accounts connected</string>
+    <string name="accounts_rename">Rename</string>
+    <string name="accounts_change_picture">Change picture</string>
+    <string name="accounts_logout">Log out</string>
+    <string name="accounts_manage">Account options</string>
+    <string name="accounts_pause_backup">Pause backup</string>
+    <string name="accounts_resume_backup">Resume backup</string>
+    <string name="accounts_backup_paused">Backup paused</string>
+    <string name="accounts_logout_title">Log out %1$s?</string>
+    <string name="accounts_logout_message">This will remove the account from this device. Type the Gmail address to confirm.</string>
+    <string name="accounts_logout_confirm_hint">Type %1$s</string>
+    <string name="accounts_logout_mismatch">Write correct Gmail</string>
+    <string name="accounts_logout_confirm">Log out</string>
     <string name="accounts_upload_active_switch_msg">You cannot switch accounts while an upload is currently running.\n\nFiles are actively streaming to %1$s.\n\nPlease wait for the current upload batch to complete or cancel the backup first.</string>
     <string name="accounts_upload_active_remove_msg">You cannot remove an account while an upload is currently running.\n\nFiles are actively streaming to %1$s.\n\nPlease wait for the current upload batch to complete or cancel the backup first.</string>
     <string name="dialog_edit_display_name_hint">e.g. Personal or Work</string>

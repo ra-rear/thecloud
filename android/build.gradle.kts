@@ -9,7 +9,9 @@ plugins {
 android {
     namespace = "com.drdisagree.teledrive"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            minorApiLevel = 1
+        }
     }
 
     defaultConfig {
@@ -202,12 +204,13 @@ dependencies {
     }
 
     implementation(libs.coil.compose)
+    implementation(libs.coil.gif)
     implementation(libs.telephoto.zoomable.coil)
     implementation(libs.okhttp)
 
     implementation(libs.androidx.documentfile)
     implementation(libs.androidx.exifinterface)
-    implementation(libs.zip4j)
+
     implementation(libs.zxing.core)
     implementation(libs.tdlib)
 

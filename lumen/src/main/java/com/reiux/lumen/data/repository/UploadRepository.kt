@@ -2105,24 +2105,67 @@ class UploadRepository(
         val albumTitleOrKey = photosClient.resolveAlbumInput(rawTitle)
         if (albumTitleOrKey.isBlank()) return 0
 
-        val keyRegex = Regex("AF1Qip[A-Za-z0-9_-]+")
         var addedCount = 0
 
-        fun handleMissingAlbumIf404(e: Exception) {
-            val msg = e.message ?: ""
-            if (msg.contains("404") || msg.contains("Requested entity was not found") || msg.contains("NOT_FOUND")) {
+        fun handleMissingAlbumIf404(e: Exception, confirmMissing: Boolean = true) {
+            if (isNotFoundError(e)) {
                 LumenLogger.e("AlbumSync", opId = opId) { "Target album no longer exists in Google Photos!" }
-                if (rawTitle.isNotBlank()) {
+                if (confirmMissing && rawTitle.isNotBlank()) {
                     settingsRepository.markAlbumMissing(accountEmail, rawTitle)
                 }
                 throw IOException("Target album no longer exists in Google Photos")
             }
         }
 
+        suspend fun resolveAlbumKeyByTitle(title: String, rejectedKey: String? = null): Pair<String?, Boolean> {
+            val lockKey = "${accountEmail.lowercase()}:${title.lowercase().trim()}"
+            val mutex = albumCreationLocks.computeIfAbsent(lockKey) { Mutex() }
+            return mutex.withLock {
+                var saved = settingsRepository.getAlbumMediaKey(accountEmail, title)
+                if (saved != null && (!isValidAlbumKey(saved) || saved == rejectedKey)) {
+                    saved = null
+                }
+                if (!saved.isNullOrEmpty()) return@withLock saved to false
+                var listFailed = false
+                val existingAlbums = try {
+                    withTokenRefresh(tokenProvider, accountEmail, opId) { t ->
+                        photosClient.listAlbums(t, opId = opId)
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (ae: com.reiux.lumen.util.AuthFailureException) {
+                    if (ae.kind == AuthFailureKind.SIGN_IN_REQUIRED ||
+                        ae.kind == AuthFailureKind.ACCOUNT_RESTRICTED ||
+                        ae.kind == AuthFailureKind.RATE_LIMITED ||
+                        ae.kind == AuthFailureKind.TRANSIENT
+                    ) {
+                        throw ae
+                    }
+                    listFailed = true
+                    emptyList()
+                } catch (ioe: IOException) {
+                    if (ioe.message?.contains("403") == true) {
+                        listFailed = true
+                        emptyList()
+                    } else throw ioe
+                }
+                val matched = existingAlbums.firstOrNull { it.title.equals(title, ignoreCase = true) }
+                if (matched != null) {
+                    settingsRepository.saveAlbumMediaKey(accountEmail, title, matched.mediaKey)
+                    if (!customNickname.isNullOrBlank()) {
+                        settingsRepository.saveAlbumMediaKey(accountEmail, customNickname, matched.mediaKey)
+                    }
+                    matched.mediaKey to false
+                } else {
+                    null to listFailed
+                }
+            }
+        }
+
         val resolvedAlbumKey: String
         val remainingKeys: List<String>
 
-        if (albumTitleOrKey.startsWith("AF1Qip") || keyRegex.matches(albumTitleOrKey)) {
+        if (isValidAlbumKey(albumTitleOrKey)) {
             resolvedAlbumKey = albumTitleOrKey
             remainingKeys = mediaKeys
             if (customNickname != null) {
@@ -2136,7 +2179,7 @@ class UploadRepository(
 
             mutex.withLock {
                 var saved = settingsRepository.getAlbumMediaKey(accountEmail, albumTitleOrKey)
-                if (saved != null && !saved.startsWith("AF1Qip") && !keyRegex.matches(saved)) {
+                if (saved != null && !isValidAlbumKey(saved)) {
                     saved = null
                 }
                 if (saved.isNullOrEmpty()) {
@@ -2198,6 +2241,30 @@ class UploadRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                val title = customNickname?.takeIf { it.isNotBlank() }
+                if (isNotFoundError(e) && title != null && resolvedAlbumKey == albumTitleOrKey) {
+                    val (reResolved, listFailed) = resolveAlbumKeyByTitle(title, rejectedKey = resolvedAlbumKey)
+                    if (reResolved != null && reResolved != resolvedAlbumKey) {
+                        LumenLogger.w("AlbumSync", opId = opId) {
+                            "Album key rejected with 404; retrying batch with resolved key for '$title'"
+                        }
+                        try {
+                            withTokenRefresh(tokenProvider, accountEmail, opId) { t ->
+                                photosClient.addMediaToAlbum(t, reResolved, batch, opId = opId)
+                            }
+                            addedCount += batch.size
+                            onBatchAdded?.invoke(batch.size)
+                            continue
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (retryErr: Exception) {
+                            handleMissingAlbumIf404(retryErr, confirmMissing = !listFailed && reResolved != resolvedAlbumKey)
+                            throw retryErr
+                        }
+                    }
+                    // Do not falsely mark missing if listAlbums failed (403) or still lists the album.
+                    handleMissingAlbumIf404(e, confirmMissing = !listFailed && reResolved == null)
+                }
                 handleMissingAlbumIf404(e)
                 throw e
             }
@@ -2261,14 +2328,8 @@ class UploadRepository(
         var albumTitleOrKey = photosClient.resolveAlbumInput(rawTitle)
         if (albumTitleOrKey.isBlank()) return
 
-        val keyRegex = Regex("AF1Qip[A-Za-z0-9_-]+")
-        
         fun handle404(e: Exception): Boolean {
-            val msg = e.message ?: ""
-            val is404 = msg.contains("404") ||
-                    msg.contains("Requested entity was not found") ||
-                    msg.contains("NOT_FOUND")
-            if (!is404) return false
+            if (!isNotFoundError(e)) return false
             LumenLogger.e("UploadEngine", opId = opId) { "Target album no longer exists in Google Photos!" }
             if (rawTitle.isNotBlank()) {
                 settingsRepository.markAlbumMissing(accountEmail, rawTitle)
@@ -2286,7 +2347,8 @@ class UploadRepository(
             return
         }
 
-        if (albumTitleOrKey.startsWith("AF1Qip") || keyRegex.matches(albumTitleOrKey)) {
+        var rejectedDirectKey: String? = null
+        if (isValidAlbumKey(albumTitleOrKey)) {
             LumenLogger.i("UploadEngine", opId = opId) { "Adding mediaKey=$mediaKey to direct albumMediaKey=$albumTitleOrKey for account $accountEmail..." }
             try {
                 photosClient.addMediaToAlbum(token, albumTitleOrKey, listOf(mediaKey), opId = opId)
@@ -2297,50 +2359,49 @@ class UploadRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // A stale key must not fail every retry forever: fall back to the title,
-                // which re-resolves the album (or recreates it once) below.
                 val title = customNickname?.takeIf { it.isNotBlank() }
-                val is404 = e.message?.let { msg ->
-                    msg.contains("404") ||
-                            msg.contains("Requested entity was not found") ||
-                            msg.contains("NOT_FOUND")
-                } == true
-                if (!is404 || title == null) {
+                if (!isNotFoundError(e) || title == null) {
                     if (handle404(e)) return
                     throw e
                 }
+                // Actually fall through to title resolution below instead of falsely marking
+                // an existing album missing and aborting early.
                 LumenLogger.w("UploadEngine", opId = opId) {
-                    "Album key is gone, falling back to the album title '$title'"
+                    "Album key '$albumTitleOrKey' returned 404, re-resolving by title '$title'"
                 }
-                settingsRepository.markAlbumMissing(accountEmail, albumTitleOrKey)
-                rewriteQueuedAlbumKey(accountEmail, albumTitleOrKey, title)
-                rememberAlbumFailure(accountEmail, albumTitleOrKey, title)
-                // One attempt per file: the next ones skip the broken album quickly.
-                return
+                rejectedDirectKey = albumTitleOrKey
+                rawTitle = title
+                albumTitleOrKey = title
             }
         }
 
         var albumMediaKey = settingsRepository.getAlbumMediaKey(accountEmail, albumTitleOrKey)
-        if (albumMediaKey != null && !albumMediaKey.startsWith("AF1Qip") && !keyRegex.matches(albumMediaKey)) {
+        if (albumMediaKey != null && (albumMediaKey == rejectedDirectKey || !isValidAlbumKey(albumMediaKey))) {
             albumMediaKey = null
         }
 
         if (albumMediaKey.isNullOrEmpty()) {
             val lockKey = "${accountEmail.lowercase()}:${albumTitleOrKey.lowercase().trim()}"
             val mutex = albumCreationLocks.computeIfAbsent(lockKey) { Mutex() }
-            
+
             mutex.withLock {
                 albumMediaKey = settingsRepository.getAlbumMediaKey(accountEmail, albumTitleOrKey)
-                if (albumMediaKey != null && !albumMediaKey.startsWith("AF1Qip") && !keyRegex.matches(albumMediaKey)) {
+                if (albumMediaKey != null && (albumMediaKey == rejectedDirectKey || !isValidAlbumKey(albumMediaKey))) {
                     albumMediaKey = null
                 }
                 // One resolution per title per process: even when the saved key is rejected
                 // by the format check, the next item must not create the album again.
                 if (albumMediaKey.isNullOrEmpty()) {
-                    albumMediaKey = resolvedAlbumKeys[lockKey]
+                    val cached = resolvedAlbumKeys[lockKey]
+                    if (cached != null && cached != rejectedDirectKey) {
+                        albumMediaKey = cached
+                    } else if (cached == rejectedDirectKey) {
+                        resolvedAlbumKeys.remove(lockKey)
+                    }
                 }
 
                 if (albumMediaKey.isNullOrEmpty()) {
+                    var listFailed = false
                     val existingAlbums = try {
                         photosClient.listAlbums(token, opId = opId)
                     } catch (ce: CancellationException) {
@@ -2354,13 +2415,26 @@ class UploadRepository(
                         ) {
                             throw ae
                         }
+                        listFailed = true
                         emptyList()
                     } catch (ioe: IOException) {
-                        if (ioe.message?.contains("403") == true) emptyList() else throw ioe
+                        if (ioe.message?.contains("403") == true) {
+                            listFailed = true
+                            emptyList()
+                        } else throw ioe
                     }
 
                     val matchedAlbum = existingAlbums.firstOrNull { it.title.equals(albumTitleOrKey, ignoreCase = true) }
                     if (matchedAlbum != null) {
+                        if (rejectedDirectKey != null && matchedAlbum.mediaKey == rejectedDirectKey) {
+                            // Google still lists this album with the exact same key that just 404'd
+                            // on addMediaToAlbum (not missing in Google Photos — likely API/permission issue).
+                            LumenLogger.w("UploadEngine", opId = opId) {
+                                "Album '${matchedAlbum.title}' still exists in listAlbums with same key; skipping false missing mark"
+                            }
+                            rememberAlbumFailure(accountEmail, rejectedDirectKey, albumTitleOrKey)
+                            return
+                        }
                         LumenLogger.i("UploadEngine", opId = opId) { "Found existing Google Photos album '${matchedAlbum.title}' albumMediaKey=${matchedAlbum.mediaKey} for account $accountEmail" }
                         val mKey = matchedAlbum.mediaKey
                         albumMediaKey = mKey
@@ -2369,6 +2443,17 @@ class UploadRepository(
                         if (!customNickname.isNullOrBlank()) {
                             settingsRepository.saveAlbumMediaKey(accountEmail, customNickname, mKey)
                         }
+                        if (rejectedDirectKey != null) {
+                            rewriteQueuedAlbumKey(accountEmail, rejectedDirectKey, mKey)
+                        }
+                    } else if (rejectedDirectKey != null && listFailed) {
+                        // listAlbums returned 403/auth restriction: never create a duplicate or
+                        // falsely mark an existing album missing.
+                        LumenLogger.w("UploadEngine", opId = opId) {
+                            "Could not re-list albums after 404 for '$albumTitleOrKey'; keeping media in timeline without marking missing"
+                        }
+                        rememberAlbumFailure(accountEmail, rejectedDirectKey, albumTitleOrKey)
+                        return
                     } else {
                         LumenLogger.i("UploadEngine", opId = opId) { "Creating new Google Photos album '$albumTitleOrKey' with initial mediaKey=$mediaKey for account $accountEmail..." }
                         try {
@@ -2377,6 +2462,9 @@ class UploadRepository(
                             settingsRepository.saveAlbumMediaKey(accountEmail, albumTitleOrKey, createdKey)
                             if (!customNickname.isNullOrBlank()) {
                                 settingsRepository.saveAlbumMediaKey(accountEmail, customNickname, createdKey)
+                            }
+                            if (rejectedDirectKey != null) {
+                                rewriteQueuedAlbumKey(accountEmail, rejectedDirectKey, createdKey)
                             }
                             return
                         } catch (ce: CancellationException) {
@@ -2398,6 +2486,10 @@ class UploadRepository(
                                 null
                             }
                             if (relisted != null) {
+                                if (rejectedDirectKey != null && relisted.mediaKey == rejectedDirectKey) {
+                                    rememberAlbumFailure(accountEmail, rejectedDirectKey, albumTitleOrKey)
+                                    return
+                                }
                                 LumenLogger.w("UploadEngine", opId = opId) {
                                     "CreateAlbum failed (${createErr.message}), but '${relisted.title}' exists - using ${relisted.mediaKey}"
                                 }
@@ -2414,6 +2506,9 @@ class UploadRepository(
                                         customNickname,
                                         relisted.mediaKey
                                     )
+                                }
+                                if (rejectedDirectKey != null) {
+                                    rewriteQueuedAlbumKey(accountEmail, rejectedDirectKey, relisted.mediaKey)
                                 }
                             } else {
                                 LumenLogger.log(
@@ -2800,6 +2895,17 @@ class UploadRepository(
         private const val UPLOAD_WATCHDOG_INTERVAL_MS = 10_000L
         private const val QUEUE_SNAPSHOT_INTERVAL_MS = 2_000L
         private const val ALBUM_FAILURE_MEMO_MS = 10 * 60_000L
+        private val ALBUM_KEY_REGEX = Regex("AF1Qip[A-Za-z0-9_-]+")
+
+        private fun isValidAlbumKey(key: String): Boolean =
+            key.startsWith("AF1Qip") || ALBUM_KEY_REGEX.matches(key)
+
+        private fun isNotFoundError(e: Exception): Boolean {
+            val msg = e.message ?: return false
+            return msg.contains("404") ||
+                msg.contains("Requested entity was not found") ||
+                msg.contains("NOT_FOUND")
+        }
 
         internal fun isEligibleForPostBackupDeletion(
             item: UploadItem,

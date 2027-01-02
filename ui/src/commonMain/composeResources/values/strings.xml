@@ -98,6 +98,9 @@
     <string name="common_category_videos">Videos</string>
     <string name="common_see_all">See all</string>
     <string name="common_clear">Clear</string>
+    <string name="common_done">Done</string>
+    <string name="search_action">Search</string>
+    <string name="search_hint">Find in document</string>
     <string name="common_clear_selection">Clear selection</string>
     <string name="common_collapse">Collapse</string>
     <string name="common_confirm_trash_count_title">Move %1$d to trash?</string>
@@ -489,7 +492,6 @@
     <string name="preview_no_preview">No preview</string>
     <string name="preview_no_preview_for_type">No preview for this file type</string>
     <string name="preview_nothing_to_remove">Nothing to remove</string>
-    <string name="preview_only_zip">Only ZIP archives can be browsed.</string>
     <string name="preview_open_link">Open link</string>
     <string name="preview_page_number">Page %1$d</string>
     <string name="preview_pdf_open_failed">Could not open PDF</string>
@@ -507,6 +509,14 @@
     <string name="preview_requires_download">This file is %1$s and is not downloaded on this device.</string>
     <string name="preview_share_chooser_title">Share</string>
     <string name="preview_share_copy">Share a copy</string>
+    <string name="preview_pdf_copy">Copy</string>
+    <string name="preview_pdf_search">Search in document</string>
+    <string name="preview_pdf_no_matches">No matches</string>
+    <string name="preview_pdf_match_count">%1$d of %2$d</string>
+    <string name="preview_pdf_previous_match">Previous match</string>
+    <string name="preview_pdf_next_match">Next match</string>
+    <string name="preview_pdf_close_search">Close search</string>
+    <string name="preview_open_with">Open with</string>
     <string name="preview_copy_image">Copy image</string>
     <string name="preview_image_copied">Image copied</string>
     <string name="preview_copy_image_failed">Couldn't copy image</string>
@@ -738,6 +748,10 @@
     <string name="settings_free_up_space_started">Freeing up space in the background</string>
     <string name="settings_free_up_space_title">Free up %1$s?</string>
     <string name="settings_keep_folder_structure">Keep folder structure</string>
+    <string name="settings_auto_download">Auto-download when opening</string>
+    <string name="settings_auto_download_off">Off</string>
+    <string name="settings_auto_download_no_limit">No limit</string>
+    <string name="settings_auto_download_wifi_only">Auto-download on Wi-Fi only</string>
     <string name="settings_keep_folder_structure_summary">Recreates your TeleDrive folders when downloading. When off, files are saved directly in the TeleDrive folder.</string>
     <string name="settings_delete_after_upload">Delete local copy after backup</string>
     <string name="settings_delete_after_upload_summary">Removes the file from this device once it is stored in the channel and its hash still matches. Files available offline are never removed.</string>
@@ -809,7 +823,6 @@
     <string name="settings_shows_archived_collection_home">Shows the Archived collection on the home screen</string>
     <string name="settings_shows_hidden_collection_home">Shows the Hidden collection on the home screen</string>
     <string name="settings_theme">Theme</string>
-    <string name="settings_language">Language</string>
     <string name="settings_theme_color">Theme color</string>
     <string name="settings_color_style">Color style</string>
     <string name="settings_color_style_system">Follows system colors</string>
@@ -834,14 +847,6 @@
     <string name="workspace_teledrive">TeleDrive</string>
     <string name="workspace_lumen">G-photos</string>
     <string name="settings_app_icon_note_desktop">Changes the window and taskbar icon while TeleDrive is running.</string>
-    <string name="language_system">System default</string>
-    <string name="language_english">English</string>
-    <string name="language_russian">Русский</string>
-    <string name="language_portuguese_br">Português (Brasil)</string>
-    <string name="language_chinese">简体中文</string>
-    <string name="language_spanish">Español</string>
-    <string name="language_indonesian">Bahasa Indonesia</string>
-    <string name="language_italian">Italiano</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_light">Light</string>
     <string name="theme_system">Follow system</string>
@@ -1064,16 +1069,6 @@
         <item>Light</item>
         <item>Dark</item>
         <item>Follow system</item>
-    </string-array>
-    <string-array name="language_labels">
-        <item>System default</item>
-        <item>English</item>
-        <item>Русский</item>
-        <item>Português (Brasil)</item>
-        <item>简体中文</item>
-        <item>Español</item>
-        <item>Bahasa Indonesia</item>
-        <item>Italiano</item>
     </string-array>
     <string-array name="launcher_icon_labels">
         <item>Classic</item>

@@ -832,6 +832,7 @@ fun LumenWorkspaceHost(
                             onUpdateDisplayName = { email, name -> viewModel.updateDisplayName(email, name) },
                             onUpdateAvatar = { email, uri -> viewModel.updateAccountAvatar(email, uri, context) },
                             onRemoveAccount = { viewModel.removeAccount(it) },
+                            onSetBackupPaused = { email, paused -> viewModel.setAccountBackupPaused(email, paused) },
                             onClearError = { viewModel.clearAddAccountError() },
                             isAddingAccount = isAddingAccount,
                             addAccountError = addAccountError,
