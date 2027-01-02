@@ -40,10 +40,9 @@ object FileQueryBuilder {
         val sql = "WITH RECURSIVE ${tables.joinToString(", ")} " +
                 "SELECT day, count FROM (" +
                 "SELECT 0 AS section, NULL AS day, COUNT(*) AS count FROM base WHERE isPinned = 1 " +
-                "HAVING COUNT(*) > 0 " +
                 "UNION ALL " +
                 "SELECT 1, day, COUNT(*) FROM base WHERE isPinned = 0 GROUP BY day" +
-                ") ORDER BY section ASC, day ${directionOf(spec)}"
+                ") WHERE count > 0 ORDER BY section ASC, day ${directionOf(spec)}"
         return raw(sql, filters.args)
     }
 
